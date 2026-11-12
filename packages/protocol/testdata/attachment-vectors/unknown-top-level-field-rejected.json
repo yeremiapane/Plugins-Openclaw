@@ -1,0 +1,21 @@
+{
+  "name": "unknown-top-level-field-rejected",
+  "description": "Strictness survives the widening: an unrelated unknown top-level field alongside a valid text+attachments payload must still be rejected by DisallowUnknownFields.",
+  "kind": "QUESTION",
+  "payload": {
+    "text": "Valid text and attachment, but an extra stray field.",
+    "attachments": [
+      {
+        "id": "att_01HXYZEXAMPLE000000000006",
+        "mimeType": "image/png",
+        "sizeBytes": 25,
+        "sha256": "78a8d8f6e5d7e427806ecd922075bba4464aafebf3c6947e34544df6a71f5b65"
+      }
+    ],
+    "unexpectedField": "this must cause rejection"
+  },
+  "shouldDecode": false,
+  "expectedAttachmentCount": 0,
+  "tsAttachmentsShouldParse": true,
+  "note": "Intentional Go/TS divergence, not a bug: DisallowUnknownFields is a Go-only envelope-payload strictness (ADR-009 explicitly keeps the TS-side payload schemaless, 'payload sudah bertipe object bebas'). shouldDecode reflects the Go gate (router.payloadText / conversation.decodeTextBody) rejecting the whole payload; tsAttachmentsShouldParse reflects parseAttachmentRefs(payload.attachments) in isolation, which only validates the attachments array and has no opinion on unrelated sibling keys."
+}

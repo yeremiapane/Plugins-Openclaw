@@ -1,0 +1,24 @@
+{
+  "name": "invalid-attachments-missing-sha256",
+  "description": "Fail-closed check: an attachments array containing one well-formed entry and one entry missing sha256 must reject the WHOLE payload, not silently drop just the bad entry.",
+  "kind": "QUESTION",
+  "payload": {
+    "text": "Two files attached, one is malformed.",
+    "attachments": [
+      {
+        "id": "att_01HXYZEXAMPLE000000000003",
+        "mimeType": "image/png",
+        "sizeBytes": 10,
+        "sha256": "78a8d8f6e5d7e427806ecd922075bba4464aafebf3c6947e34544df6a71f5b65"
+      },
+      {
+        "id": "att_01HXYZEXAMPLE000000000004",
+        "mimeType": "image/png",
+        "sizeBytes": 10
+      }
+    ]
+  },
+  "shouldDecode": false,
+  "expectedAttachmentCount": 0,
+  "tsAttachmentsShouldParse": false
+}

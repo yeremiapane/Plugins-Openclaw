@@ -1,0 +1,20 @@
+{
+  "name": "answer-with-attachment",
+  "description": "ANSWER payload (peer->owner): text plus one attachment produced by the peer's superlink_attach tool and referenced by id.",
+  "kind": "ANSWER",
+  "payload": {
+    "text": "Here is the status report.",
+    "attachments": [
+      {
+        "id": "att_01HXYZEXAMPLE000000000002",
+        "mimeType": "application/pdf",
+        "name": "report.pdf",
+        "sizeBytes": 22,
+        "sha256": "4ef5fa86d805a03d06ef13a2e894597a3f4e6ae041d9cf909cb977a4720a705a"
+      }
+    ]
+  },
+  "shouldDecode": true,
+  "expectedAttachmentCount": 1,
+  "tsAttachmentsShouldParse": true
+}

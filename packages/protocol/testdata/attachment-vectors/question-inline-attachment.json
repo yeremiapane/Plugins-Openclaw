@@ -1,0 +1,20 @@
+{
+  "name": "question-inline-attachment",
+  "description": "QUESTION payload (owner->peer): text plus one small (<=64KiB) inline base64 attachment. Must decode and carry exactly one attachment.",
+  "kind": "QUESTION",
+  "payload": {
+    "text": "Please review the attached note.",
+    "attachments": [
+      {
+        "mimeType": "text/plain",
+        "name": "note.txt",
+        "sizeBytes": 24,
+        "sha256": "922ed3d92805c7433c71f5a286f25f9d2b8d92bf4b5105d09633759e012275bf",
+        "data": "aGVsbG8gYXR0YWNobWVudCBwYXlsb2Fk"
+      }
+    ]
+  },
+  "shouldDecode": true,
+  "expectedAttachmentCount": 1,
+  "tsAttachmentsShouldParse": true
+}

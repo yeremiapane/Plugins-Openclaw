@@ -1,0 +1,19 @@
+// Package migrations embeds the ordered SQL migration files and exposes them to
+// the migration runner in internal/storage/postgres.
+package migrations
+
+import "embed"
+
+//go:embed *.sql
+var FS embed.FS
+
+// Files lists migrations in the exact order they must be applied. Append new
+// migrations here (never reorder existing entries).
+var Files = []string{
+	"0001_init.sql",
+	"0002_owner_keys.sql",
+	"0003_delivery_reliability.sql",
+	"0004_guard_nonces.sql",
+	"0005_attachments.sql",
+	"0006_peer_description.sql",
+}

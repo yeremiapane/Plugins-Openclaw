@@ -1,0 +1,63 @@
+# Starter thresholds for existing Prometheus/Alertmanager deployments.
+groups:
+  - name: superlink-hub
+    rules:
+      - alert: HubDown
+        # `up` indicates scrape reachability.
+        expr: up{job="superlink-hub"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "SuperLink Hub is unreachable"
+          description: "Prometheus has failed to scrape {{ $labels.instance }} for 1m. The hub process may be down or the network path to it is broken."
+
+      - alert: HubDeliveryDeadLetterRateSpike
+        # Sustained dead letters indicate persistent peer or transport failure.
+        expr: sum(rate(hub_delivery_dead_letters_total[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "SuperLink Hub delivery dead-letter rate is elevated"
+          description: "Dead-lettered deliveries are occurring at {{ printf \"%.3f\" $value }}/s averaged over 5m. Check hub_delivery_dead_letters_total by reason and recent peer/transport errors."
+
+      - alert: HubNoSuccessfulDeliveriesWhileAttempting
+        # Detects total delivery failure while the process remains healthy.
+        expr: sum(rate(hub_delivery_attempts_total[15m])) > 0 and sum(rate(hub_delivery_acked_total[15m])) == 0
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: "SuperLink Hub has dispatch attempts but zero successful deliveries"
+          description: "Deliveries are being attempted but none have been acked by a peer in the last 15m. This usually means every peer connection is broken or the transport is misconfigured."
+
+      - alert: HubWSSRejectionRateSpike
+        # A spike suggests abuse, reconnect storms, or peer misconfiguration.
+        expr: sum(rate(hub_wss_connections_rejected_total[5m])) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "SuperLink Hub is rejecting WSS connections at an elevated rate"
+          description: "WSS connection rejections are occurring at {{ printf \"%.2f\" $value }}/s averaged over 5m (see hub_wss_connections_rejected_total by reason: accept_rate_limited, per_ip_capacity, handshake_failed, registry_capacity)."
+
+      - alert: HubDeliveryQuarantineGrowing
+        # Quarantined deliveries require operator reconciliation.
+        expr: increase(hub_delivery_quarantined_total[30m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "SuperLink Hub has newly quarantined (UNKNOWN-outcome) deliveries"
+          description: "{{ $value }} delivery(ies) were quarantined in the last 30m pending manual reconciliation; auto-rerun is blocked for them until resolved."
+
+      - alert: HubAuthLiveGuardFailureSpike
+        # Bursts may indicate proof replay or a broken owner client.
+        expr: sum(rate(hub_auth_liveguard_failures_total[5m])) > 0.2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "SuperLink Hub live-owner-guard verification failures are elevated"
+          description: "Live-guard proof failures are occurring at {{ printf \"%.3f\" $value }}/s averaged over 5m (see hub_auth_liveguard_failures_total by reason)."

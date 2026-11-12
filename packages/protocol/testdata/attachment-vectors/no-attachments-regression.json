@@ -1,0 +1,11 @@
+{
+  "name": "no-attachments-regression",
+  "description": "Regression check: a text-only payload with no attachments field at all must still decode fine, so old peers/owners that predate ADR-009 are unaffected.",
+  "kind": "ANSWER",
+  "payload": {
+    "text": "2 + 2 = 4."
+  },
+  "shouldDecode": true,
+  "expectedAttachmentCount": 0,
+  "tsAttachmentsShouldParse": true
+}

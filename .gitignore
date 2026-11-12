@@ -1,0 +1,43 @@
+# Secrets / local env — never commit
+.env
+*.env.local
+deploy/.env
+
+# Keys and certificates
+*.pem
+*.key
+*.crt
+id_ed25519*
+*_ed25519*
+
+# Database dumps / backups
+*.sql.gz
+*.dump
+*.bak
+deploy/backups/
+
+# Go build artifacts
+/bin/
+*.exe
+*.test
+*.out
+coverage.*
+
+# E2E runtime artifacts (contains short-lived test credentials/private keys)
+/tests/e2e/.artifacts/
+
+# Go workspace sum (keep go.work; drop the generated sum)
+go.work.sum
+
+# Editor / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+.gocache/
+.claude/
+
+node_modules/
+
+openclaw-hosts/

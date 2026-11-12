@@ -1,0 +1,179 @@
+// Hub REST shapes; response typing is not a trust boundary.
+
+import type { GuardProof } from "../crypto/messages.js";
+import type { AttachmentRef } from "../protocol/attachment.js";
+
+export type { GuardProof };
+
+export type PeerStatus =
+  | "pending_b"
+  | "pending_a"
+  | "mutually_verified"
+  | "active"
+  | "offline"
+  | "revoked"
+  | "rejected";
+
+export type PairingState =
+  | "invited"
+  | "join_requested"
+  | "pending_b_approval"
+  | "pending_a_approval"
+  | "mutually_verified"
+  | "active"
+  | "rejected"
+  | "expired"
+  | "revoked";
+
+export type ConversationStatus = "active" | "waiting_clarification" | "closed" | "expired";
+
+export interface MintInviteRequest {
+  label: string;
+  liveGuard: GuardProof;
+}
+export interface MintInviteResponse {
+  inviteId: string;
+  token: string;
+  scope: string;
+  label: string;
+  expiresAt: string;
+}
+
+export interface RedeemRequest {
+  token: string;
+  peerPublicKey: string;
+  proof: string;
+}
+export interface RedeemResponse {
+  pairingId: string;
+  peerId: string;
+  ownerAFingerprint: string;
+  peerBFingerprint: string;
+  verificationNonce: string;
+  sas: string;
+  inviteId: string;
+  pairingExpiresAt: string;
+  verificationNonceHash: string;
+  state: PairingState;
+}
+
+export interface ApproveLocalRequest {
+  expectedAFingerprint: string;
+  signature: string;
+}
+
+export interface ApproveOwnerRequest {
+  expectedBFingerprint: string;
+  signature: string;
+  liveGuard: GuardProof;
+}
+export interface ApproveOwnerResponse {
+  peerId: string;
+  status: PeerStatus;
+  scope: string;
+  allowedKinds: string[];
+}
+
+export interface ReasonRequest {
+  reason: string;
+  liveGuard: GuardProof;
+}
+
+export interface DescribePeerRequest {
+  description: string;
+  liveGuard: GuardProof;
+}
+
+export interface StatusOkResponse {
+  status: string;
+}
+
+export interface PeerView {
+  id: string;
+  label: string;
+  status: PeerStatus;
+  description?: string;
+  lastSeenAt?: string;
+  revokedAt?: string;
+  createdAt: string;
+}
+export interface ListPeersResponse {
+  peers: PeerView[];
+}
+
+export interface PairingView {
+  pairingId: string;
+  inviteId: string;
+  peerId: string;
+  state: PairingState;
+  ownerAFingerprint: string;
+  peerBFingerprint: string;
+  verificationNonceHash: string;
+  expiresAt: string;
+  createdAt: string;
+}
+export interface ListPairingsResponse {
+  pairings: PairingView[];
+}
+
+export interface OpenConversationRequest {
+  peerId: string;
+  question: string;
+  attachments?: AttachmentRef[];
+  liveGuard: GuardProof;
+}
+export interface OpenConversationResponse {
+  conversationId: string;
+  turnId: string;
+  remoteContextId: string;
+  status: ConversationStatus;
+}
+
+export interface AskFollowUpRequest {
+  question: string;
+  attachments?: AttachmentRef[];
+  liveGuard: GuardProof;
+}
+export interface AskFollowUpResponse {
+  conversationId: string;
+  turnId: string;
+}
+
+export interface AnswerClarificationRequest {
+  conversationId: string;
+  requestId: string;
+  answer: string;
+  liveGuard: GuardProof;
+}
+export interface AnswerClarificationResponse {
+  messageId: string;
+}
+
+export type AttachmentStatus = "pending_upload" | "stored" | "expired";
+
+export interface UploadAttachmentResponse {
+  id: string;
+  mimeType: string;
+  name: string;
+  sizeBytes: number;
+  sha256?: string;
+  status: AttachmentStatus;
+}
+
+export interface DownloadAttachmentResult {
+  bytes: Uint8Array;
+  mimeType: string;
+  sizeBytes: number;
+}
+
+export interface MessageView {
+  id: string;
+  kind: string;
+  createdAt: string;
+  text?: string;
+  attachments?: AttachmentRef[];
+}
+export interface ListMessagesResponse {
+  peerId: string;
+  messages: MessageView[];
+}

@@ -1,0 +1,20 @@
+{
+  "name": "question-reference-attachment",
+  "description": "QUESTION payload (owner->peer): text plus one by-reference attachment already uploaded to the Hub via POST /v1/attachments. No inline data.",
+  "kind": "QUESTION",
+  "payload": {
+    "text": "See the attached diagram for context.",
+    "attachments": [
+      {
+        "id": "att_01HXYZEXAMPLE000000000001",
+        "mimeType": "image/png",
+        "name": "diagram.png",
+        "sizeBytes": 25,
+        "sha256": "78a8d8f6e5d7e427806ecd922075bba4464aafebf3c6947e34544df6a71f5b65"
+      }
+    ]
+  },
+  "shouldDecode": true,
+  "expectedAttachmentCount": 1,
+  "tsAttachmentsShouldParse": true
+}

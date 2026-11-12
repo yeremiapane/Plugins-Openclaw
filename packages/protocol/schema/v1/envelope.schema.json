@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openclaw.dev/superlink/schema/v1/envelope.schema.json",
+  "title": "SuperLink WSS Envelope v1",
+  "description": "Wire frame exchanged over the peer WSS link. Identity fields (fromPeerId) are advisory; the Hub derives authenticated identity from the transport and never trusts envelope-supplied identity/role for ACL.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "messageId", "type", "timestamp"],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Protocol version; must be 1."
+    },
+    "messageId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Globally unique id; doubles as idempotency key."
+    },
+    "type": {
+      "type": "string",
+      "maxLength": 64,
+      "enum": [
+        "QUESTION",
+        "CLARIFICATION_RESPONSE",
+        "CONVERSATION_CLOSE",
+        "ANSWER",
+        "CLARIFICATION_REQUEST",
+        "ACK",
+        "HEARTBEAT",
+        "DELIVERY_STATUS",
+        "ERROR",
+        "SESSION_EXPIRED",
+        "PEER_REVOKED",
+        "NEW_CONVERSATION",
+        "TOOL_EXECUTE"
+      ],
+      "description": "Message kind. NEW_CONVERSATION/TOOL_EXECUTE and peer-sent QUESTION are rejected + audited server-side."
+    },
+    "conversationId": {
+      "type": ["string", "null"],
+      "maxLength": 128,
+      "description": "Owner-initiated conversation id. Required for conversation-bound kinds."
+    },
+    "turnId": {
+      "type": ["string", "null"],
+      "maxLength": 128,
+      "description": "Correlates a single owner request with its responses."
+    },
+    "replyTo": {
+      "type": ["string", "null"],
+      "maxLength": 128,
+      "description": "messageId this message answers (e.g. a clarification request)."
+    },
+    "fromPeerId": {
+      "type": ["string", "null"],
+      "maxLength": 128,
+      "description": "Advisory; assigned/translated by the Hub from authenticated transport."
+    },
+    "targetPeerId": {
+      "type": ["string", "null"],
+      "maxLength": 128,
+      "description": "Destination peer id for owner->peer messages."
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Sender clock reading (RFC3339)."
+    },
+    "payload": {
+      "type": ["object", "null"],
+      "description": "Kind-specific body. Size is capped by max_message_bytes server-side."
+    }
+  }
+}

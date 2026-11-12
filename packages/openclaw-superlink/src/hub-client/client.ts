@@ -1,0 +1,459 @@
+// Typed REST client with secret-free error normalization.
+
+import type { KeyObject } from "node:crypto";
+import { createHash } from "node:crypto";
+import { sign } from "../crypto/keys.js";
+import { peerAttachmentAuthMessage } from "../crypto/messages.js";
+import type {
+  AnswerClarificationRequest,
+  AnswerClarificationResponse,
+  ApproveLocalRequest,
+  ApproveOwnerRequest,
+  ApproveOwnerResponse,
+  AskFollowUpRequest,
+  AskFollowUpResponse,
+  DescribePeerRequest,
+  DownloadAttachmentResult,
+  ListMessagesResponse,
+  ListPairingsResponse,
+  ListPeersResponse,
+  MintInviteRequest,
+  MintInviteResponse,
+  OpenConversationRequest,
+  OpenConversationResponse,
+  PairingView,
+  PeerView,
+  ReasonRequest,
+  RedeemRequest,
+  RedeemResponse,
+  StatusOkResponse,
+  UploadAttachmentResponse,
+} from "./types.js";
+
+export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
+
+export type QuotaReason = "rate_limited" | "max_concurrent_turns" | "daily_request_cap";
+
+export interface HubClientConfig {
+  baseUrl: string;
+  fetch?: FetchLike;
+  bearer?: string;
+}
+
+/** Secret-free error for non-2xx and transport failures. */
+export class HubError extends Error {
+  readonly status: number;
+  readonly title: string;
+  readonly reason: QuotaReason | undefined;
+  constructor(status: number, title: string, reason?: QuotaReason) {
+    super(`hub request failed: ${status} ${title}`);
+    this.name = "HubError";
+    this.status = status;
+    this.title = title;
+    this.reason = reason;
+  }
+}
+
+// Must match Hub attachment headers.
+const HEADER_ATTACHMENT_CONVERSATION_ID = "X-SuperLink-Attachment-Conversation-Id";
+const HEADER_ATTACHMENT_MIME_TYPE = "X-SuperLink-Attachment-Mime-Type";
+const HEADER_ATTACHMENT_NAME = "X-SuperLink-Attachment-Name";
+const HEADER_ATTACHMENT_SHA256 = "X-SuperLink-Attachment-Sha256";
+const HEADER_LIVE_GUARD_PROOF = "X-SuperLink-Live-Guard";
+
+// Must match Hub peer-auth headers.
+const HEADER_PEER_ID = "X-SuperLink-Peer-Id";
+const HEADER_PEER_TIMESTAMP = "X-SuperLink-Timestamp";
+const HEADER_PEER_SIGNATURE = "X-SuperLink-Signature";
+
+const PEER_ATTACHMENT_PATH = "/v1/peer-attachments";
+
+// SHA-256 of an empty GET body; matches Go's sha256.Sum256(nil).
+const EMPTY_BODY_SHA256 = createHash("sha256").update(Buffer.alloc(0)).digest();
+
+export interface UploadAttachmentParams {
+  bytes: Uint8Array;
+  mimeType: string;
+  name?: string;
+  sha256: string;
+  conversationId: string;
+  liveGuardToken: string;
+  bearer?: string;
+}
+
+export interface UploadPeerAttachmentParams {
+  bytes: Uint8Array;
+  mimeType: string;
+  name?: string;
+  sha256: string;
+  conversationId: string;
+  peerId: string;
+  privateKey: KeyObject;
+  now?: () => number;
+}
+
+export interface DownloadAttachmentAsPeerParams {
+  id: string;
+  peerId: string;
+  privateKey: KeyObject;
+  now?: () => number;
+}
+
+// Strict path-id allowlist blocks traversal; encodeURIComponent does not escape '.'.
+const PATH_ID_RE = /^[A-Za-z0-9_-]+$/;
+
+function assertPathId(id: string): void {
+  if (!PATH_ID_RE.test(id)) throw new HubError(0, "invalid path identifier");
+}
+
+interface RequestOptions {
+  method: "GET" | "POST";
+  path: string;
+  body?: unknown;
+  ids?: readonly string[];
+  auth: boolean;
+  bearer?: string | undefined;
+}
+
+export class HubClient {
+  private readonly baseUrl: string;
+  private readonly fetchImpl: FetchLike;
+  private readonly defaultBearer: string | undefined;
+
+  constructor(config: HubClientConfig) {
+    if (!config.baseUrl) throw new Error("HubClient: baseUrl is required");
+    this.baseUrl = config.baseUrl.replace(/\/+$/, "");
+    // Bind to preserve the global fetch's receiver when no override is given.
+    this.fetchImpl = config.fetch ?? ((input, init) => fetch(input, init));
+    this.defaultBearer = config.bearer;
+  }
+
+  mintInvite(body: MintInviteRequest, bearer?: string): Promise<MintInviteResponse> {
+    return this.request<MintInviteResponse>({ method: "POST", path: "/v1/invites", body, auth: true, bearer });
+  }
+
+  redeem(body: RedeemRequest): Promise<RedeemResponse> {
+    return this.request<RedeemResponse>({ method: "POST", path: "/v1/enroll/redeem", body, auth: false });
+  }
+
+  approveLocal(pairingId: string, body: ApproveLocalRequest): Promise<StatusOkResponse> {
+    return this.request<StatusOkResponse>({
+      method: "POST",
+      path: `/v1/pairings/${pairingId}/approve-local`,
+      ids: [pairingId],
+      body,
+      auth: false,
+    });
+  }
+
+  approveOwner(pairingId: string, body: ApproveOwnerRequest, bearer?: string): Promise<ApproveOwnerResponse> {
+    return this.request<ApproveOwnerResponse>({
+      method: "POST",
+      path: `/v1/pairings/${pairingId}/approve-owner`,
+      ids: [pairingId],
+      body,
+      auth: true,
+      bearer,
+    });
+  }
+
+  reject(pairingId: string, body: ReasonRequest, bearer?: string): Promise<StatusOkResponse> {
+    return this.request<StatusOkResponse>({
+      method: "POST",
+      path: `/v1/pairings/${pairingId}/reject`,
+      ids: [pairingId],
+      body,
+      auth: true,
+      bearer,
+    });
+  }
+
+  listPairings(bearer?: string): Promise<ListPairingsResponse> {
+    return this.request<ListPairingsResponse>({ method: "GET", path: "/v1/pairings", auth: true, bearer });
+  }
+
+  getPairing(pairingId: string, bearer?: string): Promise<PairingView> {
+    return this.request<PairingView>({
+      method: "GET",
+      path: `/v1/pairings/${pairingId}`,
+      ids: [pairingId],
+      auth: true,
+      bearer,
+    });
+  }
+
+  listPeers(bearer?: string): Promise<ListPeersResponse> {
+    return this.request<ListPeersResponse>({ method: "GET", path: "/v1/peers", auth: true, bearer });
+  }
+
+  revoke(peerId: string, body: ReasonRequest, bearer?: string): Promise<StatusOkResponse> {
+    return this.request<StatusOkResponse>({
+      method: "POST",
+      path: `/v1/peers/${peerId}/revoke`,
+      ids: [peerId],
+      body,
+      auth: true,
+      bearer,
+    });
+  }
+
+  updatePeerDescription(peerId: string, body: DescribePeerRequest, bearer?: string): Promise<PeerView> {
+    return this.request<PeerView>({
+      method: "POST",
+      path: `/v1/peers/${peerId}/description`,
+      ids: [peerId],
+      body,
+      auth: true,
+      bearer,
+    });
+  }
+
+  openConversation(body: OpenConversationRequest, bearer?: string): Promise<OpenConversationResponse> {
+    return this.request<OpenConversationResponse>({
+      method: "POST",
+      path: "/v1/conversations",
+      body,
+      auth: true,
+      bearer,
+    });
+  }
+
+  askFollowUp(conversationId: string, body: AskFollowUpRequest, bearer?: string): Promise<AskFollowUpResponse> {
+    return this.request<AskFollowUpResponse>({
+      method: "POST",
+      path: `/v1/conversations/${conversationId}/turns`,
+      ids: [conversationId],
+      body,
+      auth: true,
+      bearer,
+    });
+  }
+
+  answerClarification(
+    clarificationMessageId: string,
+    body: AnswerClarificationRequest,
+    bearer?: string,
+  ): Promise<AnswerClarificationResponse> {
+    return this.request<AnswerClarificationResponse>({
+      method: "POST",
+      path: `/v1/clarifications/${clarificationMessageId}/answer`,
+      ids: [clarificationMessageId],
+      body,
+      auth: true,
+      bearer,
+    });
+  }
+
+  listMessages(conversationId: string, bearer?: string): Promise<ListMessagesResponse> {
+    return this.request<ListMessagesResponse>({
+      method: "GET",
+      path: `/v1/conversations/${conversationId}/messages`,
+      ids: [conversationId],
+      auth: true,
+      bearer,
+    });
+  }
+
+  // Attachment routes use raw bodies instead of request<T>().
+  async uploadAttachment(params: UploadAttachmentParams): Promise<UploadAttachmentResponse> {
+    const bearer = params.bearer ?? this.defaultBearer;
+    if (!bearer) throw new HubError(401, "missing owner bearer");
+    const headers: Record<string, string> = {
+      Accept: "application/json",
+      "Content-Type": "application/octet-stream",
+      Authorization: `Bearer ${bearer}`,
+      [HEADER_ATTACHMENT_CONVERSATION_ID]: params.conversationId,
+      [HEADER_ATTACHMENT_MIME_TYPE]: params.mimeType,
+      [HEADER_ATTACHMENT_SHA256]: params.sha256,
+      [HEADER_LIVE_GUARD_PROOF]: params.liveGuardToken,
+    };
+    if (params.name !== undefined) headers[HEADER_ATTACHMENT_NAME] = params.name;
+
+    let res: Response;
+    try {
+      res = await this.fetchImpl(`${this.baseUrl}/v1/attachments`, {
+        method: "POST",
+        headers,
+        body: params.bytes,
+      });
+    } catch {
+      throw new HubError(0, "transport error");
+    }
+
+    if (!res.ok) {
+      const problem = await readProblem(res);
+      throw new HubError(res.status, problem.title, problem.reason);
+    }
+
+    const text = await res.text();
+    try {
+      return JSON.parse(text) as UploadAttachmentResponse;
+    } catch {
+      throw new HubError(res.status, "malformed response body");
+    }
+  }
+
+  async uploadPeerAttachment(params: UploadPeerAttachmentParams): Promise<UploadAttachmentResponse> {
+    const now = params.now ?? Date.now;
+    const timestampUnixSeconds = Math.floor(now() / 1000);
+    const bodySha256 = Buffer.from(params.sha256, "hex");
+    const msg = peerAttachmentAuthMessage(params.peerId, "POST", PEER_ATTACHMENT_PATH, bodySha256, timestampUnixSeconds);
+    const signature = sign(params.privateKey, msg);
+
+    const headers: Record<string, string> = {
+      Accept: "application/json",
+      "Content-Type": "application/octet-stream",
+      [HEADER_PEER_ID]: params.peerId,
+      [HEADER_PEER_TIMESTAMP]: String(timestampUnixSeconds),
+      [HEADER_PEER_SIGNATURE]: Buffer.from(signature).toString("base64"),
+      [HEADER_ATTACHMENT_CONVERSATION_ID]: params.conversationId,
+      [HEADER_ATTACHMENT_MIME_TYPE]: params.mimeType,
+      [HEADER_ATTACHMENT_SHA256]: params.sha256,
+    };
+    if (params.name !== undefined) headers[HEADER_ATTACHMENT_NAME] = params.name;
+
+    let res: Response;
+    try {
+      res = await this.fetchImpl(`${this.baseUrl}${PEER_ATTACHMENT_PATH}`, {
+        method: "POST",
+        headers,
+        body: params.bytes,
+      });
+    } catch {
+      throw new HubError(0, "transport error");
+    }
+
+    if (!res.ok) {
+      const problem = await readProblem(res);
+      throw new HubError(res.status, problem.title, problem.reason);
+    }
+
+    const text = await res.text();
+    try {
+      return JSON.parse(text) as UploadAttachmentResponse;
+    } catch {
+      throw new HubError(res.status, "malformed response body");
+    }
+  }
+
+  async downloadAttachment(id: string, bearer?: string): Promise<DownloadAttachmentResult> {
+    assertPathId(id);
+    const b = bearer ?? this.defaultBearer;
+    if (!b) throw new HubError(401, "missing owner bearer");
+    const headers: Record<string, string> = { Authorization: `Bearer ${b}` };
+
+    let res: Response;
+    try {
+      res = await this.fetchImpl(`${this.baseUrl}/v1/attachments/${id}`, { method: "GET", headers });
+    } catch {
+      throw new HubError(0, "transport error");
+    }
+
+    if (!res.ok) {
+      const problem = await readProblem(res);
+      throw new HubError(res.status, problem.title, problem.reason);
+    }
+
+    const buf = await res.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    const mimeType = res.headers.get("Content-Type") ?? "";
+    const declaredLength = res.headers.get("Content-Length");
+    const sizeBytes =
+      declaredLength !== null && Number.isFinite(Number(declaredLength)) ? Number(declaredLength) : bytes.length;
+    return { bytes, mimeType, sizeBytes };
+  }
+
+  async downloadAttachmentAsPeer(params: DownloadAttachmentAsPeerParams): Promise<DownloadAttachmentResult> {
+    assertPathId(params.id);
+    const now = params.now ?? Date.now;
+    const timestampUnixSeconds = Math.floor(now() / 1000);
+    const path = `/v1/attachments/${params.id}`;
+    const msg = peerAttachmentAuthMessage(params.peerId, "GET", path, EMPTY_BODY_SHA256, timestampUnixSeconds);
+    const signature = sign(params.privateKey, msg);
+
+    const headers: Record<string, string> = {
+      [HEADER_PEER_ID]: params.peerId,
+      [HEADER_PEER_TIMESTAMP]: String(timestampUnixSeconds),
+      [HEADER_PEER_SIGNATURE]: Buffer.from(signature).toString("base64"),
+    };
+
+    let res: Response;
+    try {
+      res = await this.fetchImpl(`${this.baseUrl}${path}`, { method: "GET", headers });
+    } catch {
+      throw new HubError(0, "transport error");
+    }
+
+    if (!res.ok) {
+      const problem = await readProblem(res);
+      throw new HubError(res.status, problem.title, problem.reason);
+    }
+
+    const buf = await res.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    const mimeType = res.headers.get("Content-Type") ?? "";
+    const declaredLength = res.headers.get("Content-Length");
+    const sizeBytes =
+      declaredLength !== null && Number.isFinite(Number(declaredLength)) ? Number(declaredLength) : bytes.length;
+    return { bytes, mimeType, sizeBytes };
+  }
+
+  private async request<T>(opts: RequestOptions): Promise<T> {
+    if (opts.ids) for (const id of opts.ids) assertPathId(id);
+    const headers: Record<string, string> = { Accept: "application/json" };
+    let serialisedBody: string | undefined;
+    if (opts.body !== undefined) {
+      headers["Content-Type"] = "application/json";
+      serialisedBody = JSON.stringify(opts.body);
+    }
+    if (opts.auth) {
+      const bearer = opts.bearer ?? this.defaultBearer;
+      if (!bearer) throw new HubError(401, "missing owner bearer");
+      headers["Authorization"] = `Bearer ${bearer}`;
+    }
+
+    const init: RequestInit = { method: opts.method, headers };
+    if (serialisedBody !== undefined) init.body = serialisedBody;
+
+    let res: Response;
+    try {
+      res = await this.fetchImpl(this.baseUrl + opts.path, init);
+    } catch {
+      throw new HubError(0, "transport error");
+    }
+
+    if (!res.ok) {
+      const problem = await readProblem(res);
+      throw new HubError(res.status, problem.title, problem.reason);
+    }
+
+    const text = await res.text();
+    if (text.length === 0) return {} as T;
+    try {
+      return JSON.parse(text) as T;
+    } catch {
+      throw new HubError(res.status, "malformed response body");
+    }
+  }
+}
+
+// Return only allowlisted error metadata.
+async function readProblem(res: Response): Promise<{ title: string; reason?: QuotaReason }> {
+  try {
+    const text = await res.text();
+    if (text.length > 0) {
+      const parsed = JSON.parse(text) as { title?: unknown; reason?: unknown };
+      const title = typeof parsed.title === "string" && parsed.title.length > 0
+        ? parsed.title
+        : res.statusText || "error";
+      const reason = isQuotaReason(parsed.reason) ? parsed.reason : undefined;
+      return reason === undefined ? { title } : { title, reason };
+    }
+  } catch {
+  }
+  return { title: res.statusText || "error" };
+}
+
+function isQuotaReason(value: unknown): value is QuotaReason {
+  return value === "rate_limited" || value === "max_concurrent_turns" || value === "daily_request_cap";
+}

@@ -1,0 +1,37 @@
+{
+  "id": "openclaw-superlink",
+  "name": "OpenClaw SuperLink",
+  "version": "0.1.0",
+  "description": "SuperLink: owner-mediated, cryptographically-paired peer messaging over the SuperLink Hub.",
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "contracts": {
+    "tools": ["superlink_ask", "superlink_attach", "superlink_peers", "superlink_check", "superlink_describe", "superlink_followup"]
+  },
+  "toolMetadata": {
+    "superlink_ask": {
+      "profiles": ["full"]
+    },
+    "superlink_attach": {
+      "profiles": ["full"]
+    },
+    "superlink_peers": {
+      "profiles": ["full"]
+    },
+    "superlink_check": {
+      "profiles": ["full"]
+    },
+    "superlink_describe": {
+      "profiles": ["full"]
+    },
+    "superlink_followup": {
+      "profiles": ["full"]
+    }
+  },
+  "activation": {
+    "onStartup": true
+  }
+}

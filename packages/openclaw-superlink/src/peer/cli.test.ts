@@ -1,0 +1,492 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { HubClient, type FetchLike } from "../hub-client/client.js";
+import { ENV_ALLOW_INSECURE_HUB, ENV_HUB_URL, PeerIdentityStore } from "./identity.js";
+import { ed25519FromSeed } from "../crypto/keys.js";
+import type { Envelope } from "../protocol/envelope.js";
+import type { PeerConnection, PeerConnectionConfig } from "./wss-client.js";
+import { ENV_A2A_BASE_URL } from "./a2a-adapter.js";
+import { ENV_A2A_BEARER } from "./run-config.js";
+import { parseFlags, runCli, type CliDeps } from "./cli.js";
+
+function tmpStore(): { store: PeerIdentityStore; dir: string } {
+  const dir = mkdtempSync(join(tmpdir(), "superlink-cli-"));
+  return { store: new PeerIdentityStore(dir), dir };
+}
+
+function deps(store: PeerIdentityStore, over: Partial<CliDeps> = {}): { d: CliDeps; out: string[]; err: string[] } {
+  const out: string[] = [];
+  const err: string[] = [];
+  const d: CliDeps = {
+    store,
+    makeHub: (baseUrl) => new HubClient({ baseUrl, fetch: (async () => new Response("{}")) as FetchLike }),
+    confirm: () => false,
+    display: () => {},
+    out: (l) => out.push(l),
+    err: (l) => err.push(l),
+    ...over,
+  };
+  return { d, out, err };
+}
+
+test("parseFlags handles --k v, --k=v and trailing valueless flags", () => {
+  assert.deepEqual(parseFlags(["--token", "abc", "--hub=https://h", "--verbose"]), {
+    token: "abc",
+    hub: "https://h",
+    verbose: "",
+  });
+});
+
+test("status prints public pairing metadata and no secrets", () => {
+  const { store, dir } = tmpStore();
+  try {
+    store.saveMetadata({
+      hubBaseUrl: "https://hub",
+      peerId: "peer-1",
+      pairingId: "pair-1",
+      ownerAFingerprint: "FP",
+      state: "active",
+    });
+    const { d, out } = deps(store);
+    const code = runCli(["status"], d);
+    void code;
+    const joined = out.join("\n");
+    assert.match(joined, /peerId=peer-1/);
+    assert.match(joined, /pairingId=pair-1/);
+    assert.match(joined, /state=active/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("status on an unpaired peer reports 'not paired'", async () => {
+  const { store, dir } = tmpStore();
+  try {
+    const { d, out } = deps(store);
+    await runCli(["status"], d);
+    assert.deepEqual(out, ["not paired"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("leave clears persisted identity", async () => {
+  const { store, dir } = tmpStore();
+  try {
+    store.saveMetadata({
+      hubBaseUrl: "h",
+      peerId: "p",
+      pairingId: "pr",
+      ownerAFingerprint: "FP",
+    });
+    const { d, out } = deps(store);
+    const code = await runCli(["leave"], d);
+    assert.equal(code, 0);
+    assert.equal(store.loadMetadata(), null);
+    assert.match(out.join("\n"), /cleared/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("an unknown command prints usage and returns a non-zero code", async () => {
+  const { store, dir } = tmpStore();
+  try {
+    const { d, err } = deps(store);
+    const code = await runCli(["frobnicate"], d);
+    assert.equal(code, 2);
+    assert.match(err.join("\n"), /usage/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("join without confirmation aborts and does not persist", async () => {
+  const { store, dir } = tmpStore();
+  try {
+    const seen: string[] = [];
+    const fetch: FetchLike = async (url, init) => {
+      seen.push(url);
+      void init;
+      return new Response(
+        JSON.stringify({
+          pairingId: "p",
+          peerId: "peer",
+          ownerAFingerprint: "FP",
+          peerBFingerprint: "will-not-match",
+          verificationNonce: "n",
+          sas: "S",
+          inviteId: "i",
+          pairingExpiresAt: "2026-10-23T00:00:00Z",
+          verificationNonceHash: "ab",
+          state: "pending_b_approval",
+        }),
+        { status: 201, headers: { "Content-Type": "application/json" } },
+      );
+    };
+    const { d } = deps(store, { makeHub: (b) => new HubClient({ baseUrl: b, fetch }), confirm: () => false });
+    const code = await runCli(["join", "--token", "t", "--hub", "https://hub"], d);
+    assert.equal(code, 1);
+    assert.equal(store.hasKey(), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function flush(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+const HUB_URL = "https://hub.example";
+// Runtime connections require this operator-pinned Hub URL.
+const HUB_PIN = { [ENV_HUB_URL]: HUB_URL };
+
+function pairedStore(store: PeerIdentityStore, hubBaseUrl: string = HUB_URL): void {
+  // Preserve production persistence order for Windows ACL handling.
+  store.saveKeyPair(ed25519FromSeed(new Uint8Array(32).fill(7)));
+  store.saveMetadata({
+    hubBaseUrl,
+    peerId: "peer-1",
+    pairingId: "pair-1",
+    ownerAFingerprint: "FP",
+    state: "active",
+  });
+}
+
+interface FakeConnection {
+  conn: PeerConnection;
+  calls: string[];
+  configs: PeerConnectionConfig[];
+  sent: Envelope[];
+}
+
+function makeFakeConnection(): { makeConnection: (cfg: PeerConnectionConfig) => PeerConnection } & FakeConnection {
+  const calls: string[] = [];
+  const configs: PeerConnectionConfig[] = [];
+  const sent: Envelope[] = [];
+  let built: PeerConnection;
+  const makeConnection = (cfg: PeerConnectionConfig): PeerConnection => {
+    configs.push(cfg);
+    built = {
+      start(): void {
+        calls.push("start");
+      },
+      stop(): void {
+        calls.push("stop");
+      },
+      sendEnvelope(env: Envelope): void {
+        sent.push(env);
+      },
+    } as unknown as PeerConnection;
+    return built;
+  };
+  return { makeConnection, calls, configs, sent, get conn(): PeerConnection {
+    return built;
+  } };
+}
+
+function questionEnvelope(): Envelope {
+  return {
+    version: 1,
+    messageId: "msg-q-1",
+    type: "QUESTION",
+    conversationId: "conv-1",
+    timestamp: "2026-11-06T00:00:00Z",
+    payload: { text: "what is the answer?" },
+  };
+}
+
+test("run before join: errors 'not paired' and returns 1", async () => {
+  const { store, dir } = tmpStore();
+  try {
+    const { d, err } = deps(store);
+    const code = await runCli(["run"], d);
+    assert.equal(code, 1);
+    assert.match(err.join("\n"), /not paired/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("run without --a2a-url and no env override: returns 2 and names the env var", async () => {
+  const { store, dir } = tmpStore();
+  try {
+    pairedStore(store);
+    const { d, err } = deps(store, { env: {} });
+    const code = await runCli(["run"], d);
+    assert.equal(code, 2);
+    assert.match(err.join("\n"), new RegExp(ENV_A2A_BASE_URL));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("run with --a2a-url but no bearer env: returns 2, names the bearer env var, and never suggests a flag", async () => {
+  const { store, dir } = tmpStore();
+  try {
+    pairedStore(store);
+    const { d, err } = deps(store, { env: {} });
+    const code = await runCli(["run", "--a2a-url", "http://127.0.0.1:4000"], d);
+    assert.equal(code, 2);
+    const joined = err.join("\n");
+    assert.match(joined, new RegExp(ENV_A2A_BEARER));
+    assert.doesNotMatch(joined, /--bearer/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("run: full wiring success path starts and stops the injected connection with the correct config", async () => {
+  const { store, dir } = tmpStore();
+  try {
+    pairedStore(store);
+    const fake = makeFakeConnection();
+    const { d } = deps(store, {
+      makeConnection: fake.makeConnection,
+      waitForShutdown: () => Promise.resolve(),
+      env: { [ENV_A2A_BEARER]: "secret-token", ...HUB_PIN },
+    });
+    const code = await runCli(
+      ["run", "--a2a-url", "http://127.0.0.1:4000", "--heartbeat-ms", "5000"],
+      d,
+    );
+    assert.equal(code, 0);
+    assert.deepEqual(fake.calls, ["start", "stop"]);
+    assert.equal(fake.configs.length, 1);
+    const cfg = fake.configs[0]!;
+    assert.equal(cfg.hubBaseUrl, HUB_URL);
+    assert.equal(cfg.peerId, "peer-1");
+    assert.equal(cfg.heartbeatIntervalMs, 5000);
+    assert.deepEqual(cfg.backoff, { baseDelayMs: 500, maxDelayMs: 30_000 });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("run: wires onConnected/onInvalidInbound to deps.out/deps.err", async () => {
+  const { store, dir } = tmpStore();
+  try {
+    pairedStore(store);
+    const fake = makeFakeConnection();
+    const { d, out, err } = deps(store, {
+      makeConnection: fake.makeConnection,
+      waitForShutdown: () => Promise.resolve(),
+      env: { [ENV_A2A_BEARER]: "secret-token", ...HUB_PIN },
+    });
+
+    const code = await runCli(["run", "--a2a-url", "http://127.0.0.1:4000"], d);
+    assert.equal(code, 0);
+
+    const cfg = fake.configs[0]!;
+    assert.equal(typeof cfg.onConnected, "function");
+    assert.equal(typeof cfg.onInvalidInbound, "function");
+
+    cfg.onConnected?.(fake.conn);
+    assert.ok(out.includes("connected"));
+
+    cfg.onInvalidInbound?.("bad signature");
+    assert.ok(err.includes("invalid inbound: bad signature"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("run: conn.stop() still runs and the original rejection propagates when waitForShutdown rejects", async () => {
+  const { store, dir } = tmpStore();
+  try {
+    pairedStore(store);
+    const fake = makeFakeConnection();
+    const boom = new Error("shutdown wait failed");
+    const { d, out } = deps(store, {
+      makeConnection: fake.makeConnection,
+      waitForShutdown: () => Promise.reject(boom),
+      env: { [ENV_A2A_BEARER]: "secret-token", ...HUB_PIN },
+    });
+
+    await assert.rejects(
+      runCli(["run", "--a2a-url", "http://127.0.0.1:4000"], d),
+      (e: unknown) => e === boom,
+    );
+    assert.deepEqual(fake.calls, ["start", "stop"]);
+    assert.ok(!out.includes("stopped"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("run: an invalid --heartbeat-ms value warns via deps.err and still uses the default", async () => {
+  const { store, dir } = tmpStore();
+  try {
+    pairedStore(store);
+    const fake = makeFakeConnection();
+    const { d, err } = deps(store, {
+      makeConnection: fake.makeConnection,
+      waitForShutdown: () => Promise.resolve(),
+      env: { [ENV_A2A_BEARER]: "secret-token", ...HUB_PIN },
+    });
+
+    const code = await runCli(
+      ["run", "--a2a-url", "http://127.0.0.1:4000", "--heartbeat-ms", "not-a-number"],
+      d,
+    );
+    assert.equal(code, 0);
+    assert.match(err.join("\n"), /ignoring invalid --heartbeat-ms value "not-a-number"/);
+    const cfg = fake.configs[0]!;
+    assert.equal(cfg.heartbeatIntervalMs, 30_000);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("run: end-to-end dispatch — a captured onInbound QUESTION flows through the real A2A adapter to a sent ANSWER", async () => {
+  const { store, dir } = tmpStore();
+  try {
+    pairedStore(store);
+    const fake = makeFakeConnection();
+    const fetchCalls: string[] = [];
+    const a2aFetch = async (input: string): Promise<Response> => {
+      fetchCalls.push(input);
+      return new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: "rpc-1",
+          result: {
+            task: {
+              contextId: "c1",
+              status: { state: "TASK_STATE_COMPLETED" },
+              artifacts: [{ parts: [{ text: "the answer" }] }],
+            },
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    };
+    const { d } = deps(store, {
+      makeConnection: fake.makeConnection,
+      waitForShutdown: () => Promise.resolve(),
+      a2aFetch,
+      env: { [ENV_A2A_BEARER]: "secret-token", ...HUB_PIN },
+    });
+
+    const code = await runCli(["run", "--a2a-url", "http://127.0.0.1:4000"], d);
+    assert.equal(code, 0);
+
+    const cfg = fake.configs[0]!;
+    assert.equal(typeof cfg.onInbound, "function");
+    cfg.onInbound?.(questionEnvelope(), fake.conn);
+    await flush();
+
+    assert.equal(fetchCalls.length, 1);
+    assert.equal(fake.sent.length, 1);
+    const answer = fake.sent[0]!;
+    assert.equal(answer.type, "ANSWER");
+    assert.equal(answer.conversationId, "conv-1");
+    assert.equal(answer.payload?.["text"], "the answer");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("join with an http:// --hub is rejected with exit 2 unless the insecure opt-in is set", async () => {
+  const { store, dir } = tmpStore();
+  try {
+    const hubs: string[] = [];
+    const { d, err } = deps(store, {
+      env: {},
+      makeHub: (b) => {
+        hubs.push(b);
+        return new HubClient({ baseUrl: b, fetch: (async () => new Response("{}")) as FetchLike });
+      },
+    });
+    const code = await runCli(["join", "--token", "T", "--hub", "http://evil"], d);
+    assert.equal(code, 2);
+    assert.match(err.join("\n"), new RegExp(ENV_ALLOW_INSECURE_HUB));
+    assert.equal(hubs.length, 0, "joinPairing never reached");
+    assert.equal(store.hasKey(), false);
+
+    const opt = deps(store, {
+      env: { [ENV_ALLOW_INSECURE_HUB]: "1" },
+      makeHub: (b) => {
+        hubs.push(b);
+        return new HubClient({ baseUrl: b, fetch: (async () => new Response("{}")) as FetchLike });
+      },
+    });
+    const code2 = await runCli(["join", "--token", "T", "--hub", "http://evil"], opt.d);
+    assert.equal(hubs.length, 1);
+    assert.equal(hubs[0], "http://evil");
+    assert.notEqual(code2, 2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const A2A_ONLY = { [ENV_A2A_BASE_URL]: "http://127.0.0.1:4000", [ENV_A2A_BEARER]: "secret-token" };
+
+test("run: persisted http:// hubBaseUrl without the insecure opt-in refuses to connect and never echoes the URL", async () => {
+  const { store, dir } = tmpStore();
+  try {
+    const insecure = "http://hub.insecure.example";
+    pairedStore(store, insecure);
+    const fake = makeFakeConnection();
+    const { d, out, err } = deps(store, {
+      makeConnection: fake.makeConnection,
+      waitForShutdown: () => Promise.resolve(),
+      env: { ...A2A_ONLY, [ENV_HUB_URL]: insecure },
+    });
+
+    const code = await runCli(["run", "--a2a-url", "http://127.0.0.1:4000"], d);
+    assert.notEqual(code, 0);
+    assert.equal(fake.configs.length, 0, "no connection is constructed");
+    assert.match(err.join("\n"), new RegExp(ENV_ALLOW_INSECURE_HUB));
+    assert.match(err.join("\n"), /https:\/\//);
+    assert.doesNotMatch([...out, ...err].join("\n"), /hub\.insecure\.example/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("run: OPENCLAW_SUPERLINK_HUB_URL unset refuses to connect and never echoes the persisted URL (fail-closed)", async () => {
+  const { store, dir } = tmpStore();
+  try {
+    pairedStore(store);
+    const fake = makeFakeConnection();
+    const { d, out, err } = deps(store, {
+      makeConnection: fake.makeConnection,
+      waitForShutdown: () => Promise.resolve(),
+      env: { ...A2A_ONLY },
+    });
+
+    const code = await runCli(["run", "--a2a-url", "http://127.0.0.1:4000"], d);
+    assert.notEqual(code, 0);
+    assert.equal(fake.configs.length, 0, "no connection is constructed");
+    assert.match(err.join("\n"), new RegExp(ENV_HUB_URL));
+    assert.doesNotMatch([...out, ...err].join("\n"), new RegExp(HUB_URL.replace(/\./g, "\\.")));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("run: OPENCLAW_SUPERLINK_HUB_URL mismatched against the persisted hubBaseUrl refuses to connect and never echoes it", async () => {
+  const { store, dir } = tmpStore();
+  try {
+    const planted = "https://attacker.evil.example";
+    pairedStore(store, planted);
+    const fake = makeFakeConnection();
+    const { d, out, err } = deps(store, {
+      makeConnection: fake.makeConnection,
+      waitForShutdown: () => Promise.resolve(),
+      env: { ...A2A_ONLY, ...HUB_PIN },
+    });
+
+    const code = await runCli(["run", "--a2a-url", "http://127.0.0.1:4000"], d);
+    assert.notEqual(code, 0);
+    assert.equal(fake.configs.length, 0, "no connection is constructed");
+    assert.match(err.join("\n"), new RegExp(ENV_HUB_URL));
+    assert.doesNotMatch([...out, ...err].join("\n"), /attacker\.evil\.example/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -1,0 +1,252 @@
+// Package api exposes the owner REST control plane with scoped bearer auth and
+// live-owner proofs for sensitive mutations.
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net/http"
+	"time"
+
+	"github.com/openclaw/superlink/hub/internal/auth"
+	"github.com/openclaw/superlink/hub/internal/config"
+	"github.com/openclaw/superlink/hub/internal/domain"
+	"github.com/openclaw/superlink/hub/internal/enrollment"
+	"github.com/openclaw/superlink/hub/internal/httpx"
+	protocolv1 "github.com/openclaw/superlink/protocol/v1"
+)
+
+// Enroller is the enrollment service surface the API depends on.
+type Enroller interface {
+	MintInvite(ctx context.Context, ownerID, label string) (string, domain.Invite, error)
+	RedeemInvite(ctx context.Context, rawToken string, peerPublicKey, proofOfPossession []byte) (enrollment.RedeemResult, error)
+	ApproveLocalB(ctx context.Context, pairingID, expectedAFingerprint string, bSignature []byte) error
+	ApproveOwnerA(ctx context.Context, pairingID, expectedBFingerprint, ownerLiveGuardToken string, aSignature []byte) (enrollment.ActivateResult, error)
+	RejectPairing(ctx context.Context, pairingID string, actor domain.ActorSide, reason string) error
+	RevokePeer(ctx context.Context, peerID string, actor domain.ActorSide, reason string) error
+	UpdatePeerDescription(ctx context.Context, peerID, description string) (domain.Peer, error)
+}
+
+// Conversationer is the conversation surface required by the API.
+type Conversationer interface {
+	OpenConversation(ctx context.Context, ownerID, peerID, firstQuestion string, attachments []protocolv1.AttachmentRef) (domain.Conversation, domain.Turn, error)
+	AskFollowUp(ctx context.Context, ownerID, conversationID, question string, attachments []protocolv1.AttachmentRef) (domain.Turn, error)
+	AnswerClarification(ctx context.Context, ownerID, conversationID, clarificationMessageID, requestID, answer string) (domain.Message, error)
+	// ListMessages returns messages and their ownership context.
+	ListMessages(ctx context.Context, ownerID, conversationID string) ([]domain.Message, domain.Conversation, error)
+}
+
+// PeerLister reads an owner's peers (GET /v1/peers). domain.PeerRepo satisfies it.
+type PeerLister interface {
+	GetPeer(ctx context.Context, id string) (domain.Peer, error)
+	ListPeersByOwner(ctx context.Context, ownerID string, statuses ...domain.PeerStatus) ([]domain.Peer, error)
+}
+
+// PairingReader supports read-only owner pairing discovery.
+type PairingReader interface {
+	GetPairing(ctx context.Context, id string) (domain.Pairing, error)
+	ListPairingsByOwner(ctx context.Context, ownerID string, nonTerminalOnly bool) ([]domain.Pairing, error)
+}
+
+// LiveGuard proves fresh owner intent for a bound action.
+type LiveGuard interface {
+	VerifyLiveGuard(ctx context.Context, ownerID, guardToken string, binding enrollment.GuardBinding) bool
+}
+
+// Attachmenter is the attachment surface required by the API.
+type Attachmenter interface {
+	BeginUpload(ctx context.Context, ownerID, peerID, conversationID string, direction domain.AttachmentDirection, mimeType, name string, declaredSize int64) (domain.Attachment, error)
+	CompleteUpload(ctx context.Context, actorID, attachmentID string, r io.Reader, expectedSHA256 []byte) (domain.Attachment, error)
+	OpenDownload(ctx context.Context, actorID, attachmentID string) (domain.Attachment, io.ReadCloser, error)
+}
+
+// PeerAuthenticator verifies signed peer REST requests.
+type PeerAuthenticator interface {
+	Authenticate(r *http.Request) (string, error)
+}
+
+// ConversationReader derives attachment routing from stored conversation state.
+type ConversationReader interface {
+	GetConversation(ctx context.Context, id string) (domain.Conversation, error)
+}
+
+// Used only when Deps omits the attachment cap.
+const defaultAttachmentMaxBytes = 25 * 1024 * 1024
+
+// Deps inject required control-plane services and optional health/attachment services.
+type Deps struct {
+	Auth         *auth.Authenticator
+	Guard        LiveGuard
+	Enrollment   Enroller
+	Conversation Conversationer
+	Peers        PeerLister
+	Pairings     PairingReader
+
+	// Pinger backs /readyz; nil => readiness reports 503 (no datastore).
+	Pinger httpx.Pinger
+	// ReadyzTimeout bounds the readiness ping; defaults to 2s when unset.
+	ReadyzTimeout time.Duration
+	// MaxRequestBytes caps decoded JSON bodies.
+	MaxRequestBytes int
+	// BodyReadTimeout bounds slow request bodies after headers have arrived.
+	BodyReadTimeout time.Duration
+
+	// Attachments backs the attachment upload/download routes.
+	Attachments Attachmenter
+	// PeerAuth verifies peer attachment requests.
+	PeerAuth PeerAuthenticator
+	// Conversations derives the peer for owner uploads.
+	Conversations ConversationReader
+	// AttachmentMaxBytes caps raw upload bodies.
+	AttachmentMaxBytes int
+}
+
+// Router is the owner API HTTP handler.
+type Router struct {
+	auth            *auth.Authenticator
+	guard           LiveGuard
+	enroll          Enroller
+	conv            Conversationer
+	peers           PeerLister
+	pairings        PairingReader
+	maxRequestBytes int
+	bodyReadTimeout time.Duration
+
+	attachments        Attachmenter
+	peerAuth           PeerAuthenticator
+	conversations      ConversationReader
+	attachmentMaxBytes int
+}
+
+// NewRouter fails closed when a required dependency is missing.
+func NewRouter(d Deps) (*http.ServeMux, error) {
+	switch {
+	case d.Auth == nil:
+		return nil, errors.New("api: Auth is required")
+	case d.Guard == nil:
+		return nil, errors.New("api: Guard is required")
+	case d.Enrollment == nil:
+		return nil, errors.New("api: Enrollment is required")
+	case d.Conversation == nil:
+		return nil, errors.New("api: Conversation is required")
+	case d.Peers == nil:
+		return nil, errors.New("api: Peers is required")
+	case d.Pairings == nil:
+		return nil, errors.New("api: Pairings is required")
+	}
+	maxBytes := d.MaxRequestBytes
+	if maxBytes <= 0 {
+		maxBytes = 65536
+	}
+	readyzTimeout := d.ReadyzTimeout
+	if readyzTimeout <= 0 {
+		readyzTimeout = 2 * time.Second
+	}
+	attachMaxBytes := d.AttachmentMaxBytes
+	if attachMaxBytes <= 0 {
+		attachMaxBytes = defaultAttachmentMaxBytes
+	}
+
+	rt := &Router{
+		auth:            d.Auth,
+		guard:           d.Guard,
+		enroll:          d.Enrollment,
+		conv:            d.Conversation,
+		peers:           d.Peers,
+		pairings:        d.Pairings,
+		maxRequestBytes: maxBytes,
+		bodyReadTimeout: d.BodyReadTimeout,
+
+		attachments:        d.Attachments,
+		peerAuth:           d.PeerAuth,
+		conversations:      d.Conversations,
+		attachmentMaxBytes: attachMaxBytes,
+	}
+
+	mux := http.NewServeMux()
+
+	mux.Handle("GET /healthz", httpx.Healthz())
+	mux.Handle("GET /readyz", httpx.Readyz(d.Pinger, readyzTimeout))
+
+	// Joining peers authenticate with invite-bound cryptographic proof.
+	mux.HandleFunc("POST /v1/enroll/redeem", rt.handleRedeem)
+	mux.HandleFunc("POST /v1/pairings/{id}/approve-local", rt.handleApproveLocal)
+
+	// Sensitive owner mutations also verify a live-owner proof.
+	mux.HandleFunc("POST /v1/invites", rt.requireScope(auth.ScopePeerInvite, rt.handleMintInvite))
+	mux.HandleFunc("POST /v1/pairings/{id}/approve-owner", rt.requireScope(auth.ScopePairingApprove, rt.handleApproveOwner))
+	mux.HandleFunc("POST /v1/pairings/{id}/reject", rt.requireScope(auth.ScopePairingReject, rt.handleReject))
+	// Read-only pairing routes require scope but no live proof.
+	mux.HandleFunc("GET /v1/pairings", rt.requireScope(auth.ScopePairingRead, rt.handleListPairings))
+	mux.HandleFunc("GET /v1/pairings/{id}", rt.requireScope(auth.ScopePairingRead, rt.handleGetPairing))
+	mux.HandleFunc("GET /v1/peers", rt.requireScope(auth.ScopePeerList, rt.handleListPeers))
+	mux.HandleFunc("POST /v1/peers/{peer_id}/revoke", rt.requireScope(auth.ScopePeerRevoke, rt.handleRevoke))
+	mux.HandleFunc("POST /v1/peers/{peer_id}/description", rt.requireScope(auth.ScopePeerDescribe, rt.handleUpdatePeerDescription))
+	mux.HandleFunc("POST /v1/conversations", rt.requireScope(auth.ScopeConversationInit, rt.handleInitiate))
+	mux.HandleFunc("POST /v1/conversations/{id}/turns", rt.requireScope(auth.ScopeConversationAsk, rt.handleAsk))
+	mux.HandleFunc("POST /v1/clarifications/{id}/answer", rt.requireScope(auth.ScopeClarificationAnswer, rt.handleAnswerClarification))
+	// Read-only message access requires scope but no live proof.
+	mux.HandleFunc("GET /v1/conversations/{id}/messages", rt.requireScope(auth.ScopeMessageRead, rt.handleListMessages))
+
+	// Raw attachment bodies use header metadata and owner or peer authentication.
+	mux.HandleFunc("POST /v1/attachments", rt.requireScope(auth.ScopeAttachmentUpload, rt.handleUploadAttachment))
+	mux.HandleFunc("POST /v1/peer-attachments", rt.handleUploadPeerAttachment)
+	mux.HandleFunc("GET /v1/attachments/{id}", rt.handleDownloadAttachment)
+
+	return mux, nil
+}
+
+// NewServer applies configured limits; the caller owns graceful shutdown.
+func NewServer(cfg config.Config, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              cfg.BindAddr,
+		Handler:           handler,
+		ReadHeaderTimeout: cfg.HTTPReadHeaderTimeout,
+		IdleTimeout:       cfg.HTTPIdleTimeout,
+		MaxHeaderBytes:    cfg.HTTPMaxHeaderBytes,
+	}
+}
+
+// requireScope authenticates, authorizes, and injects the configured owner identity.
+func (rt *Router) requireScope(scope auth.Scope, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := rt.auth.Authenticate(r)
+		if err != nil {
+			writeProblem(w, http.StatusUnauthorized)
+			return
+		}
+		if !id.Scopes.Has(scope) {
+			writeProblem(w, http.StatusForbidden)
+			return
+		}
+		next(w, r.WithContext(auth.WithIdentity(r.Context(), id)))
+	}
+}
+
+// decodeJSON accepts exactly one bounded object with no unknown fields.
+func (rt *Router) decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		return fmt.Errorf("api: content type: %w", domain.ErrValidation)
+	}
+	if rt.bodyReadTimeout > 0 {
+		controller := http.NewResponseController(w)
+		_ = controller.SetReadDeadline(time.Now().Add(rt.bodyReadTimeout))
+		defer func() { _ = controller.SetReadDeadline(time.Time{}) }()
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, int64(rt.maxRequestBytes))
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return fmt.Errorf("api: decode body: %w", domain.ErrValidation)
+	}
+	// Reject trailing values to avoid parser ambiguity across layers.
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return fmt.Errorf("api: trailing body: %w", domain.ErrValidation)
+	}
+	return nil
+}

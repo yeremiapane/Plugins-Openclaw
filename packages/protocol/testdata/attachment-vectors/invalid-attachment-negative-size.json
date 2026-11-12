@@ -1,0 +1,19 @@
+{
+  "name": "invalid-attachment-negative-size",
+  "description": "Fail-closed check: a negative sizeBytes is structurally invalid and must reject the whole payload.",
+  "kind": "QUESTION",
+  "payload": {
+    "text": "Attached file reports a negative size.",
+    "attachments": [
+      {
+        "id": "att_01HXYZEXAMPLE000000000005",
+        "mimeType": "application/octet-stream",
+        "sizeBytes": -1,
+        "sha256": "4ef5fa86d805a03d06ef13a2e894597a3f4e6ae041d9cf909cb977a4720a705a"
+      }
+    ]
+  },
+  "shouldDecode": false,
+  "expectedAttachmentCount": 0,
+  "tsAttachmentsShouldParse": false
+}

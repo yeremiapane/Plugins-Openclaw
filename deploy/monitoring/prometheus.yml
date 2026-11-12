@@ -1,0 +1,18 @@
+# Standalone SuperLink scrape config; see monitoring/README.md.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - alerts.yml
+
+scrape_configs:
+  - job_name: superlink-hub
+    metrics_path: /metrics # HUB_METRICS_PATH; change if overridden
+    # Required when HUB_METRICS_TOKEN is set:
+    # bearer_token: "CHANGE_ME_SAME_VALUE_AS_HUB_METRICS_TOKEN"
+    static_configs:
+      # Target for Prometheus on superlink_internal:
+      - targets: ["hub:8080"]
+      # Host-local alternative (replace the target above):
+      # - targets: ["127.0.0.1:8080"]

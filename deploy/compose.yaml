@@ -1,0 +1,106 @@
+# SuperLink stack. Only ngrok is public; Hub and PostgreSQL stay private.
+#
+#   cd deploy && cp .env.example .env   # fill secrets, then: chmod 600 .env
+#   docker compose --env-file .env up -d --build
+#
+services:
+  hub:
+    build:
+      # The build needs the sibling protocol module.
+      context: ..
+      dockerfile: apps/hub/Dockerfile
+    restart: unless-stopped
+    environment:
+      HUB_BIND_ADDR: 0.0.0.0:8080
+      # Public HTTPS origin;
+      HUB_PUBLIC_URL: ${NGROK_PUBLIC_URL:-}
+      NGROK_ADMIN_INTERNAL_URL: ${NGROK_ADMIN_INTERNAL_URL:-http://ngrok:4040}
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable
+      HUB_LOG_LEVEL: ${HUB_LOG_LEVEL:-info}
+      HUB_LOG_FORMAT: ${HUB_LOG_FORMAT:-json}
+      HUB_INVITE_TTL: ${HUB_INVITE_TTL:-10m}
+      HUB_CONVERSATION_IDLE_TTL: ${HUB_CONVERSATION_IDLE_TTL:-24h}
+      HUB_CLARIFICATION_TIMEOUT: ${HUB_CLARIFICATION_TIMEOUT:-1h}
+      HUB_TURN_TIMEOUT: ${HUB_TURN_TIMEOUT:-15m}
+      HUB_MAX_MESSAGE_BYTES: ${HUB_MAX_MESSAGE_BYTES:-65536}
+      HUB_PEER_QPS: ${HUB_PEER_QPS:-5}
+      HUB_PEER_BURST: ${HUB_PEER_BURST:-10}
+      HUB_PEER_MAX_CONCURRENT_TURNS: ${HUB_PEER_MAX_CONCURRENT_TURNS:-3}
+      HUB_PEER_DAILY_REQUEST_CAP: ${HUB_PEER_DAILY_REQUEST_CAP:-1000}
+      HUB_DELIVERY_RETRY_BASE_BACKOFF: ${HUB_DELIVERY_RETRY_BASE_BACKOFF:-1s}
+      HUB_DELIVERY_RETRY_MAX_BACKOFF: ${HUB_DELIVERY_RETRY_MAX_BACKOFF:-5m}
+      HUB_DELIVERY_MAX_ATTEMPTS: ${HUB_DELIVERY_MAX_ATTEMPTS:-10}
+      HUB_WSS_READ_TIMEOUT: ${HUB_WSS_READ_TIMEOUT:-60s}
+      HUB_WSS_WRITE_TIMEOUT: ${HUB_WSS_WRITE_TIMEOUT:-10s}
+      HUB_WSS_PING_INTERVAL: ${HUB_WSS_PING_INTERVAL:-20s}
+      HUB_WSS_HANDSHAKE_TIMEOUT: ${HUB_WSS_HANDSHAKE_TIMEOUT:-10s}
+      HUB_WSS_MAX_CONNECTIONS: ${HUB_WSS_MAX_CONNECTIONS:-1024}
+      HUB_WSS_MAX_CONN_PER_IP: ${HUB_WSS_MAX_CONN_PER_IP:-8}
+      HUB_WSS_ACCEPT_QPS: ${HUB_WSS_ACCEPT_QPS:-20}
+      HUB_WSS_ACCEPT_BURST: ${HUB_WSS_ACCEPT_BURST:-40}
+      HUB_ENROLL_CHALLENGE_TTL: ${HUB_ENROLL_CHALLENGE_TTL:-2m}
+      HUB_ENROLL_GRANT_TTL: ${HUB_ENROLL_GRANT_TTL:-2m}
+      HUB_MAX_MESSAGE_BODY_BYTES: ${HUB_MAX_MESSAGE_BODY_BYTES:-16384}
+      HUB_OWNER_ID: ${HUB_OWNER_ID:?required}
+      HUB_OWNER_API_TOKEN_SHA256: ${HUB_OWNER_API_TOKEN_SHA256:?required}
+      HUB_OWNER_GRANT_SECRET: ${HUB_OWNER_GRANT_SECRET:?required}
+      HUB_OWNER_PUBLIC_KEY: ${HUB_OWNER_PUBLIC_KEY:?required}
+      HUB_OWNER_LIVE_GUARD_TTL: ${HUB_OWNER_LIVE_GUARD_TTL:-2m}
+      HUB_METRICS_ENABLED: ${HUB_METRICS_ENABLED:-true}
+      HUB_METRICS_PATH: ${HUB_METRICS_PATH:-/metrics}
+      HUB_METRICS_TOKEN: ${HUB_METRICS_TOKEN:-}
+      HUB_ATTACHMENT_STORAGE_DIR: ${HUB_ATTACHMENT_STORAGE_DIR:-/data/attachments}
+    ports:
+      - "127.0.0.1:${HUB_HOST_PORT:-8080}:8080"
+    volumes:
+      - superlink_attachments:/data/attachments
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [superlink_internal]
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+      POSTGRES_DB: ${POSTGRES_DB:-superlink}
+    volumes:
+      - superlink_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks: [superlink_internal]
+
+  ngrok:
+    image: ngrok/ngrok:latest
+    restart: unless-stopped
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:?required}
+      # Optional paid reserved domain.
+      NGROK_RESERVED_DOMAIN: ${NGROK_RESERVED_DOMAIN:-}
+    ports:
+      - "127.0.0.1:${NGROK_ADMIN_PORT:-4040}:4040"
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        # ngrok v3 accepts web_addr only through the v2 config schema.
+        printf 'version: "2"\nweb_addr: 0.0.0.0:4040\n' > /tmp/ngrok.yml
+        if [ -n "$$NGROK_RESERVED_DOMAIN" ]; then
+          exec ngrok http --config /tmp/ngrok.yml --url="$$NGROK_RESERVED_DOMAIN" hub:8080
+        else
+          exec ngrok http --config /tmp/ngrok.yml hub:8080
+        fi
+    depends_on: [hub]
+    networks: [superlink_internal]
+
+networks:
+  superlink_internal:
+    driver: bridge
+
+volumes:
+  superlink_pgdata:
+  superlink_attachments:

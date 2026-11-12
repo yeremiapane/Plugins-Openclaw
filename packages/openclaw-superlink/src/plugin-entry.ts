@@ -1,0 +1,154 @@
+// SUPERLINK_ROLE selects one fail-closed owner or peer surface.
+
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { HubClient } from "./hub-client/client.js";
+import { LiveGuardSigner } from "./owner/guard.js";
+import { OwnerConversations } from "./owner/conversation.js";
+import { OwnerCommands } from "./owner/commands.js";
+import { registerAskTool } from "./owner/tool.js";
+import { registerPeersTool } from "./owner/peers-tool.js";
+import { registerCheckTool } from "./owner/check-tool.js";
+import { registerDescribeTool } from "./owner/describe-tool.js";
+import { registerFollowUpTool } from "./owner/followup-tool.js";
+import { loadOrCreateOwnerIdentity, ownerKeyPath, resolveOwnerConfig } from "./owner/identity.js";
+import { resolveOwnerWorkspaceRoot } from "./owner/run-config.js";
+import { WorkspaceOwnerAttachmentSink } from "./owner/attachment-sink.js";
+import { OWNER_AGENTS_MD_SECTION } from "./owner/agents-md-section.js";
+import { OWNER_ASK_AGENTS_MD_SECTION } from "./owner/ask-agents-md-section.js";
+import { PEER_AGENTS_MD_SECTION } from "./peer/agents-md-section.js";
+import { ensureAgentsMdSection } from "./shared/agents-md-coach.js";
+import { PeerIdentityStore, resolveConfigDir } from "./peer/identity.js";
+import { PeerRuntime, PEER_COMMAND_NAME } from "./peer/service.js";
+import { resolveAttachExtraRoots, resolveWorkspaceRoot } from "./peer/run-config.js";
+import { FileAttachStore } from "./peer/attach-store.js";
+import { registerAttachTool, type PeerAttachmentUploader } from "./peer/attach-tool.js";
+import type { OpenClawHost } from "./sdk/adapter.js";
+import { createOpenClawHost } from "./sdk/openclaw-binding.js";
+import type { OpenClawPluginApi, OpenClawPluginEntry } from "./sdk/openclaw-host-types.js";
+
+export const PLUGIN_ID = "openclaw-superlink";
+
+export const ENV_ROLE = "SUPERLINK_ROLE";
+
+export type SuperlinkRole = "owner" | "peer";
+
+type Env = Record<string, string | undefined>;
+
+export function resolveSuperlinkRole(env: Env = process.env): SuperlinkRole {
+  const raw = env[ENV_ROLE];
+  if (raw === undefined || raw === "") {
+    throw new Error(`superlink: role is required (set ${ENV_ROLE} to "owner" or "peer")`);
+  }
+  if (raw !== "owner" && raw !== "peer") {
+    throw new Error(`superlink: invalid ${ENV_ROLE} value (expected exactly "owner" or "peer")`);
+  }
+  return raw;
+}
+
+function defaultConfigDir(): string {
+  return join(homedir(), ".openclaw", "superlink-owner");
+}
+
+function wireOwner(env: Env): { conversations: OwnerConversations; commands: OwnerCommands } {
+  const config = resolveOwnerConfig({ defaultConfigDir: defaultConfigDir(), env });
+  const identity = loadOrCreateOwnerIdentity(ownerKeyPath(config.configDir));
+  const client = new HubClient({ baseUrl: config.hubBaseUrl, bearer: config.bearer });
+  const guard = new LiveGuardSigner({ signer: identity });
+  return {
+    conversations: new OwnerConversations({ client, guard }),
+    commands: new OwnerCommands({ client, identity, guard }),
+  };
+}
+
+class HostHubAttachmentUploader implements PeerAttachmentUploader {
+  constructor(private readonly identityStore: PeerIdentityStore) {}
+
+  uploadPeerAttachment(
+    params: Parameters<PeerAttachmentUploader["uploadPeerAttachment"]>[0],
+  ): Promise<{ id: string }> {
+    const meta = this.identityStore.loadMetadata();
+    if (meta === null) {
+      throw new Error("superlink_attach: not paired yet");
+    }
+    return new HubClient({ baseUrl: meta.hubBaseUrl }).uploadPeerAttachment(params);
+  }
+}
+
+export function wirePeer(host: OpenClawHost, env: Env, runtime?: PeerRuntime): PeerRuntime {
+  const configDir = resolveConfigDir({ env });
+  const peer = runtime ?? new PeerRuntime({ store: new PeerIdentityStore(configDir), env });
+  host.services.registerService(peer);
+  host.commands.registerCommand({
+    name: PEER_COMMAND_NAME,
+    description: "SuperLink peer: join a pairing, show status, or leave (join|status|leave)",
+    handler: async (argv) => {
+      const code = await peer.runCommand(argv);
+      if (code !== 0) process.exitCode = code;
+    },
+  });
+
+  const workspaceRoot = resolveWorkspaceRoot({ env });
+  if (workspaceRoot !== undefined) {
+    const identityStore = new PeerIdentityStore(configDir);
+    const workspaceRoots = [workspaceRoot, ...resolveAttachExtraRoots({ env })];
+    registerAttachTool(host, {
+      workspaceRoots,
+      attachStore: new FileAttachStore(configDir),
+      uploader: new HostHubAttachmentUploader(identityStore),
+      get peerId() {
+        const meta = identityStore.loadMetadata();
+        if (meta === null) throw new Error("superlink_attach: not paired yet");
+        return meta.peerId;
+      },
+      get privateKey() {
+        const keyPair = identityStore.loadKeyPair();
+        if (keyPair === null) throw new Error("superlink_attach: not paired yet");
+        return keyPair.privateKey;
+      },
+    });
+  }
+
+  return peer;
+}
+
+function coachAgentsMd(section: Parameters<typeof ensureAgentsMdSection>[0], env: Env): void {
+  const result = ensureAgentsMdSection(section, env);
+  if (result.status === "error") {
+    console.warn(`superlink: could not update ${result.path ?? "AGENTS.md"}: ${result.error?.message}`);
+  }
+}
+
+export function activate(host: OpenClawHost, env: Env = process.env): SuperlinkRole {
+  const role = resolveSuperlinkRole(env);
+  if (role === "owner") {
+    const { conversations, commands } = wireOwner(env);
+    registerAskTool(host, conversations);
+    registerPeersTool(host, commands);
+    const ownerWorkspaceRoot = resolveOwnerWorkspaceRoot({ env });
+    registerCheckTool(
+      host,
+      commands,
+      ownerWorkspaceRoot !== undefined
+        ? { attachmentSink: new WorkspaceOwnerAttachmentSink({ workspaceRoot: ownerWorkspaceRoot }) }
+        : {},
+    );
+    registerDescribeTool(host, commands);
+    registerFollowUpTool(host, conversations);
+    coachAgentsMd(OWNER_AGENTS_MD_SECTION, env);
+    coachAgentsMd(OWNER_ASK_AGENTS_MD_SECTION, env);
+  } else {
+    wirePeer(host, env);
+    coachAgentsMd(PEER_AGENTS_MD_SECTION, env);
+  }
+  return role;
+}
+
+const pluginEntry: OpenClawPluginEntry = {
+  id: PLUGIN_ID,
+  register(api: OpenClawPluginApi): void {
+    activate(createOpenClawHost(api));
+  },
+};
+
+export default pluginEntry;
