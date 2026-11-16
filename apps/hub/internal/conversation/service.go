@@ -58,12 +58,20 @@ type Enqueuer interface {
 	Enqueue(ctx context.Context, msg domain.Message, targetPeerID string) (domain.Delivery, error)
 }
 
+// ConversationNotifier wakes owner-side subscribers when a conversation state
+// changes (answer received, clarification requested, turn failed). The
+// notification.Waiter concrete type satisfies this interface.
+type ConversationNotifier interface {
+	Notify(conversationID string)
+}
+
 // Service enforces the conversation FSM and is safe for concurrent use.
 type Service struct {
 	store    domain.Store
 	clock    domain.Clock
 	limiter  Limiter
 	delivery Enqueuer
+	notifier ConversationNotifier
 
 	idleTTL              time.Duration
 	clarificationTimeout time.Duration
@@ -84,6 +92,9 @@ func WithLimiter(l Limiter) Option { return func(s *Service) { s.limiter = l } }
 // WithDelivery wires durable outbound delivery.
 func WithDelivery(d Enqueuer) Option { return func(s *Service) { s.delivery = d } }
 
+// WithNotifier wires push notifications to owner-side WSS subscribers.
+func WithNotifier(n ConversationNotifier) Option { return func(s *Service) { s.notifier = n } }
+
 // NewService builds a quota-enforced Service; durable delivery is mandatory.
 func NewService(store domain.Store, clock domain.Clock, cfg config.Config, opts ...Option) (*Service, error) {
 	s := &Service{
@@ -103,6 +114,13 @@ func NewService(store domain.Store, clock domain.Clock, cfg config.Config, opts 
 		return nil, errors.New("conversation: durable delivery is required")
 	}
 	return s, nil
+}
+
+// notifyOwner wakes any owner-side WSS subscriber for the given conversation.
+func (s *Service) notifyOwner(conversationID string) {
+	if s.notifier != nil {
+		s.notifier.Notify(conversationID)
+	}
 }
 
 // enqueueOutbound submits a stored owner message for durable delivery.
@@ -396,6 +414,7 @@ func (s *Service) RecordPeerAnswer(ctx context.Context, peerID, conversationID, 
 	_ = s.store.Turns().UpdateTurnStatus(ctx, turn.ID, domain.TurnCompleted)
 	_ = s.store.Conversations().TouchActivity(ctx, conv.ID, now, now.Add(s.idleTTL))
 	s.releaseTurn(conv.ID, conv.PeerID, now)
+	s.notifyOwner(conv.ID)
 	s.audit(ctx, peerID, actionPeerAnswer, &conv.ID, decisionAllow, "", map[string]any{"turnId": turn.ID})
 	return stored, nil
 }
@@ -447,6 +466,7 @@ func (s *Service) RequestClarification(ctx context.Context, peerID, conversation
 	if !transitioned {
 		return domain.Message{}, fmt.Errorf("clarification: conversation changed concurrently: %w", domain.ErrInvalidState)
 	}
+	s.notifyOwner(conv.ID)
 	s.audit(ctx, peerID, actionClarifyReq, &conv.ID, decisionAllow, "", map[string]any{"turnId": turn.ID, "clarificationId": stored.ID})
 	return stored, nil
 }
@@ -603,6 +623,7 @@ func (s *Service) failStaleTurns(ctx context.Context, now time.Time) (int, error
 		}
 		_ = s.store.Conversations().TouchActivity(ctx, conv.ID, now, now.Add(s.idleTTL))
 		s.terminateActiveTurn(ctx, conv.ID, conv.PeerID, domain.TurnFailed, now)
+		s.notifyOwner(conv.ID)
 		s.audit(ctx, conv.OwnerID, actionTurnTimeout, &conv.ID, decisionAllow, reasonTurnTimedOut, map[string]any{"turnId": t.ID, "peerId": conv.PeerID})
 		failed++
 	}

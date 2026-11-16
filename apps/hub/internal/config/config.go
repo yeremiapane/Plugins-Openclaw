@@ -61,7 +61,7 @@ type Config struct {
 	// process, crashed mid-dispatch, network partition) must not keep
 	// occupying that peer's concurrent-turn quota slot for the full idle
 	// window, starving every other question to the same peer in the meantime.
-	TurnTimeout time.Duration `env:"HUB_TURN_TIMEOUT" envDefault:"15m"`
+	TurnTimeout time.Duration `env:"HUB_TURN_TIMEOUT" envDefault:"20m"`
 
 	// MaxMessageBytes caps a WSS envelope payload.
 	MaxMessageBytes int `env:"HUB_MAX_MESSAGE_BYTES" envDefault:"65536"`

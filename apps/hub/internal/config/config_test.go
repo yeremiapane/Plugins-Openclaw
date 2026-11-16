@@ -147,7 +147,7 @@ func baseValidConfig(t *testing.T) Config {
 		ConversationIdleTTL:        24 * time.Hour,
 		ClarificationTimeout:       time.Hour,
 		ConversationExpireInterval: 60 * time.Second,
-		TurnTimeout:                15 * time.Minute,
+		TurnTimeout:                20 * time.Minute,
 		MaxMessageBytes:            65536,
 		MaxMessageBodyBytes:        16384,
 		PeerQPS:                    5,

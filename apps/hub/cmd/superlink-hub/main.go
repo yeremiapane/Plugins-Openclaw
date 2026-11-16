@@ -25,6 +25,7 @@ import (
 	"github.com/openclaw/superlink/hub/internal/httpx"
 	"github.com/openclaw/superlink/hub/internal/logging"
 	"github.com/openclaw/superlink/hub/internal/metrics"
+	"github.com/openclaw/superlink/hub/internal/notification"
 	"github.com/openclaw/superlink/hub/internal/registry"
 	"github.com/openclaw/superlink/hub/internal/router"
 	"github.com/openclaw/superlink/hub/internal/storage/postgres"
@@ -124,8 +125,11 @@ func serveFull(rootCtx context.Context, cfg config.Config, log *slog.Logger, sto
 	// Apply revocation to active sockets as well as future handshakes.
 	enrollSvc.SetConnectionCloser(reg)
 
+	// Owner-side WSS subscribers are notified when conversation state changes.
+	convNotifier := notification.NewWaiter()
+
 	// Conversation output and router ACKs share one delivery service.
-	convSvc, err := conversation.NewService(store, clock, cfg, conversation.WithDelivery(deliverySvc))
+	convSvc, err := conversation.NewService(store, clock, cfg, conversation.WithDelivery(deliverySvc), conversation.WithNotifier(convNotifier))
 	if err != nil {
 		return err
 	}
@@ -196,6 +200,14 @@ func serveFull(rootCtx context.Context, cfg config.Config, log *slog.Logger, sto
 	// Reclaim idle limiter state; the cadence only affects cleanup latency.
 	const wssLimiterCleanupInterval = time.Minute
 	go wssLimited.RunJanitor(rootCtx, wssLimiterCleanupInterval)
+
+	// Owner conversation subscribe WSS endpoint (push-based answer delivery).
+	ownerSubHandler := api.NewOwnerSubscribeHandler(authr, convSvc, convNotifier, api.OwnerSubscribeConfig{
+		WriteTimeout: cfg.WSSWriteTimeout,
+		PingInterval: cfg.WSSPingInterval,
+		MaxWait:      cfg.TurnTimeout + time.Minute,
+	})
+	apiMux.Handle("GET /v1/conversations/{id}/subscribe", ownerSubHandler)
 
 	// Instrument REST before mounting so metrics retain specific route labels.
 	root := http.NewServeMux()

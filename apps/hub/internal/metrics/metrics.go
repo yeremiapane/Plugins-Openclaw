@@ -15,8 +15,11 @@
 package metrics
 
 import (
+	"bufio"
 	"crypto/sha256"
 	"crypto/subtle"
+	"fmt"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -301,4 +304,18 @@ func (w *statusWriter) Write(b []byte) (int, error) {
 		w.WriteHeader(http.StatusOK)
 	}
 	return w.ResponseWriter.Write(b)
+}
+
+// Hijack forwards to the wrapped ResponseWriter's http.Hijacker. Embedding
+// http.ResponseWriter only promotes methods declared on that interface, so
+// without this, wrapping breaks WebSocket upgrades (which hijack the
+// connection): the upgrade library's hijack type-assertion fails and it
+// responds 501 Not Implemented, even though the real underlying
+// ResponseWriter supports hijacking.
+func (w *statusWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	hj, ok := w.ResponseWriter.(http.Hijacker)
+	if !ok {
+		return nil, nil, fmt.Errorf("underlying ResponseWriter does not implement http.Hijacker")
+	}
+	return hj.Hijack()
 }

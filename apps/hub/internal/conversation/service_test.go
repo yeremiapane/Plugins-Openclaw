@@ -34,6 +34,37 @@ func (discardEnqueuer) Enqueue(_ context.Context, msg domain.Message, targetPeer
 	return domain.Delivery{ID: "test:" + msg.ID, MessageID: msg.ID, TargetPeerID: targetPeerID}, nil
 }
 
+// recordingEnqueuer records every Enqueue call so attachment-encoding tests
+// can inspect exactly what was handed to durable delivery.
+type recordingEnqueuer struct {
+	mu    sync.Mutex
+	calls []recordedEnqueue
+}
+
+type recordedEnqueue struct {
+	msg          domain.Message
+	targetPeerID string
+}
+
+func (r *recordingEnqueuer) Enqueue(_ context.Context, msg domain.Message, targetPeerID string) (domain.Delivery, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.calls = append(r.calls, recordedEnqueue{msg: msg, targetPeerID: targetPeerID})
+	return domain.Delivery{ID: "test:" + msg.ID, MessageID: msg.ID, TargetPeerID: targetPeerID}, nil
+}
+
+func (r *recordingEnqueuer) last() recordedEnqueue {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.calls[len(r.calls)-1]
+}
+
+func (r *recordingEnqueuer) callCount() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.calls)
+}
+
 func newCountingLimiter(maxConcurrent int) *countingLimiter {
 	return &countingLimiter{inflight: map[string]int{}, maxConcurrent: maxConcurrent}
 }

@@ -4,10 +4,13 @@ import { HubClient, type FetchLike } from "../hub-client/client.js";
 import { OwnerConversations } from "./conversation.js";
 import { LiveGuardSigner } from "./guard.js";
 import { ownerIdentityFromSeed } from "./identity.js";
-import { createAskTool, ASK_TOOL_NAME } from "./tool.js";
+import { createAskTool, ASK_TOOL_NAME, type WaitFn } from "./tool.js";
 import type { OwnerIdentityProvider } from "../sdk/adapter.js";
+import type { OwnerWssConfig, WaitForAnswerResult } from "./wss-subscriber.js";
 
 const BASE = "https://hub.example.com";
+const WSS_CONFIG: OwnerWssConfig = { hubBaseUrl: BASE, bearer: "b" };
+const INSTANT_ANSWER_WAIT: WaitFn = async (): Promise<WaitForAnswerResult> => ({ answered: true, text: "answer" });
 const identity = ownerIdentityFromSeed(new Uint8Array(32).fill(5));
 
 const STALE_SECRET = "STALE-SESSION-SECRET-xyz";
@@ -57,7 +60,7 @@ function ownerGoesStaleAfterFirstCheck(): OwnerIdentityProvider {
 
 test(`${ASK_TOOL_NAME} refuses a non-owner caller and issues NO request`, async () => {
   const { fetch, seen } = fakeFetch();
-  const tool = createAskTool({ conversations: makeConversations(fetch) });
+  const tool = createAskTool({ conversations: makeConversations(fetch), wssConfig: WSS_CONFIG, _waitFn: INSTANT_ANSWER_WAIT });
   await assert.rejects(
     () => Promise.resolve(tool.handler({ peerId: "peer-1", question: "q" }, owner(false, false))),
     (e: unknown) => e instanceof Error && /not the authenticated owner/.test(e.message),
@@ -67,7 +70,7 @@ test(`${ASK_TOOL_NAME} refuses a non-owner caller and issues NO request`, async 
 
 test(`${ASK_TOOL_NAME} refuses when invocation is not current, leaking no secret`, async () => {
   const { fetch, seen } = fakeFetch();
-  const tool = createAskTool({ conversations: makeConversations(fetch) });
+  const tool = createAskTool({ conversations: makeConversations(fetch), wssConfig: WSS_CONFIG, _waitFn: INSTANT_ANSWER_WAIT });
   await assert.rejects(
     () => Promise.resolve(tool.handler({ peerId: "peer-1", question: "q" }, owner(true, true))),
     (e: unknown) => {
@@ -82,7 +85,7 @@ test(`${ASK_TOOL_NAME} refuses when invocation is not current, leaking no secret
 
 test(`${ASK_TOOL_NAME} initiates only when BOTH identity and live-intent pass`, async () => {
   const { fetch, seen } = fakeFetch();
-  const tool = createAskTool({ conversations: makeConversations(fetch) });
+  const tool = createAskTool({ conversations: makeConversations(fetch), wssConfig: WSS_CONFIG, _waitFn: INSTANT_ANSWER_WAIT });
   const res = (await tool.handler({ peerId: "peer-9", question: "hello" }, owner(true, false))) as {
     conversationId: string;
   };
@@ -95,14 +98,14 @@ test(`${ASK_TOOL_NAME} initiates only when BOTH identity and live-intent pass`, 
 
 test(`${ASK_TOOL_NAME} rejects malformed input only after the identity gates pass`, async () => {
   const { fetch, seen } = fakeFetch();
-  const tool = createAskTool({ conversations: makeConversations(fetch) });
+  const tool = createAskTool({ conversations: makeConversations(fetch), wssConfig: WSS_CONFIG, _waitFn: INSTANT_ANSWER_WAIT });
   await assert.rejects(() => Promise.resolve(tool.handler({ peerId: "", question: "q" }, owner(true, false))), /peerId/);
   assert.equal(seen.length, 0);
 });
 
 test(`${ASK_TOOL_NAME} owner identity is read fresh per invocation, never stale-captured`, async () => {
   const { fetch, seen } = fakeFetch();
-  const tool = createAskTool({ conversations: makeConversations(fetch) });
+  const tool = createAskTool({ conversations: makeConversations(fetch), wssConfig: WSS_CONFIG, _waitFn: INSTANT_ANSWER_WAIT });
 
   const res1 = (await tool.handler({ peerId: "peer-1", question: "q1" }, owner(true, false))) as {
     conversationId: string;
@@ -125,7 +128,7 @@ test(`${ASK_TOOL_NAME} owner identity is read fresh per invocation, never stale-
 
 test(`${ASK_TOOL_NAME} refuses if the invocation goes stale while the Hub call is in flight`, async () => {
   const { fetch, seen } = fakeFetch();
-  const tool = createAskTool({ conversations: makeConversations(fetch) });
+  const tool = createAskTool({ conversations: makeConversations(fetch), wssConfig: WSS_CONFIG, _waitFn: INSTANT_ANSWER_WAIT });
   await assert.rejects(
     () => Promise.resolve(tool.handler({ peerId: "peer-1", question: "q" }, ownerGoesStaleAfterFirstCheck())),
     (e: unknown) => {
@@ -138,7 +141,7 @@ test(`${ASK_TOOL_NAME} refuses if the invocation goes stale while the Hub call i
 
 test(`${ASK_TOOL_NAME} parses a small attachment and forwards it inline to the Hub`, async () => {
   const { fetch, seen } = fakeFetch();
-  const tool = createAskTool({ conversations: makeConversations(fetch) });
+  const tool = createAskTool({ conversations: makeConversations(fetch), wssConfig: WSS_CONFIG, _waitFn: INSTANT_ANSWER_WAIT });
   const bytes = new Uint8Array([1, 2, 3]);
   const res = (await tool.handler(
     { peerId: "peer-1", question: "q", attachments: [{ mimeType: "text/plain", name: "a.txt", bytes }] },
@@ -155,14 +158,14 @@ test(`${ASK_TOOL_NAME} parses a small attachment and forwards it inline to the H
 
 test(`${ASK_TOOL_NAME} accepts a call with no attachments field (unchanged behaviour)`, async () => {
   const { fetch, seen } = fakeFetch();
-  const tool = createAskTool({ conversations: makeConversations(fetch) });
+  const tool = createAskTool({ conversations: makeConversations(fetch), wssConfig: WSS_CONFIG, _waitFn: INSTANT_ANSWER_WAIT });
   await tool.handler({ peerId: "peer-1", question: "q" }, owner(true, false));
   assert.equal("attachments" in seen[0]!.body, false);
 });
 
 test(`${ASK_TOOL_NAME} rejects an attachments entry missing mimeType, issuing no request`, async () => {
   const { fetch, seen } = fakeFetch();
-  const tool = createAskTool({ conversations: makeConversations(fetch) });
+  const tool = createAskTool({ conversations: makeConversations(fetch), wssConfig: WSS_CONFIG, _waitFn: INSTANT_ANSWER_WAIT });
   await assert.rejects(
     () =>
       Promise.resolve(
@@ -175,7 +178,7 @@ test(`${ASK_TOOL_NAME} rejects an attachments entry missing mimeType, issuing no
 
 test(`${ASK_TOOL_NAME} rejects an attachments entry with empty bytes, issuing no request`, async () => {
   const { fetch, seen } = fakeFetch();
-  const tool = createAskTool({ conversations: makeConversations(fetch) });
+  const tool = createAskTool({ conversations: makeConversations(fetch), wssConfig: WSS_CONFIG, _waitFn: INSTANT_ANSWER_WAIT });
   await assert.rejects(
     () =>
       Promise.resolve(
@@ -191,7 +194,7 @@ test(`${ASK_TOOL_NAME} rejects an attachments entry with empty bytes, issuing no
 
 test(`${ASK_TOOL_NAME} rejects a non-array attachments field, issuing no request`, async () => {
   const { fetch, seen } = fakeFetch();
-  const tool = createAskTool({ conversations: makeConversations(fetch) });
+  const tool = createAskTool({ conversations: makeConversations(fetch), wssConfig: WSS_CONFIG, _waitFn: INSTANT_ANSWER_WAIT });
   await assert.rejects(
     () => Promise.resolve(tool.handler({ peerId: "peer-1", question: "q", attachments: "nope" }, owner(true, false))),
     /attachments must be an array/,

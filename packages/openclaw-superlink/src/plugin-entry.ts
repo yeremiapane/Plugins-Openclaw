@@ -7,6 +7,7 @@ import { LiveGuardSigner } from "./owner/guard.js";
 import { OwnerConversations } from "./owner/conversation.js";
 import { OwnerCommands } from "./owner/commands.js";
 import { registerAskTool } from "./owner/tool.js";
+import type { OwnerWssConfig } from "./owner/wss-subscriber.js";
 import { registerPeersTool } from "./owner/peers-tool.js";
 import { registerCheckTool } from "./owner/check-tool.js";
 import { registerDescribeTool } from "./owner/describe-tool.js";
@@ -50,7 +51,7 @@ function defaultConfigDir(): string {
   return join(homedir(), ".openclaw", "superlink-owner");
 }
 
-function wireOwner(env: Env): { conversations: OwnerConversations; commands: OwnerCommands } {
+function wireOwner(env: Env): { conversations: OwnerConversations; commands: OwnerCommands; wssConfig: OwnerWssConfig } {
   const config = resolveOwnerConfig({ defaultConfigDir: defaultConfigDir(), env });
   const identity = loadOrCreateOwnerIdentity(ownerKeyPath(config.configDir));
   const client = new HubClient({ baseUrl: config.hubBaseUrl, bearer: config.bearer });
@@ -58,6 +59,7 @@ function wireOwner(env: Env): { conversations: OwnerConversations; commands: Own
   return {
     conversations: new OwnerConversations({ client, guard }),
     commands: new OwnerCommands({ client, identity, guard }),
+    wssConfig: { hubBaseUrl: config.hubBaseUrl, bearer: config.bearer },
   };
 }
 
@@ -122,8 +124,8 @@ function coachAgentsMd(section: Parameters<typeof ensureAgentsMdSection>[0], env
 export function activate(host: OpenClawHost, env: Env = process.env): SuperlinkRole {
   const role = resolveSuperlinkRole(env);
   if (role === "owner") {
-    const { conversations, commands } = wireOwner(env);
-    registerAskTool(host, conversations);
+    const { conversations, commands, wssConfig } = wireOwner(env);
+    registerAskTool(host, conversations, wssConfig);
     registerPeersTool(host, commands);
     const ownerWorkspaceRoot = resolveOwnerWorkspaceRoot({ env });
     registerCheckTool(

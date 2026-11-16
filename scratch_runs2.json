@@ -1,0 +1,273 @@
+{
+  "entries": [
+    {
+      "ts": 1794560620114,
+      "jobId": "abcccdf3-d7e8-49bb-a1a2-cf732987cc3b",
+      "action": "finished",
+      "status": "error",
+      "completionStatus": "failed",
+      "error": "API Error: Request rejected (429) · Too many tokens per day, please wait before trying again.",
+      "errorReason": "rate_limit",
+      "runId": "manual:abcccdf3-d7e8-49bb-a1a2-cf732987cc3b:1794560431403:3",
+      "diagnostics": {
+        "summary": "API Error: Request rejected (429) · Too many tokens per day, please wait before trying again.",
+        "entries": [
+          {
+            "ts": 1794560620021,
+            "source": "agent-run",
+            "severity": "error",
+            "message": "API Error: Request rejected (429) · Too many tokens per day, please wait before trying again."
+          }
+        ]
+      },
+      "runAtMs": 1794560431422,
+      "durationMs": 188692,
+      "nextRunAtMs": 1795125600000,
+      "model": "claude-opus-4-6",
+      "provider": "claude-cli",
+      "deliveryStatus": "unknown",
+      "deliveryError": "API Error: Request rejected (429) · Too many tokens per day, please wait before trying again.",
+      "sessionId": "121ce343-45f0-4b63-84e0-061640882279",
+      "sessionKey": "agent:superuser:cron:abcccdf3-d7e8-49bb-a1a2-cf732987cc3b:run:121ce343-45f0-4b63-84e0-061640882279",
+      "jobName": "Management Report mingguan (Jumat subuh)",
+      "cause": "rate_limit",
+      "tsIso": "2026-11-13T16:03:40.114+07:00",
+      "runAtIso": "2026-11-13T16:00:31.422+07:00",
+      "nextRunAtIso": "2026-11-20T05:00:00.000+07:00"
+    },
+    {
+      "ts": 1794560422984,
+      "jobId": "abcccdf3-d7e8-49bb-a1a2-cf732987cc3b",
+      "action": "finished",
+      "status": "ok",
+      "completionStatus": "succeeded",
+      "summary": "PDF terverifikasi — 7 halaman lengkap dengan Executive Summary dan Section 1-5. Mengirim ke Nadia.\n\nBu Nadia, berikut *Management Report Team Enterprise* mingguan, periode YTD s/d 13 November 2026.\n\n*Ringkasan Utama:*\n- FSI memimpin achievement 119,1% (Hilmadriasti), diikuti Retail 48,6%, TMT 46,8%, MLH 28,4%, PS 18,4%\n- Pipeline 247 deals aktif senilai Rp 640,6 M — potensi close Nov-Des ~Rp 109,8 M\n- Top performer: Petra Ghia (FSI) closing Rp 221,9 jt bulan ini (432,6% MTD), Rosita Desiani (FSI) YTD 127,2%\n- 18 dari 26 sales memiliki pipeline coverage di bawah 100% — perlu perhatian khusus di MLH dan Retail\n- Prioritas minggu depan: push PO Kemendagri SDWAN (Rp 90M), konversi 10 deals FSI di Negotiation, closing JICT + Megayasa + MAP\n\nDetail lengkap ada di PDF terlampir.\n\nMEDIA:/data/workspaces/ws-superuser/.openclaw/tmp/enterprise-report-weekly-20261113/Management_Report_Team_Enterprise.pdf",
+      "runId": "manual:abcccdf3-d7e8-49bb-a1a2-cf732987cc3b:1794558915988:2",
+      "runAtMs": 1794558916030,
+      "durationMs": 1506954,
+      "nextRunAtMs": 1795125600000,
+      "model": "claude-opus-4-6",
+      "provider": "claude-cli",
+      "usage": {
+        "input_tokens": 1,
+        "output_tokens": 8,
+        "total_tokens": 140702,
+        "cache_read_tokens": 124620,
+        "cache_write_tokens": 16073
+      },
+      "delivered": true,
+      "deliveryStatus": "delivered",
+      "delivery": {
+        "intended": {
+          "channel": "whatsapp",
+          "to": "+628970258733",
+          "accountId": "default",
+          "source": "explicit"
+        },
+        "resolved": {
+          "ok": true,
+          "channel": "whatsapp",
+          "to": "+628970258733",
+          "accountId": "default",
+          "source": "explicit"
+        },
+        "fallbackUsed": true,
+        "delivered": true
+      },
+      "sessionId": "0f825f90-8b14-41d2-82f4-4168c3ac951d",
+      "sessionKey": "agent:superuser:cron:abcccdf3-d7e8-49bb-a1a2-cf732987cc3b:run:0f825f90-8b14-41d2-82f4-4168c3ac951d",
+      "jobName": "Management Report mingguan (Jumat subuh)",
+      "tsIso": "2026-11-13T16:00:22.984+07:00",
+      "runAtIso": "2026-11-13T15:35:16.030+07:00",
+      "nextRunAtIso": "2026-11-20T05:00:00.000+07:00"
+    },
+    {
+      "ts": 1794557584793,
+      "jobId": "abcccdf3-d7e8-49bb-a1a2-cf732987cc3b",
+      "action": "finished",
+      "status": "ok",
+      "completionStatus": "succeeded",
+      "summary": "PDF berhasil dibuat. Sekarang menyusun ringkasan teks dan mengirim laporan.\n\n📋 *MANAGEMENT REPORT — TEAM ENTERPRISE*\n*Per 13 November 2026*\n\n*1. Sales Head Achievement YTD*\n\n| Head | Ach % | Gap | LoP vs Gap | CR |\nRoy Wahana (Pub Sec): 18,39% | Gap -14.691 jt | LoP 173,9% | CR 27,3% | ^ +0,29pp\nRobert S. (TMT): 46,83% | Gap -9.571 jt | LoP 39,8% ⚠ | CR 29,0% | ^ +0,21pp\nHilmadriasti (FSI): *119,08%* ✅ | Surplus +1.240 jt | CR 18,0% | v -0,83pp\nDwi Permadi (MLH): 28,37% | Gap -10.028 jt | LoP 23,1% ⚠ | CR 18,2% | v -0,55pp\nHarry Nugroho (Retail): 48,60% | Gap -6.321 jt | LoP 25,7% ⚠ | CR 72,2% | ^ +1,11pp\n\n*2. TOP 5 OTC* (Total pipeline OTC: Rp 429.519 jt)\n1) Kemendagri — Network Capil: Rp 90.000 jt | Best-Case | Proposal\n2) Megayasa — Forti Firewall: Rp 3.307 jt | Best-Case | Proposal\n3) XLSmart — Forcepoint Renewal: Rp 2.400 jt | Committed | Negotiation\n4) Kemenko Imipas — Tokenku AI: Rp 1.800 jt | Best-Case | Survey BOQ\n5) PT Sinergy — SDWAN Cisco: Rp 1.079 jt | Best-Case | Survey BOQ\n\n*3. TOP 5 MRC* (Total pipeline MRC: Rp 133.142 jt)\n1) XLSmart — Internal MSIT: Rp 8.000 jt | Best-Case | Proposal\n2) APL — Upgrade BW All Site: Rp 562 jt | Committed | Proposal\n3) Dishub DKI — Metro-e 5 Lok: Rp 414 jt | Best-Case | Proposal\n4) APL — HA Device All Site: Rp 298 jt | Committed | Negotiation\n5) APL — IT Op Help Desk: Rp 180 jt | Committed | Survey BOQ\n\n*4. Pipeline 2026*\nOTC: Rp 429.518 jt (71,58%) | MRC: Rp 133.142 jt (22,19%)\nCommitted: Rp 4.234 jt (0,71%) | Best-Case: Rp 160.884 jt (26,81%)\nHot Lead: Rp 432.803 jt (72,13%)\n*TOTAL: Rp 600.062 jt*\n\n*5. Pipeline 2027* — Total Rp 270.282 jt\nJan: Rp 238.574 jt (88%) | Mei: Rp 11.000 jt | Jul: Rp 13.000 jt\nTop 3: Kemendagri Storage (Rp 100M), Ditjenpas Internet 651 Site (Rp 61M), BAKTI NMS (Rp 13M)\n\n*6. Analisa*\n1) Committed hanya 0,71% dari total pipeline — hampir semua Hot Lead (72%). Perlu akselerasi ke Committed.\n2) 3 dari 5 Head pipeline coverage di bawah 40%: Dwi (23,1%), Harry (25,7%), Robert (39,8%).\n3) Deal mega…",
+      "runId": "manual:abcccdf3-d7e8-49bb-a1a2-cf732987cc3b:1794556487065:1",
+      "runAtMs": 1794556487143,
+      "durationMs": 1097650,
+      "nextRunAtMs": 1795125600000,
+      "model": "claude-opus-4-6",
+      "provider": "claude-cli",
+      "usage": {
+        "input_tokens": 1,
+        "output_tokens": 1,
+        "total_tokens": 124499,
+        "cache_read_tokens": 124245,
+        "cache_write_tokens": 252
+      },
+      "delivered": true,
+      "deliveryStatus": "delivered",
+      "delivery": {
+        "intended": {
+          "channel": "whatsapp",
+          "to": "+628970258733",
+          "accountId": "default",
+          "source": "explicit"
+        },
+        "resolved": {
+          "ok": true,
+          "channel": "whatsapp",
+          "to": "+628970258733",
+          "accountId": "default",
+          "source": "explicit"
+        },
+        "fallbackUsed": true,
+        "delivered": true
+      },
+      "sessionId": "de98829e-b803-4f2b-988a-093cb5b7a3b8",
+      "sessionKey": "agent:superuser:cron:abcccdf3-d7e8-49bb-a1a2-cf732987cc3b:run:de98829e-b803-4f2b-988a-093cb5b7a3b8",
+      "jobName": "Management Report mingguan (Jumat subuh)",
+      "tsIso": "2026-11-13T15:13:04.793+07:00",
+      "runAtIso": "2026-11-13T14:54:47.143+07:00",
+      "nextRunAtIso": "2026-11-20T05:00:00.000+07:00"
+    },
+    {
+      "ts": 1794555399764,
+      "jobId": "abcccdf3-d7e8-49bb-a1a2-cf732987cc3b",
+      "action": "finished",
+      "status": "ok",
+      "completionStatus": "succeeded",
+      "summary": "Bu Nadia, laporan mingguan Team Enterprise untuk minggu ini tidak bisa disusun secara otomatis.\n\n*Kendala:* SuperLink tools (superlink_peers, superlink_ask) menolak akses karena sesi cron ini bukan sesi terautentikasi owner. Data dari host-b-support tidak bisa ditarik tanpa sesi interaktif.\n\n*Yang sudah dicoba:*\n1. superlink_peers — ditolak (\"caller is not the authenticated owner\")\n2. superlink_ask ke host-b-support — ditolak dengan alasan yang sama\n\nUntuk menyusun report ini, saya perlu Bu Nadia memintanya langsung di sesi chat biasa (bukan via cron), atau cron job ini perlu dijalankan dalam konteks yang memiliki akses SuperLink.",
+      "runId": "manual:abcccdf3-d7e8-49bb-a1a2-cf732987cc3b:1794555373405:1",
+      "runAtMs": 1794555373427,
+      "durationMs": 26337,
+      "nextRunAtMs": 1795125600000,
+      "model": "claude-opus-4-6",
+      "provider": "claude-cli",
+      "usage": {
+        "input_tokens": 1,
+        "output_tokens": 8,
+        "total_tokens": 40437,
+        "cache_read_tokens": 40085,
+        "cache_write_tokens": 343
+      },
+      "delivered": true,
+      "deliveryStatus": "delivered",
+      "delivery": {
+        "intended": {
+          "channel": "whatsapp",
+          "to": "+628970258733",
+          "accountId": "default",
+          "source": "explicit"
+        },
+        "resolved": {
+          "ok": true,
+          "channel": "whatsapp",
+          "to": "+628970258733",
+          "accountId": "default",
+          "source": "explicit"
+        },
+        "fallbackUsed": true,
+        "delivered": true
+      },
+      "sessionId": "defcad06-7591-46d0-9fc6-8ff42e0572e9",
+      "sessionKey": "agent:superuser:cron:abcccdf3-d7e8-49bb-a1a2-cf732987cc3b:run:defcad06-7591-46d0-9fc6-8ff42e0572e9",
+      "jobName": "Management Report mingguan (Jumat subuh)",
+      "tsIso": "2026-11-13T14:36:39.764+07:00",
+      "runAtIso": "2026-11-13T14:36:13.427+07:00",
+      "nextRunAtIso": "2026-11-20T05:00:00.000+07:00"
+    },
+    {
+      "ts": 1794553061072,
+      "jobId": "abcccdf3-d7e8-49bb-a1a2-cf732987cc3b",
+      "action": "finished",
+      "status": "ok",
+      "completionStatus": "succeeded",
+      "summary": "Bu Nadia, Management Report mingguan tidak dapat dibuat pada jadwal cron kali ini.\n\n**Penyebab:** Tool `superlink_peers` / `superlink_ask` memerlukan autentikasi owner yang aktif. Pada sesi cron otomatis, autentikasi tersebut tidak tersedia, sehingga saya tidak bisa menghubungi peer host-b-support untuk mengumpulkan data tiap section.\n\n**Yang sudah dicoba:** Memanggil `superlink_peers` untuk resolve peer — ditolak dengan error \"caller is not the authenticated owner\".\n\n**Saran:** Untuk report mingguan yang membutuhkan data dari peer, sebaiknya dijalankan saat Bu Nadia sedang aktif di chat (bukan via cron otomatis), atau minta saya buatkan saat Bu Nadia online nanti pagi. Cukup kirim pesan \"buatkan management report mingguan\" dan saya akan langsung proses.",
+      "runAtMs": 1794553020043,
+      "durationMs": 41029,
+      "nextRunAtMs": 1794639420000,
+      "model": "claude-opus-4-6",
+      "provider": "claude-cli",
+      "usage": {
+        "input_tokens": 1,
+        "output_tokens": 8,
+        "total_tokens": 40551,
+        "cache_read_tokens": 40408,
+        "cache_write_tokens": 134
+      },
+      "delivered": true,
+      "deliveryStatus": "delivered",
+      "delivery": {
+        "intended": {
+          "channel": "whatsapp",
+          "to": "+628970258733",
+          "accountId": "default",
+          "source": "explicit"
+        },
+        "resolved": {
+          "ok": true,
+          "channel": "whatsapp",
+          "to": "+628970258733",
+          "accountId": "default",
+          "source": "explicit"
+        },
+        "fallbackUsed": true,
+        "delivered": true
+      },
+      "sessionId": "6b4b7a6a-b8fb-492c-a64b-17387e5255e0",
+      "sessionKey": "agent:superuser:cron:abcccdf3-d7e8-49bb-a1a2-cf732987cc3b:run:6b4b7a6a-b8fb-492c-a64b-17387e5255e0",
+      "jobName": "Management Report mingguan (Jumat subuh)",
+      "tsIso": "2026-11-13T13:57:41.072+07:00",
+      "runAtIso": "2026-11-13T13:57:00.043+07:00",
+      "nextRunAtIso": "2026-11-14T13:57:00.000+07:00"
+    },
+    {
+      "ts": 1794552581046,
+      "jobId": "abcccdf3-d7e8-49bb-a1a2-cf732987cc3b",
+      "action": "finished",
+      "status": "ok",
+      "completionStatus": "succeeded",
+      "summary": "**Management Report mingguan gagal diproses.**\n\n**Yang terjadi:** SuperLink tools (`superlink_peers`, `superlink_ask`) menolak akses karena sesi cron ini tidak memiliki autentikasi owner. Tanpa akses SuperLink, saya tidak bisa menghubungi peer `host-b-support` untuk mengumpulkan data per section.\n\n**Yang sudah dicoba:**\n1. `superlink_peers` — ditolak (\"caller is not the authenticated owner\")\n2. `superlink_ask` langsung ke `host-b-support` — ditolak dengan alasan yang sama\n\n**Rekomendasi:** Jalankan task ini secara manual saat Bu Nadia online agar autentikasi owner tersedia untuk SuperLink, atau konfigurasi cron agar berjalan dalam konteks autentikasi yang sesuai.",
+      "runId": "manual:abcccdf3-d7e8-49bb-a1a2-cf732987cc3b:1794552554060:1",
+      "runAtMs": 1794552554069,
+      "durationMs": 26977,
+      "nextRunAtMs": 1795125600000,
+      "model": "claude-opus-4-6",
+      "provider": "claude-cli",
+      "usage": {
+        "input_tokens": 1,
+        "output_tokens": 8,
+        "total_tokens": 40716,
+        "cache_read_tokens": 40428,
+        "cache_write_tokens": 279
+      },
+      "delivered": true,
+      "deliveryStatus": "delivered",
+      "delivery": {
+        "intended": {
+          "channel": "whatsapp",
+          "to": "+628970258733",
+          "accountId": "default",
+          "source": "explicit"
+        },
+        "resolved": {
+          "ok": true,
+          "channel": "whatsapp",
+          "to": "+628970258733",
+          "accountId": "default",
+          "source": "explicit"
+        },
+        "fallbackUsed": true,
+        "delivered": true
+      },
+      "sessionId": "7ff539cb-bd2a-46c3-9499-fd368dfb677e",
+      "sessionKey": "agent:superuser:cron:abcccdf3-d7e8-49bb-a1a2-cf732987cc3b:run:7ff539cb-bd2a-46c3-9499-fd368dfb677e",
+      "jobName": "Management Report mingguan (Jumat subuh)",
+      "tsIso": "2026-11-13T13:49:41.046+07:00",
+      "runAtIso": "2026-11-13T13:49:14.069+07:00",
+      "nextRunAtIso": "2026-11-20T05:00:00.000+07:00"
+    }
+  ],
+  "total": 6,
+  "offset": 0,
+  "limit": 50,
+  "hasMore": false,
+  "nextOffset": null
+}

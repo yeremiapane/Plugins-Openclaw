@@ -79,9 +79,8 @@ export function createFollowUpTool(deps: FollowUpToolDeps): ToolDefinition {
       "Add or refine a question on an ALREADY-OPEN conversation (requires an existing conversationId from " +
       "superlink_ask). Use this — never superlink_ask again — when you want to continue talking to a peer you " +
       "already asked. superlink_ask always opens a brand-new conversation, so re-calling it for the same topic " +
-      "while waiting for an answer looks identical to the peer as an unrelated duplicate question, and can trip " +
-      "the peer's per-conversation rate limits. If you're simply waiting for the peer's first answer, call " +
-      "superlink_check instead — do not call this tool just to check status.",
+      "while an answer is pending would look like an unrelated duplicate question. If you want to check the " +
+      "status of a pending answer, use superlink_check instead.",
     handler: async (raw: unknown, owner: OwnerIdentityProvider): Promise<AskFollowUpResponse> => {
       if (!owner.senderIsOwner()) {
         throw new Error("superlink_followup: refused — caller is not the authenticated owner");

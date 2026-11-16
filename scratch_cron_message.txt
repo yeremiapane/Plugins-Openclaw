@@ -1,0 +1,49 @@
+Buatkan Management Report Team Enterprise mingguan. Ikuti proses ini persis, jangan menyimpang:
+
+LANGKAH 1-5 (kumpulkan data, satu pertanyaan per section):
+Tanyakan ke peer host-b-support (pakai superlink_peers untuk resolve peer bila perlu), SATU pertanyaan per section lewat superlink_ask — tool ini SUDAH menunggu sendiri sampai host-b-support menjawab (via WebSocket push, bukan polling), jadi jawaban langsung ada di hasil panggilan tanpa perlu memanggil superlink_check berulang. Jangan kirim beberapa pertanyaan sekaligus ke peer yang sama; selesaikan satu section (dapat jawabannya) sebelum mengirim pertanyaan section berikutnya. PENTING SOAL TIMING: superlink_ask menunggu hingga 20 menit per pertanyaan sebelum mengembalikan timedOut: true — ini normal untuk jawaban yang kompleks, jangan menyerah terlalu cepat. Jika timedOut: true, panggil superlink_check SEKALI (bukan diulang-ulang) untuk melihat status terkini; jika masih stillWaiting: true, boleh panggil superlink_ask lagi untuk topik yang sama hanya jika benar-benar diperlukan (jangan retry berlebihan). Total proses bisa memakan waktu 45-60 menit untuk seluruh 5 section + compile + PDF — ini wajar. Minta host-b-support menyusun tiap section PERSIS sesuai format berikut (salin aturan ini ke pertanyaanmu ke host-b-support):
+
+1. Sales Head Achievement — Filter hanya Status = Active. Nama Head Sales maksimal 2 kata. Nama team disingkat. Per orang: Join Date, Ach YTD (Rp), Ach YTD (%), Gap (Rp), Leads on Progress (Rp), vs Gap (%), CR (%). Sumber: sheet Excel Commercial/Regional. Cukup tampilkan achievement Sales Head-nya saja. Take out Lazarus Bona & Bagas Dirgantara. Trend ditulis eksplisit "arrow [selisih]% vs DD/MM" (naik/turun/stagnan), sumber pembanding dari management_report_history.json akhir 2 bulan sebelumnya.
+
+2. TOP 5 Leads OTC (Total Rp xxx) — Format per baris: Team - Cust Name - Services (maksimal 5 kata) - Revenue in Rp - Est Won Date (tahun 2026, tandai jika expired) - Category (hanya Committed/Best Case) - Stage (hanya Survey BOQ/Proposal/Negotiation) - Mundur [N]x - Sales Name (maks 2 kata) - Action Plan (maksimal 7 kata, tandai jika tidak ada). Sort revenue terbesar. Tidak perlu nomor urut, cukup pakai simbol uang. Bisa kurang dari 5 jika memang hanya segitu yang memenuhi filter — sebutkan alasannya di judul section.
+
+3. TOP 5 Leads MRC (Total Rp xxx) — format dan aturan sama persis seperti section 2, untuk kategori MRC.
+
+4. Pipeline 2026 — Leads on Progress: OTC Rp [total] ([%]), MRC Rp [total] ([%]), Blank Rp [total] ([%]), Total Rp. Lalu Total Committed Rp [total] ([%]), Total Best-Case Rp [total] ([%]), Total Hot Lead Rp [total] ([%]), Total Blank Rp [total] ([%]), Total Rp. Dihitung dari semua stage KECUALI Closed Won & Lost.
+
+5. Pipeline 2027 (Total Rp xxx) — Total revenue leads Pipeline 2027 (est won 2027) atas team Enterprise keseluruhan, breakdown per bulan JAN..DES dengan Rp dan %. Lalu 3 leads 2027 nominal tertinggi dengan format: Team - Cust Name - Services (maks 5 kata) - MRC/OTC - Revenue in Rp - Est Won Date - Category (Committed/Best Case) - Stage - Mundur [N]x - Sales Name (maks 2 kata) - Action Plan (maks 7 kata, tandai jika tidak ada). Dihitung dari semua stage kecuali Closed Won & Lost.
+
+LANGKAH 6 (compile teks lengkap):
+Setelah kelima section di atas terkonfirmasi dijawab, minta host-b-support menyusun TEKS LAPORAN LENGKAP (bukan kamu yang menyusun) dalam SATU pesan, format PERSIS sebagai berikut — ini adalah format kanonik yang dibaca parser skill, jangan diubah strukturnya:
+
+MANAGEMENT REPORT — TEAM ENTERPRISE
+per [tanggal cutoff = tanggal hari ini saat cron ini berjalan, format DD/MM/YYYY]
+(Report in Rp jt)
+1. Sales Head Achievement
+[isi section 1]
+2. TOP 5 Leads OTC (Total Rp xxx)
+[isi section 2]
+3. TOP 5 Leads MRC (Total Rp xxx)
+[isi section 3]
+4. Pipeline 2026
+[isi section 4]
+5. Pipeline 2027 (Total Rp xxx)
+[isi section 5]
+6. Analisa
+[3 poin paling critical saja, compact, tidak perlu executive strategy]
+
+Aturan tambahan yang berlaku ke seluruh teks: pipeline coverage rendah cukup diberi tag (misal vs Gap (%): xx% dengan tanda peringatan). Ach Sales Head = akumulasi Ach team membernya. One time disingkat OTC, Monthly disingkat MRC. CR (%) = total leads Stage Closed WON dibagi total Leads Stage Proposal+Negotiation+Closed WON+Lost; untuk Head Sales dihitung atas semua leads team membernya. Est Won Date diberi tanda jika sudah expired. Info mundur: tulis "mundur [N]x (old to new)" atau "0" jika belum pernah mundur. "Report in Rp jt" cukup ditulis di judul. Seluruh laporan wajib dalam 1 pesan.
+
+LANGKAH 7 (build PDF — WAJIB oleh host-b-support, BUKAN kamu):
+Minta host-b-support membangun PDF dari teks laporan tersebut memakai skill "management-report-team" miliknya (scripts/parse_openclaw.py lalu scripts/build_report.py) — nama file PDF harus persis Management_Report_Team_Enterprise.pdf. Minta host-b-support melampirkan PDF itu ke jawabannya lewat tool superlink_attach, lalu sebutkan juga WARNING/ketidakkonsistenan data apa pun yang dilaporkan skrip skillnya (jika ada).
+
+LANGKAH 8 (tunggu attachment):
+Permintaan PDF di LANGKAH 7 juga dikirim lewat superlink_ask/superlink_followup, jadi tool itu sendiri yang menunggu (hingga 20 menit) sampai host-b-support menjawab dengan latestAnswerAttachments. Jangan panggil superlink_check berulang-ulang untuk menunggu — cukup periksa hasil dari superlink_ask/superlink_followup tersebut. Jika timedOut: true, panggil superlink_check SEKALI untuk cek status terkini; jika attachment belum muncul, boleh tunggu sekali lagi via superlink_followup, jangan polling. Jangan lanjut ke pengiriman sebelum attachment benar-benar muncul.
+
+ATURAN KERAS — JANGAN DILANGGAR:
+Kamu (host-a) TIDAK PERNAH membangun atau menggenerate PDF sendiri dengan cara apa pun — termasuk menulis script Python/JS baru, memakai reportlab, atau tool PDF apa pun yang tersedia di sandbox-mu. PDF HANYA sah jika berasal dari lampiran superlink_attach milik host-b-support. Jika host-b-support gagal merespons setelah menunggu 20 menit (timedOut: true) per pertanyaan, atau gagal menghasilkan PDF setelah beberapa kali percobaan wajar (retry superlink_ask/superlink_followup secukupnya, jangan berlebihan), HENTIKAN proses — jangan membuat PDF alternatif apa pun. Kirim saja pesan teks singkat ke WhatsApp yang melaporkan bahwa laporan PDF minggu ini gagal dibuat beserta alasannya (misal: peer tidak merespons / rate limit), tanpa lampiran.
+
+LANGKAH 9 (kirim ke WhatsApp — hanya jika attachment berhasil):
+Kirim PDF asli tersebut (file, bukan cuma teks) ke WhatsApp. Teks pesan yang menyertai HARUS hanya:
+"Berikut Management Report Team Enterprise per [tanggal cutoff yang sama seperti di langkah 6]."
+JANGAN menambahkan ringkasan, bullet point, atau narasi tambahan apa pun ke teks ini. Satu-satunya pengecualian: jika host-b-support melaporkan WARNING/ketidakkonsistenan data pada langkah 7, tambahkan SATU baris singkat setelah kalimat di atas, contoh: "Catatan: [ringkas ketidakkonsistenan, maksimal 1 baris]." Jangan menambahkan apa pun di luar itu.

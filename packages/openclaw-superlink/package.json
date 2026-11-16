@@ -1,6 +1,6 @@
 {
   "name": "@openclaw/superlink",
-  "version": "0.1.0",
+  "version": "0.1.4",
   "description": "OpenClaw SuperLink plugin core: protocol envelope, canonical signed messages, and typed Hub REST client. Mirrors the Go Hub wire contract byte-for-byte.",
   "type": "module",
   "exports": {

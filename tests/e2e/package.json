@@ -1,0 +1,23 @@
+{
+  "name": "@openclaw/superlink-e2e",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Hub-only black-box integration harness: real Go Hub binary + ephemeral PostgreSQL + the real @openclaw/superlink package driving owner and simulated-peer sides over REST/WSS. No mocked crypto or wire logic.",
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "tsc && node --test --test-concurrency=1 \"dist/tests/**/*.test.js\""
+  },
+  "dependencies": {
+    "@openclaw/superlink": "file:../../packages/openclaw-superlink"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "typescript": "^5.5.0"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "Apache-2.0"
+}

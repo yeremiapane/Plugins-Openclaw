@@ -16,8 +16,9 @@ const (
 	ScopePairingRead         Scope = "pairing.read"
 	ScopeAttachmentUpload    Scope = "attachment.upload"
 	ScopeAttachmentRead      Scope = "attachment.read"
-	ScopeMessageRead         Scope = "message.read"
-	ScopePeerDescribe        Scope = "peer.describe"
+	ScopeMessageRead             Scope = "message.read"
+	ScopePeerDescribe            Scope = "peer.describe"
+	ScopeConversationSubscribe   Scope = "conversation.subscribe"
 )
 
 // allOwnerScopes is the current single-owner capability set.
@@ -28,6 +29,7 @@ var allOwnerScopes = []Scope{
 	ScopeAttachmentUpload, ScopeAttachmentRead,
 	ScopeMessageRead,
 	ScopePeerDescribe,
+	ScopeConversationSubscribe,
 }
 
 // ScopeSet is a membership set of granted scopes with O(1) lookup.

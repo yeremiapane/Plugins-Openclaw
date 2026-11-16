@@ -123,10 +123,11 @@ export function createCheckTool(deps: CheckToolDeps): ToolDefinition {
   return {
     name: CHECK_TOOL_NAME,
     description:
-      "Check a conversation for a peer's answer (and who answered), without reading raw storage. Call this " +
-      "to poll a conversationId returned by superlink_ask or superlink_followup — if the result has " +
-      "stillWaiting: true, the peer simply hasn't answered yet (remote inference can take minutes); wait and " +
-      "check again rather than calling superlink_ask again for the same topic.",
+      "Check the current status of a conversation. Use this for a ONE-SHOT status lookup — for example, " +
+      "if superlink_ask timed out and the user later asks about the status, or to inspect messages in a " +
+      "conversation after the answer was returned. Do NOT call this in a loop to poll for answers — " +
+      "superlink_ask already waits and returns the answer directly. If stillWaiting: true, the peer has " +
+      "not answered yet; inform the user and check again only if they ask.",
     handler: async (raw: unknown, owner: OwnerIdentityProvider): Promise<CheckToolResult> => {
       if (!owner.senderIsOwner()) {
         throw new Error("superlink_check: refused — caller is not the authenticated owner");

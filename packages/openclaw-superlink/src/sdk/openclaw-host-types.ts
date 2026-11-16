@@ -8,6 +8,16 @@ export interface OpenClawToolContext {
    * must feature-detect before invoking, never call unconditionally.
    */
   assertInvocationCurrent?(): void;
+  /**
+   * The host's own session identifier for this invocation. Verified against
+   * the real OpenClaw Gateway bundle (`resolveOpenClawPluginToolInputs` in
+   * openclaw-tools-*.mjs): always present at tool-execution time, host-
+   * computed, and never influenced by chat content. For a cron-triggered
+   * run it has the confirmed shape "agent:<agentId>:cron:<jobId>:run:<runId>".
+   * Absent at tools-catalog/listing time (a different, non-executing call
+   * site) — only ever consulted here during an actual tool execution.
+   */
+  readonly sessionKey?: string;
 }
 
 export type OpenClawToolExecute = (

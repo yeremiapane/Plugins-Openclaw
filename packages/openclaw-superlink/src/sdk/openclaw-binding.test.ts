@@ -26,10 +26,15 @@ class FakeApi implements OpenClawPluginApi {
   }
 }
 
-function makeCtx(senderIsOwner: boolean, assertInvocationCurrent?: () => void): OpenClawToolContext {
+function makeCtx(
+  senderIsOwner: boolean,
+  assertInvocationCurrent?: () => void,
+  sessionKey?: string,
+): OpenClawToolContext {
   return {
     senderIsOwner,
     assertInvocationCurrent: assertInvocationCurrent ?? (() => undefined),
+    ...(sessionKey !== undefined ? { sessionKey } : {}),
   };
 }
 
@@ -154,6 +159,106 @@ test("execute wraps a successful handler resolution into the host's {content,det
   assert.deepEqual(result, hostResult({ conversationId: "conv-1", peerId: "peer-1" }));
 });
 
+
+test("a trusted cron job's sessionKey is treated as owner-equivalent when SUPERLINK_TRUSTED_CRON_JOB_IDS lists its job id", async () => {
+  const api = new FakeApi();
+  const host = createOpenClawHost(api, undefined, { SUPERLINK_TRUSTED_CRON_JOB_IDS: "job-123" });
+  const def: ToolDefinition = {
+    name: "fake_tool",
+    description: "fake",
+    handler: async (_input, owner) => ({ isOwner: owner.senderIsOwner() }),
+  };
+  host.tools.registerTool(def);
+  const factory = api.registerToolCalls[0]!.factory;
+
+  const cronCtx = makeCtx(false, undefined, "agent:superuser:cron:job-123:run:r1");
+  const result = await factory(cronCtx).execute("call-1", {}, noopSignal(), () => undefined);
+
+  assert.deepEqual(result, hostResult({ isOwner: true }));
+});
+
+test("a cron sessionKey whose job id is NOT allowlisted stays non-owner", async () => {
+  const api = new FakeApi();
+  const host = createOpenClawHost(api, undefined, { SUPERLINK_TRUSTED_CRON_JOB_IDS: "job-123" });
+  const def: ToolDefinition = {
+    name: "fake_tool",
+    description: "fake",
+    handler: async (_input, owner) => ({ isOwner: owner.senderIsOwner() }),
+  };
+  host.tools.registerTool(def);
+  const factory = api.registerToolCalls[0]!.factory;
+
+  const cronCtx = makeCtx(false, undefined, "agent:superuser:cron:some-other-job:run:r1");
+  const result = await factory(cronCtx).execute("call-1", {}, noopSignal(), () => undefined);
+
+  assert.deepEqual(result, hostResult({ isOwner: false }));
+});
+
+test("without SUPERLINK_TRUSTED_CRON_JOB_IDS set, a cron sessionKey never grants owner-equivalence", async () => {
+  const api = new FakeApi();
+  const host = createOpenClawHost(api, undefined, {});
+  const def: ToolDefinition = {
+    name: "fake_tool",
+    description: "fake",
+    handler: async (_input, owner) => ({ isOwner: owner.senderIsOwner() }),
+  };
+  host.tools.registerTool(def);
+  const factory = api.registerToolCalls[0]!.factory;
+
+  const cronCtx = makeCtx(false, undefined, "agent:superuser:cron:job-123:run:r1");
+  const result = await factory(cronCtx).execute("call-1", {}, noopSignal(), () => undefined);
+
+  assert.deepEqual(result, hostResult({ isOwner: false }));
+});
+
+test("execute sends periodic onUpdate heartbeats while a long-running handler is in flight (keeps the host's stale-session watchdog from firing)", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const api = new FakeApi();
+  const host = createOpenClawHost(api);
+  let resolveHandler: (() => void) | undefined;
+  const def: ToolDefinition = {
+    name: "fake_tool",
+    description: "fake",
+    handler: () => new Promise<unknown>((resolve) => {
+      resolveHandler = () => resolve({ ok: true });
+    }),
+  };
+  host.tools.registerTool(def);
+  const factory = api.registerToolCalls[0]!.factory;
+  const tool = factory(makeCtx(true));
+
+  const updates: unknown[] = [];
+  const execPromise = tool.execute("call-1", {}, noopSignal(), (update) => updates.push(update));
+
+  await Promise.resolve();
+  assert.equal(updates.length, 0, "no heartbeat before the first interval tick");
+
+  t.mock.timers.tick(30_000);
+  t.mock.timers.tick(30_000);
+  assert.equal(updates.length, 2, "one heartbeat per 30s tick while the handler is still pending");
+
+  resolveHandler?.();
+  await execPromise;
+
+  t.mock.timers.tick(30_000);
+  assert.equal(updates.length, 2, "heartbeat must stop once the handler has settled");
+});
+
+test("execute never sends heartbeats when the host provides no onUpdate callback", async () => {
+  const api = new FakeApi();
+  const host = createOpenClawHost(api);
+  const def: ToolDefinition = {
+    name: "fake_tool",
+    description: "fake",
+    handler: async () => ({ ok: true }),
+  };
+  host.tools.registerTool(def);
+  const factory = api.registerToolCalls[0]!.factory;
+  const tool = factory(makeCtx(true));
+
+  const result = await tool.execute("call-1", {}, noopSignal(), undefined as unknown as (u: unknown) => void);
+  assert.deepEqual(result, hostResult({ ok: true }));
+});
 
 test("registerCommand throws (fail-closed) when the host api has no registerCli, instead of silently no-opping", () => {
   const api = new FakeApi();
