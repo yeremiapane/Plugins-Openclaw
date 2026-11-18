@@ -857,6 +857,22 @@ def build_pipeline(all_deals, cutoff_date):
 # STEP 9: BUILD SECTION 1 ROWS
 # ---------------------------------------------------------------------------
 
+def _is_zero(v):
+    """True bila capaian kosong/0 (None, '', '-', 0, atau nilai yang tampil sebagai 0,0)."""
+    try:
+        return abs(float(str(v).replace(",", ".").strip() or 0)) < 0.05
+    except Exception:
+        return str(v).strip() in ("", "-", "None")
+
+
+def _hide_name(name):
+    """Nama di Excel bisa lebih panjang (mis. 'Lazarus Bona Simarmata'): cocok bila 2 kata pertama ada di HIDE_WHEN_ZERO."""
+    return " ".join(str(name).lower().split()[:2]) in HIDE_WHEN_ZERO
+
+
+HIDE_WHEN_ZERO = {"lazarus bona", "bagas dirgantara"}   # tampil lagi otomatis setelah Ach YTD > 0
+
+
 def build_section1(excel_rows, cr_map, trend_map, cutoff_date):
     rows = []
     for r in excel_rows:
@@ -1053,7 +1069,13 @@ def main():
     # Build sections
     section2, section3 = build_top5(all_inprogress, mundur_map, cutoff_date)
     section5 = build_pipeline(all_inprogress, cutoff_date)
-    section1_rows = build_section1(head_rows_raw, cr_map, trend_map, cutoff_date)
+    # Sembunyikan head tertentu selama capaian (Ach YTD) masih 0; otomatis tampil begitu ada capaian.
+    s1_src = [r for r in head_rows_raw
+              if not (_hide_name(r["name"]) and _is_zero(r.get("total_ytd")))]
+    if len(s1_src) != len(head_rows_raw):
+        print(f"[INFO] Section 1: {len(head_rows_raw) - len(s1_src)} head disembunyikan (capaian 0): "
+              f"{[r['name'] for r in head_rows_raw if r not in s1_src]}")
+    section1_rows = build_section1(s1_src, cr_map, trend_map, cutoff_date)
     section6_cols = build_section6(section1_rows, section2, section3, section5)
 
     # Skema v4 (assets/example_enterprise_weekly.json): tanpa section4;

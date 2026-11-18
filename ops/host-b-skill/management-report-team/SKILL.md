@@ -190,3 +190,6 @@ Layout v4 (dari super user) adalah titik awal, bukan format tetap. Prompt/lapora
 - `collect_data.py` mencocokkan `sales_owner_name` CRM ke nama anggota Excel lewat `names_cover()`: nama depan harus sama; token lain boleh berupa inisial (`Afrilian T` = Afrilian Taufik Ramadhan), typo kecil (`Adellla` = Adella, kemiripan ≥ 0,88), atau subset nama (`Asti Hilmadriasti` = Hilmadriasti). Dipakai hanya bila tepat SATU territory kandidat.
 - Nama yang tetap tidak cocok (tidak ada di Excel / sudah resign) TIDAK dihitung ke CR Head mana pun dan dicetak di log: `[INFO] CR: N nama pemilik deal tidak cocok dengan Excel`. Laporkan daftar itu ke user (Sales Ops perlu menambahkan ke Excel atau mengonfirmasi resign); jangan menebak Head-nya.
 - Batas teks lead: nama project 9 kata, next step 24 kata (`svc5()` / `ap10()` di `collect_data.py`); lebih dari itu dipotong "...".
+
+## Head yang disembunyikan saat capaian 0
+- `HIDE_WHEN_ZERO` di `collect_data.py` (saat ini Lazarus Bona, Bagas Dirgantara): baris Section 1 disembunyikan HANYA bila Ach YTD (Rp) = 0; begitu ada capaian otomatis tampil. Snapshot history tetap menyimpan semuanya. Tambah nama di set itu untuk head lain.
