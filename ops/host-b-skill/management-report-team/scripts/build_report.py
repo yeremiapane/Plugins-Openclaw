@@ -283,30 +283,34 @@ def s5_grid(items):
     return f'<div class="s5grid" style="grid-template-columns:repeat({ncol},1fr)">{cells}</div>' if cells else ""
 
 
-def sec5_extra(d, n1=None):
-    """Opsional: by_month=[{label,value,pct}] (atau months_2027=[{month,value,pct}]); top3_2027 / leads.rows = tabel top-3."""
+def s5_months(d):
+    """Grid 12 bulan (nol tetap tampil)."""
     items = d.get("by_month") or [{"label": m.get("month"), "value": m.get("value"), "pct": m.get("pct")}
-                                  for m in d.get("months_2027", []) if num(m.get("value")) not in (None, 0)]
-    out = s5_grid(items)
+                                  for m in d.get("months_2027", [])]
+    return s5_grid(items), len(items)
+
+
+def s5_top3(d, n1=None):
+    """Tabel Top 3 Leads 2027: satu baris penuh di BAWAH daftar pipeline + grid 2027."""
     t3 = d.get("top3_2027") or (d.get("leads") or {}).get("rows") or []
-    if t3 and (n1 is None or 6 <= n1 <= 8):   # tabel top-3 hanya bila kartu cukup tinggi (Section 1 >= 6 baris)
-        rows = "".join(
-            f'<tr><td class="l"><b>{esc(r.get("account"))}</b><br><small>{esc(r.get("project"))}</small></td><td>{esc(r.get("type"))}</td>'
-            f'<td>{esc(r.get("value"))}</td><td>{esc(r.get("gp"))}</td><td>{esc(r.get("est_close"))}</td><td>{esc(r.get("status"))}</td>'
-            f'<td>{esc(r.get("mundur"))}</td><td class="l">{esc(r.get("pic"))}</td><td class="l">{esc(r.get("next_step"))}</td></tr>' for r in t3)
-        out += ('<table class="t27"><tr><th class="l">Top 3 Leads 2027</th><th>Type</th><th>Rp jt</th><th>GP</th><th>Est Close</th><th>Status</th>'
-                f'<th>Mundur</th><th class="l">PIC</th><th class="l">Next Step</th></tr>{rows}</table>')
-    return out
+    if not t3 or not (n1 is None or 6 <= n1 <= 8):   # hanya bila kartu cukup tinggi (Section 1 6-8 baris)
+        return ""
+    rows = "".join(
+        f'<tr><td class="l"><b>{esc(r.get("account"))}</b><br><small>{esc(r.get("project"))}</small></td><td>{esc(r.get("type"))}</td>'
+        f'<td>{esc(r.get("value"))}</td><td>{esc(r.get("gp"))}</td><td>{esc(r.get("est_close"))}</td><td>{esc(r.get("status"))}</td>'
+        f'<td>{esc(r.get("mundur"))}</td><td class="l">{esc(r.get("pic"))}</td><td class="l">{esc(r.get("next_step"))}</td></tr>' for r in t3)
+    return ('<table class="t27"><tr><th class="l">Top 3 Leads 2027</th><th>Type</th><th>Rp jt</th><th>GP</th><th>Est Close</th><th>Status</th>'
+            f'<th>Mundur</th><th class="l">PIC</th><th class="l">Next Step</th></tr>{rows}</table>')
 
 
 def sec5(d, n1=None):
-    x = sec5_extra(d, n1)
-    bar_cls = "bar27 sm" if x else "bar27"
-    bar = (f'<div class="{bar_cls}"><span>{esc(d.get("title_2027", "Total Revenue Pipeline 2027"))}</span>'
+    grid, _ = s5_months(d)
+    bar = (f'<div class="bar27 sm"><span>{esc(d.get("title_2027", "Total Revenue Pipeline 2027"))}</span>'
            f'<b>{("Rp " + esc(d.get("pipeline_2027")) + " jt") if d.get("pipeline_2027") else DASH}</b></div>')
     lists = s5_list(d.get("by_type", {})) + s5_list(d.get("by_status", {}))
-    dense = " s5d" if ("t27" in x and "s5grid" in x and len(d.get("by_month") or d.get("months_2027") or []) > 8) else ""
-    return (f'<div class="s5top{dense}"><div class="s5lists">{lists}</div><div class="s5right">{bar}{x}</div></div>')
+    cls = "s5top s5c" if (n1 or 0) > 8 else "s5top"
+    return (f'<div class="{cls}"><div class="s5lists">{lists}</div><div class="s5right">{bar}{grid}</div></div>'
+            + s5_top3(d, n1))
 
 
 def sec6(d):

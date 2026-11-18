@@ -6,7 +6,7 @@ Tanyakan ke peer host-b-support (pakai superlink_peers untuk resolve peer bila p
 management Report Enterprise. Section 1 cukup ditampilkan Sales Headnya saja.
 
 1. Achievement Head Sales & Team
-Filter hanya Status = Active. Nama Head Sales & Sales Name maksimal 2 kata.
+Filter hanya Status = Active. Nama Head Sales & Sales Name maksimal 2 kata (Kecuali Lazarus Bona dan Bagas Dirgantara jangan ditampilkan jika masih kosong).
 Per orang: Join Date, Ach YTD (Rp), Ach YTD (%), Gap (Rp), Leads on Progress (Rp), vs Gap (%), CR (%).
 Sumber: sheet Excel Commercial/Regional.
 2. TOP 5 Leads OTC (Total Rp xxx)
@@ -35,7 +35,7 @@ dst
 Merupakan Total Revenue leads Pipeline 2027 (est won 2027) atas team tsb keseluruhan. Berikan 3 leads 2027 nominal tertinggi dgn format:
 Cust Name - Sevices (Maksimal 5 kata) - MRC/OTC - Revenue in Rp - GP% - Est Won Date - Category (Commited/Best Case) - Stage - Mundur [N]x - Sales Name (Maks 2 kata) - Action Plan (Maksimal 10 kata, ⚠️ jika tidak ada)
 6. Analisa
-Compact, Cukup beri analisa singkat 3 poin penting saja yg paling critical, tidak perlu executive strategy. Gunakan gaya Bahasa yg tegas & tajam.
+Compact, Cukup beri analisa singkat 3 poin penting saja yg paling critical berikut action plannya menurut data. Jangan mengulangi menjelaskan atau membacakan Kembali data yang sudah di berikan. Agar analisisnya dapat digunakan. Gunakan gaya Bahasa yg tegas & tajam.
 
 LANGKAH 6+7 (compile teks lengkap DAN build PDF — bagian dari SATU permintaan yang sama dengan LANGKAH 1-5):
 Di permintaan yang sama, setelah host-b-support menyusun kelima section di atas, suruh dia menyusun laporan lengkap (bukan kamu yang menyusun) mengikuti struktur kanonik di bawah, lalu LANGSUNG membangun PDF-nya (rincian PDF ada di bagian LANGKAH 7 di bawah) dan melampirkannya — semua dalam permintaan yang sama. EFISIENSI (PENTING, supaya cepat dan hemat kuota): ikuti bagian "Aturan operasional" di skill management-report-team (khususnya bagian 4: satu skrip tetap collect_data.py, jangan mencetak data mentah, render PDF maksimal 2 kali, tanpa eksplorasi, lampiran lewat superlink-knowledge). dari data mentah, host-b-support boleh LANGSUNG membuat data terstruktur yang dibutuhkan skillnya (mis. data_enterprise.json) dan membangun PDF — TIDAK perlu menulis teks laporan lengkap terlebih dahulu, dan JANGAN menulis ulang/menyalin teks laporan lengkap di jawaban akhir. Isi, angka, urutan section, dan aturan format PDF tetap harus persis sesuai struktur kanonik berikut:
@@ -54,7 +54,7 @@ per [tanggal cutoff = tanggal hari ini saat cron ini berjalan, format DD/MM/YYYY
 5. Pipeline 2027 (Total Rp xxx)
 [isi section 5]
 6. Analisa
-[3 poin paling critical saja, compact, tidak perlu executive strategy]
+[3 poin paling critical beserta action plan-nya, compact, jangan mengulang data yang sudah ditampilkan]
 
 Aturan tambahan yang berlaku ke seluruh teks: Pipeline coverage rendah cukup diberikan tag (misal vs Gap (%): xx%⚠️). Ach Sales Head merupakan akumulasi Ach Team membernya. Category One time disingkat OTC dan Monthly disingkat MRC. Conversion Rate (CR %) adalah total leads Stage Closed WON dibagi total Leads Stage Proposal, Negotiation, Closed WON, & Lost. Conversion Rate (CR %) Head Sales atas semua leads team membernya. Est Won Date berikan tag jika sdh expired (misal DD/MM/YYYY⚠️). Info mundur: mundur [N]x (old→new) atau cukup tulis 0 jika belum pernah mundur. Report in Rp jt cukup ditulis pada bagian judul. Section 1 — trend sekarang eksplisit ditulis “⬆️/⬇️/⏸️ [selisih]% vs DD/MM”, sumber pembanding dari management_report_history.json 2 bulan sebelumnya. Section 4 & 5 dihitung dari semua stage kecuali Closed Won & Lost. Seluruh laporan wajib dikirim dalam 1 message.
 

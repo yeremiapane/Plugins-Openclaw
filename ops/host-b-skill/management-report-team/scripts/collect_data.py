@@ -193,18 +193,18 @@ def ap10(text):
     if not text:
         return "⚠"
     words = str(text).split()
-    if len(words) <= 10:
+    if len(words) <= 24:
         return str(text)
-    return " ".join(words[:10]) + "..."
+    return " ".join(words[:24]) + "..."
 
 
 def svc5(text):
     if not text:
         return "-"
     words = str(text).split()
-    if len(words) <= 5:
+    if len(words) <= 9:
         return str(text)
-    return " ".join(words[:5]) + "..."
+    return " ".join(words[:9]) + "..."
 
 
 def fc_label(raw):
