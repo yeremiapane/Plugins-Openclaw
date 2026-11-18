@@ -53,19 +53,25 @@ Section 3 tidak menampilkan kolom status (field `status` diabaikan). `total` dan
 `account, project, type, value, gp, status, pic, mundur, close_from_to` (mis. `"31/07 → 17/12"`, salin persis seperti sumber, termasuk bila tanpa tahun).
 
 ## section5
+`by_type`/`by_status` tampil sebagai **daftar teks dengan swatch warna** (bukan donut/chart) — tidak ada busur yang dihitung, `pct` hanya ditulis apa adanya:
 ```json
 "by_type":   {"title":"(a) By Revenue Type","subtitle":"Leads on Progress","total":"38.634,8",
               "items":[{"label":"OTC","value":"35.473,6","pct":"91,82%"}, {"label":"MRC",...}, {"label":"Blank",...}]},
 "by_status": {"title":"(b) By Pipeline Status","subtitle":"Total Pipeline","total":"38.634,8",
               "items":[{"label":"CM",...},{"label":"BC",...},{"label":"HL",...},{"label":"Blank",...}]}
 ```
-Proporsi donut diambil dari `pct`. Item dengan 0,00% tetap muncul di legenda.
+Item dengan 0,00% tetap muncul di daftar. Warna swatch tiap `label` memakai `DONUT_COLORS`/`FALLBACK` di `build_report.py` (label `OTC/MRC/CM/BC/HL/Blank` sudah punya warna tetap; label lain, mis. "PS"/"TMT", dapat warna fallback berurutan) — ini jugalah warna yang dipakai di legenda sumber data lain, bukan bagian tema yang perlu diedit manual.
+
+**Opsional — hanya muat kalau ringkas** (Section 5 tetap satu kartu kecil, ~45% lebar x ~224px; isi dua field ini HANYA jika benar-benar ada di laporan sumber, jangan mengarang):
+- `by_month[]`: breakdown per bulan, tiap item `{"label":"JAN","value":"28.497,4","pct":"7,3%"}`. Ditampilkan sebagai grid kecil 4 kolom; isi sebanyak yang ada di sumber (tidak harus 12 — misal cuma YTD berjalan).
+- `leads`: tabel ringkas tambahan di dalam Section 5, `{"title":"Top 3 Leads 2027","rows":[...]}` — `rows[]` memakai field yang sama seperti `section2/3.rows[]` (lihat di atas). Dipakai bila laporan sumber punya daftar deal terpisah untuk Section 5 (mis. "Top 3 Leads 2027"), bukan pengganti Section 2/3.
+- Karena ruangnya sangat sempit, batasi `leads.rows` maks 3–4 baris dan `by_month` tidak usah dipaksa 12 — kalau kepanjangan, skrip akan mencetak `OVERFLOW` (lihat alur kerja langkah 6).
 
 ## section6.columns[] (tepat tiga kolom, maksimal 5 bullet per kolom)
 Kolom 1 "Proyeksi Final Dec 2026", kolom 2 "Pipeline 2026 vs 2027", kolom 3 "Konsentrasi Risiko & Action Plan". Setiap bullet satu–dua kalimat pendek; angka dipertahankan persis. Bullet panjang memicu `OVERFLOW`; perpendek.
 
 ## Pemeriksaan otomatis (WARNING)
-Persentase donut tidak berjumlah 100%; jumlah item/deal tidak sama dengan total (selisih ditampilkan); Section 2/3 kurang dari 5 deal; Section 4 berisi deal non-Committed; Ach ≥ 100% tetapi Gap negatif (atau sebaliknya). Sebutkan temuan ini ke user di akhir jawaban; skrip tidak memperbaikinya.
+Persentase section5 tidak berjumlah 100%; jumlah item/deal tidak sama dengan total (selisih ditampilkan); Section 2/3 kurang dari 5 deal; Section 4 berisi deal non-Committed; Ach ≥ 100% tetapi Gap negatif (atau sebaliknya). Sebutkan temuan ini ke user di akhir jawaban; skrip tidak memperbaikinya.
 ## Field opsional (dipakai untuk data non-OpenClaw, lihat `assets/example_enterprise.json`)
 - `section1.rp_unit` (default "Rp jt"); baris: `nov_mtd`, `po`, `panel`; kolom Join Date, Nov MTD, Δ vs, PO, CR hanya tampil bila ada baris yang mengisinya.
 - `section2/3/4.notes[]` (catatan kecil di bawah tabel); `section3.table {columns, rows, bold_last}` bila `rows` kosong.
@@ -73,3 +79,5 @@ Persentase donut tidak berjumlah 100%; jumlah item/deal tidak sama dengan total 
 - `"title"` di **section1, 2, 3, 4, 5, 6** (atau top-level `"rp_unit"` untuk satuan di header) — mengganti judul kartu/satuan default tanpa mengedit Python. Default masing-masing: "Achievement Head Sales & Team", "TOP 5 Priority Leads", "TOP 5 Committed Leads", "Leads dgn Committed Close Date Mundur", "Pipeline 2026", "Analysis & Executive Strategy". Lihat SKILL.md bagian "Base yang akan terus berubah" untuk aturan edit tema/isi.
 - `section4` boleh **dihilangkan seluruhnya** (tidak diisi `rows` atau `table`) bila laporan sumber memang tidak punya tabel ini — kartunya otomatis disembunyikan dan Section 2–3 melebar, bukan dipaksa tampil kosong.
 - `section3.rows[].status` opsional — kalau diisi (mis. laporan dengan status campuran, bukan "semua Committed"), kolom Status otomatis ikut tampil seperti di Section 2.
+
+**Alias**: `section5.months_2027[]` = `[{month,value,pct}]` diterima sama seperti `by_month[]` (dipakai `collect_data.py`); top-3 2027 dari `top3_2027[]` atau `leads.rows[]`. Persentase bulanan ditulis `28.497,4 (7,3%)` (hanya tanda kurung).

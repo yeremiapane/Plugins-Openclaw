@@ -8,7 +8,7 @@ The script never recalculates business numbers. It only (1) draws donut proporti
 percentages given in the data, and (2) prints consistency WARNINGS so the caller can mention them.
 Exit code 0 = rendered with no overflow, 2 = rendered but some box overflows (shorten text / fewer rows).
 """
-import argparse, html as _html, json, math, os, re, sys
+import argparse, html as _html, json, os, re, sys
 from playwright.sync_api import sync_playwright
 
 DASH = "-"
@@ -249,49 +249,45 @@ def sec4(d):
             f'<tbody>{body}</tbody></table>' + foot(notes))
 
 
-def donut(block):
-    R = 38
-    C = 2 * math.pi * R
-    off = 0
-    segs = ""
-    legs = ""
-    total_n = num(block.get("total"))
+def s5_list(block):
+    """Pipeline (by_type / by_status) sebagai daftar teks + swatch warna - TANPA chart/donut."""
+    total = esc(block.get("total"))
+    tot_txt = f"Rp {total} jt" if total != DASH else DASH
+    rows = ""
     for i, it in enumerate(block.get("items", [])):
         label = str(it.get("label", ""))
         col = DONUT_COLORS.get(label.upper(), FALLBACK[i % len(FALLBACK)])
-        pct_n = num(it.get("pct"))
-        if pct_n is None and total_n:                  # no % in the data: draw the arc from value/total only
-            v = num(it.get("value"))
-            pct_n = (v / total_n * 100) if v is not None else 0
-        p = (pct_n or 0) / 100
-        if p > 0:
-            L = C * p
-            segs += (f'<circle cx="50" cy="50" r="{R}" fill="none" stroke="{col}" stroke-width="15" '
-                     f'stroke-dasharray="{L:.3f} {C - L:.3f}" stroke-dashoffset="{-off:.3f}" transform="rotate(-90 50 50)"/>')
-            off += L
         val = esc(it.get("value"))
         valtxt = f"Rp {val} jt" if val != DASH else DASH
         pct = esc(it.get("pct"))
         pcttxt = f' <span class="mut">({pct})</span>' if pct != DASH else ""
         sub = f' <span class="mut">· {esc(it.get("sub"))}</span>' if it.get("sub") else ""
-        legs += (f'<div class="lg"><i style="background:{col}"></i><div><b>{esc(label)}</b><br>{valtxt}{pcttxt}{sub}</div></div>')
-    tot = esc(block.get("total"))
-    svg = (f'<svg viewBox="0 0 100 100" class="donut"><circle cx="50" cy="50" r="{R}" fill="none" stroke="#eee" stroke-width="15"/>'
-           f'{segs}<text x="50" y="49" text-anchor="middle" class="dv">{tot}</text>'
-           f'<text x="50" y="59" text-anchor="middle" class="dl">Rp jt</text></svg>')
-    return (f'<div class="dcol"><div class="dt">{esc(block.get("title"))}<br><span>{esc(block.get("subtitle"))}</span></div>'
-            f'<div class="dwrap">{svg}<div class="legs">{legs}</div></div><div class="tot">Total: Rp {tot} jt</div></div>')
+        rows += f'<li><i style="background:{col}"></i><b>{esc(label)}</b><span class="s5v">{valtxt}{pcttxt}{sub}</span></li>'
+    sub_t = esc(block.get("subtitle"))
+    sub_h = f" {sub_t}" if sub_t != DASH else ""
+    return (f'<div class="s5col"><div class="s5h">{esc(block.get("title"))}{sub_h} <span>(Total {tot_txt})</span></div>'
+            f'<ul>{rows}</ul></div>')
+
+
+def s5_grid(items):
+    """Breakdown bulanan: sel label / nilai (pct) - persentase hanya dalam tanda kurung."""
+    cells = ""
+    for it in items:
+        val = esc(it.get("value"))
+        if val == DASH:
+            continue
+        pct = esc(it.get("pct"))
+        line = f'{val} ({pct})' if pct != DASH else val
+        cells += f'<div class="s5cell"><b>{esc(it.get("label"))}</b>{line}</div>'
+    return f'<div class="s5grid">{cells}</div>' if cells else ""
 
 
 def sec5_extra(d, n1=None):
-    """Opsional (hanya tampil bila ada di data): months_2027 = [{month,value,pct}], top3_2027 = [{account,project,type,value,gp,est_close,status,mundur,pic,next_step}],
-    extra_title = judul bar 2027 (default 'Total Revenue Pipeline 2027'). Tidak ada data -> tidak tampil."""
-    out = ""
-    ms = [m for m in d.get("months_2027", []) if num(m.get("value")) not in (None, 0)]
-    if ms:
-        out += '<div class="m27">' + "".join(
-            f'<div class="mc"><b>{esc(m.get("month"))}</b><span>{esc(m.get("value"))}</span><i>{esc(m.get("pct"))}</i></div>' for m in ms) + '</div>'
-    t3 = d.get("top3_2027", [])
+    """Opsional: by_month=[{label,value,pct}] (atau months_2027=[{month,value,pct}]); top3_2027 / leads.rows = tabel top-3."""
+    items = d.get("by_month") or [{"label": m.get("month"), "value": m.get("value"), "pct": m.get("pct")}
+                                  for m in d.get("months_2027", []) if num(m.get("value")) not in (None, 0)]
+    out = s5_grid(items)
+    t3 = d.get("top3_2027") or (d.get("leads") or {}).get("rows") or []
     if t3 and (n1 is None or 6 <= n1 <= 8):   # tabel top-3 hanya bila kartu cukup tinggi (Section 1 >= 6 baris)
         rows = "".join(
             f'<tr><td class="l"><b>{esc(r.get("account"))}</b><br><small>{esc(r.get("project"))}</small></td><td>{esc(r.get("type"))}</td>'
@@ -304,9 +300,11 @@ def sec5_extra(d, n1=None):
 
 def sec5(d, n1=None):
     x = sec5_extra(d, n1)
-    return (f'<div class="{"s5x" if (x or (n1 or 0) > 8) else "s5"}"><div class="dgrid">{donut(d.get("by_type", {}))}{donut(d.get("by_status", {}))}</div>'
-            f'<div class="bar27"><span>{esc(d.get("title_2027", "Total Revenue Pipeline 2027"))}</span><b>{("Rp " + esc(d.get("pipeline_2027")) + " jt") if d.get("pipeline_2027") else DASH}</b></div>'
-            + x + '</div>')
+    bar_cls = "bar27 sm" if x else "bar27"
+    bar = (f'<div class="{bar_cls}"><span>{esc(d.get("title_2027", "Total Revenue Pipeline 2027"))}</span>'
+           f'<b>{("Rp " + esc(d.get("pipeline_2027")) + " jt") if d.get("pipeline_2027") else DASH}</b></div>')
+    lists = s5_list(d.get("by_type", {})) + s5_list(d.get("by_status", {}))
+    return (f'<div class="s5top"><div class="s5lists">{lists}</div><div class="s5right">{bar}{x}</div></div>')
 
 
 def sec6(d):
@@ -314,7 +312,8 @@ def sec6(d):
     for n, c in zip("①②③", d.get("columns", [])[:3]):
         lis = "".join(f"<li>{esc(b)}</li>" for b in c.get("bullets", [])[:5])
         out += f'<div class="acol"><div class="ah"><span class="num">{n}</span>{esc(c.get("title"))}</div><ul>{lis}</ul></div>'
-    return f'<div class="bd6">{out}</div>'
+    n = max(1, min(3, len(d.get("columns", [])[:3])))
+    return f'<div class="bd6" style="grid-template-columns:repeat({n},1fr)">{out}</div>'
 
 
 def card(n, title, body, extra="", cls=""):

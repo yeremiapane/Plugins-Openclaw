@@ -1,6 +1,6 @@
 ---
 name: management-report-team
-description: Ubah laporan teks "MANAGEMENT REPORT — TEAM X" hasil OpenClaw menjadi PDF 1 halaman landscape 16:9 bertema hijau neon (6 section, 2 donut, legenda). Tim dipilih user. Pakai saat user minta management report/PDF laporan tim, atau menempelkan teks laporan tim.
+description: Ubah laporan teks "MANAGEMENT REPORT — TEAM X" hasil OpenClaw menjadi PDF 1 halaman landscape 16:9 bertema hijau neon (6 section, pipeline berupa teks tanpa chart, legenda). Tim dipilih user. Pakai saat user minta management report/PDF laporan tim, atau menempelkan teks laporan tim.
 version: 1.1.0
 metadata:
   openclaw:
@@ -50,7 +50,7 @@ Jika `build_report.py` gagal meluncurkan Chromium, jalankan perintah di atas lal
 
 ## Aturan data
 
-- **Laporan OpenClaw adalah sumber kebenaran.** Angka, tanggal, nama, status, dan catatan disalin persis. Jangan membulatkan, menghitung ulang, atau mengarang. Satu-satunya perhitungan: proporsi donut, yang diambil dari persentase di data.
+- **Laporan OpenClaw adalah sumber kebenaran.** Angka, tanggal, nama, status, dan catatan disalin persis. Jangan membulatkan, menghitung ulang, atau mengarang. Tidak ada perhitungan sama sekali (pipeline Section 5 hanya teks, tanpa donut/chart).
 - **Format Indonesia** (titik ribuan, koma desimal, `dd/mm/yyyy`) mengikuti laporan; pertahankan.
 - **Field kosong atau tidak ada → `-`.** Skrip melakukannya otomatis.
 - **Tampilkan hanya deal yang ada.** Section 2 dan 3 bertajuk "TOP 5" tetapi bisa berisi kurang dari 5; alasan dari laporan (mis. "hanya 4 deal memenuhi filter") ikut tampil di judul section.
@@ -72,14 +72,14 @@ Kapasitas yang sudah diuji: sampai 6 orang di Section 1 dan 5 baris di Section 2
 
 Skill ini sengaja dibuat sebagai **base awal**, bukan versi final — tampilan dan isi tiap section akan terus diminta berubah oleh super user seiring waktu, baik lewat Claude maupun langsung oleh agent Openclaw yang menulis ke file skill ini. Supaya kedua jalur edit itu tidak saling merusak, ada dua area yang sengaja dipisah:
 
-- **Tema (tampilan/warna/font)** → hanya di blok `:root{...}` paling atas `assets/report.css`. Ini satu-satunya tempat yang perlu disentuh untuk mengubah skema warna, dan **Python ikut membaca blok ini** (`_load_theme()` di `build_report.py`) supaya warna donut chart, swatch legenda, dan logo hexagon otomatis sinkron dengan CSS — tidak perlu menyentuh Python untuk ganti warna.
+- **Tema (tampilan/warna/font)** → hanya di blok `:root{...}` paling atas `assets/report.css`. Ini satu-satunya tempat yang perlu disentuh untuk mengubah skema warna, dan **Python ikut membaca blok ini** (`_load_theme()` di `build_report.py`) supaya warna swatch pipeline, swatch legenda, dan logo hexagon otomatis sinkron dengan CSS — tidak perlu menyentuh Python untuk ganti warna.
 - **Isi & judul section** → lewat field data JSON (`title` di tiap section, `section6.columns`, dll — lihat `references/data_schema.md`), bukan lewat string hardcoded di Python. Judul "TOP 5 Priority Leads", "Pipeline 2026", "Achievement Head Sales & Team", dst hanyalah **nilai default** yang dipakai bila data tidak memberi `title` sendiri.
 - **Struktur grid (jumlah baris/kolom, posisi slot 1–6)** masih tetap di `build_report.py` dan BELUM dibuat fleksibel di versi ini (di luar lingkup saat ini: tema + isi section saja). Mengubah ini perlu mengedit f-string HTML di `build_html()` secara langsung — kalau ada permintaan ke arah sini, perlakukan sebagai perubahan arsitektur baru, bukan tweak data.
 
 ### Mengubah tema (warna/font)
 
 1. Edit **hanya nilai** di dalam blok `:root{...}` di baris-baris awal `assets/report.css` (tiap variabel sudah dikomentari artinya, mis. `--accent` = hijau utama, `--danger` = warna merah peringatan).
-2. **Jangan** mengubah nama variabel (`--accent`, dst), menghapusnya, atau memindahkannya keluar dari blok `:root{}` — `build_report.py` mem-parsing blok itu persis dengan regex; kalau namanya berubah, donut chart & logo akan diam-diam balik ke warna fallback lama alih-alih ikut tema baru.
+2. **Jangan** mengubah nama variabel (`--accent`, dst), menghapusnya, atau memindahkannya keluar dari blok `:root{}` — `build_report.py` mem-parsing blok itu persis dengan regex; kalau namanya berubah, swatch pipeline & logo akan diam-diam balik ke warna fallback lama alih-alih ikut tema baru.
 3. Setelah edit, **wajib** jalankan ulang build atas ketiga contoh data dan pastikan masih `OK: rendered` tanpa `OVERFLOW` baru:
    ```bash
    python3 scripts/build_report.py assets/example_fsi.json --out /tmp/t1.pdf --png /tmp/t1.png
@@ -101,7 +101,7 @@ Jika user memberi laporan dengan struktur lain (mis. PDF "Management Report Team
 
 - **Section 1 padat (lebih dari 8 baris):** otomatis menjadi dua tabel berdampingan (`panel`: 1 atau 2 per baris; jika kosong dibagi dua). Baris Head Sales (`role` diawali "Head") diberi highlight. Kolom hanya muncul bila ada datanya: `join_date`, `nov_mtd`, `delta` (Δ vs), `po`, `cr`. Satuan Rp bisa diatur lewat `rp_unit` dan angka boleh memuat satuan sendiri ("3,31 M", "102,1 jt", "703 rb").
 - **Section 3 tanpa daftar deal:** isi `table` (`columns`, `rows`, `bold_last`) sebagai ringkasan, dan jelaskan di `note` bahwa rincian deal tidak ada di data.
-- **Donut tanpa persentase di data:** isi `pct` dengan "-"; busur digambar dari value/total, legenda tidak menampilkan persentase. `sub` menambah teks pendek (mis. "57 deals"). Judul donut (b) boleh diganti (mis. "By Vertikal") bila data tidak punya nilai per status; sebutkan penyimpangan ini ke user.
+- **Pipeline tanpa persentase di data:** isi `pct` dengan "-"; persentase tidak ditampilkan. `sub` menambah teks pendek (mis. "57 deals"). Judul daftar (b) boleh diganti (mis. "By Vertikal") bila data tidak punya nilai per status; sebutkan penyimpangan ini ke user.
 - `notes` tersedia di Section 2, 3, dan 4 untuk catatan kecil di bawah tabel. `pipeline_2027` kosong tampil "-".
 - Jika user meminta tanggal laporan berbeda dari tanggal data, ikuti permintaan user pada `report_date`, dan sebutkan perbedaannya di jawaban.
 
@@ -153,7 +153,7 @@ Pemakaian terbesar adalah output model (±48 ribu token/run) dari menulis ulang 
 ### 5. v4 hanyalah DASAR — tampilan mengikuti permintaan super user (17/11/2026)
 Layout v4 (dari super user) adalah titik awal, bukan format tetap. Prompt/laporan yang diminta super user selalu menentukan isi dan tampilan PDF. Cara menyesuaikan, dari yang paling ringan:
 1. **Lewat data JSON (tanpa ubah kode):** `title` tiap section (1–6), `title_2027` (judul bar 2027), `rp_unit`, `notes[]`, kolom opsional (Join Date, Δ vs, PO, CR hanya tampil bila ada datanya), `section4` boleh dihapus, kolom Status Section 3 otomatis. Contoh: `assets/example_enterprise_weekly.json`.
-2. **Rincian Pipeline 2027 (opsional):** `section5.months_2027` (`[{month,value,pct}]`, bulan bernilai 0 otomatis disembunyikan) dan `section5.top3_2027` (3 lead teratas). Jika ada, Section 5 otomatis memadat (donut mengecil) dan menampilkannya. `collect_data.py` mengisinya secara default; jalankan dengan `--no-2027-detail` bila super user tidak menginginkannya. Tanpa keduanya, hanya total 2027 yang tampil.
+2. **Rincian Pipeline 2027 (opsional):** `section5.months_2027` (`[{month,value,pct}]`, bulan bernilai 0 otomatis disembunyikan) dan `section5.top3_2027` (3 lead teratas). Jika ada, Section 5 menampilkannya sebagai grid bulanan `28.497,4 (7,3%)` (persentase hanya dalam kurung) plus tabel top-3. `collect_data.py` mengisinya secara default; jalankan dengan `--no-2027-detail` bila super user tidak menginginkannya. Tanpa keduanya, hanya total 2027 yang tampil.
 3. **Lewat kode (permanen):** bila super user meminta kolom/section/susunan/warna yang tidak bisa diatur lewat JSON, UBAH `scripts/collect_data.py` (data), `scripts/build_report.py` (struktur HTML di `build_html()`, `sec1()`..`sec6()`), dan `assets/report.css` (tema di blok `:root` paling atas) — lalu catat di "Riwayat perubahan format" dan perbarui `assets/example_*.json` + `references/data_schema.md` agar sinkron. Jangan menambal dengan skrip sementara di /tmp.
 4. **Prinsip:** `collect_data.py` selalu menghasilkan data lengkap (superset); yang ditampilkan di PDF diatur lewat field/flag di atas. Jika super user meminta item yang belum dihitung (mis. kolom baru), tambahkan perhitungannya di `collect_data.py` sekali, jangan dihitung manual tiap run.
 5. **Verifikasi setiap perubahan struktur:** render contoh (`assets/example_enterprise_weekly.json`) dan data nyata; pastikan `OK: rendered` tanpa `OVERFLOW` sebelum mengirim.
@@ -179,3 +179,9 @@ Layout v4 (dari super user) adalah titik awal, bukan format tetap. Prompt/lapora
 ### Riwayat perubahan format (tambahan)
 - 18/11/2026: `build_report.py` menerima banyak JSON (1 halaman/tim); `make_report.py` orkestrator baru.
 - 18/11/2026: trend Section 1 = perbandingan BERJALAN 2 BULAN (bukan 1 hari): `get_trend` memakai snapshot history terdekat ke (cutoff − 2 bulan) sebagai pembanding "vs DD/MM", plus `delta.series` (titik snapshot 2 bulan s/d sekarang, maks 8) yang digambar sebagai mini-grafik di kolom "Δ 2 bln". History tim gabungan (Enterprise/SMB All/All Team) digabung dari history tiap territory; tiap run menyimpan snapshot baru agar window terus bergulir. Section 6 otomatis memuat 1 baris ringkasan tren naik/turun/stagnan. Section 4 & 5 dihitung dari semua stage kecuali Closed Won & Lost.
+
+
+## Desain v5 (2026-11-18)
+- Section 5 tanpa donut: daftar teks + swatch warna. Grid bulanan: `nilai (pct)` tanpa pemisah `·`.
+- Padding & font tabel Section 1-4, bullet Section 6, dan Legenda dinaikkan; kolom Section 6 otomatis melebar bila hanya 2 topik.
+- Tabel compact (>8 orang): kolom Nama/Role wrap ke bawah, tidak dipotong.
