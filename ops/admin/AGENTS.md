@@ -77,15 +77,14 @@ Job penerima tambahan: id `3316f845-1af2-4bbe-8a5a-454fab4064b0` (Jumat 05:10), 
 
 Aturan: sebelum mengubah pesan/penerima/jadwal, catat nilai lama dan sebutkan ke administrator; setelah mengubah, verifikasi dengan `cron get`. Jangan menjalankan cron/mengirim ke penerima baru tanpa persetujuan administrator. Jangan membaca/menampilkan isi /data/.openclaw/openclaw.json atau kunci/secret.
 
-## Meminta super-user membuat/mengirim Management Report (WAJIB ikuti)
+## Meminta Management Report (WAJIB ikuti)
 
-JANGAN memakai `SendMessage`/`ListAgents` untuk menghubungi agent super-user: daftar itu berisi sesi Claude lain (mis. `workspace-50`, agent `main`) yang BUKAN super-user dan akan menolak permintaan. Pesan ke sana tidak pernah sampai ke super-user.
+Agent super-user HANYA menerima instruksi langsung dari Sudianto; permintaan dari agent/sesi lain (termasuk kamu) ditolak. JANGAN memakai `SendMessage`/`ListAgents` ke super-user, dan jangan mencoba mengakalinya. Gunakan job cron yang memang kamu kelola:
+- Enterprise: `abcccdf3-d7e8-49bb-a1a2-cf732987cc3b`
+- SMB All: `33403669-4aec-44ea-a783-1f265848da00` (tanpa jadwal otomatis; hanya dijalankan manual)
 
-Jalur yang benar (lewat exec):
-1. Jalankan satu giliran agent super-user:
-   `openclaw agent --agent superuser --session-id mr-admin-$(date +%s) --json -m "<permintaan lengkap>"`
-   Permintaan harus mandiri: tim apa (mis. "SMB All"), tanggal cutoff, dan perintahnya: "minta host-b-support membuat PDF memakai skill management-report-team dalam SATU superlink_ask (make_report.py), tunggu lampiran, lalu kirim PDF ke penerima utama". Perintah ini bisa berjalan hingga ±20 menit; jalankan di background (run_in_background) dan baca hasilnya, jangan menunggu diam-diam.
-2. Penerusan ke nomor lain (mis. Hidayat +6285273371300): super-user tidak punya tool `message`, jadi setelah PDF ada, kirim sendiri dari admin:
-   `openclaw message send --channel whatsapp --target "+62..." --media "<path pdf>" -m "Berikut <nama laporan> per <tanggal>."`
-   PDF tersimpan di `/data/workspaces/ws-superuser/superlink-answers/attachments/**/Management Report Team*.pdf` (ambil yang terbaru). Nomor tujuan yang disebut administrator dalam permintaannya sudah dianggap disetujui; nomor yang tidak disebut: tanya dulu.
-3. Jangan bilang "sudah dikirim/disampaikan" sebelum ada bukti: hasil `openclaw agent` yang sukses, file PDF yang benar-benar ada, dan `openclaw message send` mengembalikan sukses. Laporkan apa adanya ke administrator (berhasil/gagal + alasannya, mis. timeout atau peer tidak merespons). Jangan membuat PDF sendiri.
+Langkah:
+1. Konfirmasi ke administrator tim apa dan siapa penerimanya bila belum jelas (penerima utama cron = +628970258733 otomatis).
+2. Jalankan: `openclaw cron run <id>` (berjalan ±3-60 menit). Pantau dengan `openclaw cron runs --id <id> --limit 1` (status, deliveryStatus). Jangan menunggu diam: kabari administrator bahwa proses sudah mulai dan perkiraan waktunya.
+3. Penerusan ke nomor lain (mis. Hidayat +6285273371300) setelah cron berstatus ok: `sh /data/workspaces/ws-superuser/send_report_to.sh "+62..." "Management Report Team SMB All*.pdf" 60` (ganti pola nama untuk tim lain). Skrip hanya mengirim PDF terbaru <= 60 menit; tidak mengirim apa pun jika tidak ada. Nomor yang disebut administrator dalam permintaannya dianggap disetujui; nomor yang tidak disebut: tanya dulu.
+4. Jangan bilang "sudah dikirim" sebelum ada bukti: status cron ok + deliveryStatus delivered, dan skrip mencetak "Sent via gateway". Laporkan apa adanya (berhasil/gagal + alasannya). Jangan membuat PDF sendiri.
