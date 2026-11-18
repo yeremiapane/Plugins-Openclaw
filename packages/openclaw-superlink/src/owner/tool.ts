@@ -10,6 +10,7 @@ import type { OpenClawHost } from "../sdk/adapter.js";
 import type { AttachmentInput, OwnerConversations } from "./conversation.js";
 import type { OpenConversationResponse } from "../hub-client/types.js";
 import { HubError } from "../hub-client/client.js";
+import type { ConversationTracker } from "./conversation-tracker.js";
 import { waitForAnswer, type OwnerWssConfig, type WaitForAnswerResult } from "./wss-subscriber.js";
 
 export const ASK_TOOL_NAME = "superlink_ask";
@@ -22,6 +23,8 @@ export interface AskToolDeps {
   conversations: OwnerConversations;
   wssConfig: OwnerWssConfig;
   waitTimeoutMs?: number;
+  /** Remembers opened conversations so a lost tool result can be recovered. */
+  tracker?: ConversationTracker;
   /** Test override: replaces the real WSS wait. */
   _waitFn?: WaitFn;
 }
@@ -123,14 +126,22 @@ export function createAskTool(deps: AskToolDeps): ToolDefinition {
         initResult = await deps.conversations.initiate(input);
       } catch (err) {
         if (err instanceof HubError && err.reason === "max_concurrent_turns") {
+          const known = deps.tracker?.forPeer(input.peerId);
+          const hint =
+            known !== undefined
+              ? `The open conversationId is "${known.conversationId}" — call superlink_check with it (or with no ` +
+                "arguments) to fetch its answer."
+              : "Use superlink_check on the existing conversationId.";
           throw new Error(
             "superlink_ask: refused — this peer already has an unanswered conversation open. " +
-              "Do not open another one; use superlink_check on the existing conversationId or wait for " +
-              "it to be answered before asking this peer anything else.",
+              "Do not open another one; wait for it to be answered before asking this peer anything else. " +
+              hint,
           );
         }
         throw err;
       }
+      // Record before waiting: if the tool result is lost in transit, the id is still recoverable.
+      deps.tracker?.record(input.peerId, initResult.conversationId);
       assertCurrentOrRefuse(owner);
 
       // Wait for the answer via WebSocket push — no polling.
@@ -162,6 +173,11 @@ export function createAskTool(deps: AskToolDeps): ToolDefinition {
   };
 }
 
-export function registerAskTool(host: OpenClawHost, conversations: OwnerConversations, wssConfig: OwnerWssConfig): void {
-  host.tools.registerTool(createAskTool({ conversations, wssConfig }));
+export function registerAskTool(
+  host: OpenClawHost,
+  conversations: OwnerConversations,
+  wssConfig: OwnerWssConfig,
+  tracker?: ConversationTracker,
+): void {
+  host.tools.registerTool(createAskTool({ conversations, wssConfig, ...(tracker ? { tracker } : {}) }));
 }

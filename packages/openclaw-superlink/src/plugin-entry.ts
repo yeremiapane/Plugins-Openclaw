@@ -10,6 +10,7 @@ import { registerAskTool } from "./owner/tool.js";
 import type { OwnerWssConfig } from "./owner/wss-subscriber.js";
 import { registerPeersTool } from "./owner/peers-tool.js";
 import { registerCheckTool } from "./owner/check-tool.js";
+import { ConversationTracker } from "./owner/conversation-tracker.js";
 import { registerDescribeTool } from "./owner/describe-tool.js";
 import { registerFollowUpTool } from "./owner/followup-tool.js";
 import { loadOrCreateOwnerIdentity, ownerKeyPath, resolveOwnerConfig } from "./owner/identity.js";
@@ -125,16 +126,17 @@ export function activate(host: OpenClawHost, env: Env = process.env): SuperlinkR
   const role = resolveSuperlinkRole(env);
   if (role === "owner") {
     const { conversations, commands, wssConfig } = wireOwner(env);
-    registerAskTool(host, conversations, wssConfig);
+    const tracker = new ConversationTracker();
+    registerAskTool(host, conversations, wssConfig, tracker);
     registerPeersTool(host, commands);
     const ownerWorkspaceRoot = resolveOwnerWorkspaceRoot({ env });
-    registerCheckTool(
-      host,
-      commands,
-      ownerWorkspaceRoot !== undefined
+    registerCheckTool(host, commands, {
+      tracker,
+      wssConfig,
+      ...(ownerWorkspaceRoot !== undefined
         ? { attachmentSink: new WorkspaceOwnerAttachmentSink({ workspaceRoot: ownerWorkspaceRoot }) }
-        : {},
-    );
+        : {}),
+    });
     registerDescribeTool(host, commands);
     registerFollowUpTool(host, conversations);
     coachAgentsMd(OWNER_AGENTS_MD_SECTION, env);

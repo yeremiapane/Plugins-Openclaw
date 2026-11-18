@@ -7,6 +7,7 @@ import { LiveGuardSigner } from "./guard.js";
 import { ownerIdentityFromSeed } from "./identity.js";
 import { createCheckTool, CHECK_TOOL_NAME, type CheckToolResult } from "./check-tool.js";
 import type { OwnerAttachmentSink } from "./attachment-sink.js";
+import { ConversationTracker } from "./conversation-tracker.js";
 import type { OwnerIdentityProvider } from "../sdk/adapter.js";
 import type { ListMessagesResponse } from "../hub-client/types.js";
 
@@ -229,4 +230,71 @@ test(`${CHECK_TOOL_NAME} rejects an answer attachment whose bytes do not match t
     () => Promise.resolve(tool.handler({ conversationId: "conv_1" }, owner(true))),
     /sha256 mismatch/,
   );
+});
+
+test(`${CHECK_TOOL_NAME} recovers the last-opened conversation when conversationId is omitted`, async () => {
+  const { fetch, seen } = fakeFetch({ peerId: "peer_1", messages: [] });
+  const tracker = new ConversationTracker();
+  tracker.record("peer_1", "conv_old");
+  tracker.record("peer_2", "conv_other");
+  tracker.record("peer_1", "conv_lost");
+  const tool = createCheckTool({ commands: makeCommands(fetch), tracker });
+
+  await tool.handler({ peerId: "peer_1" }, owner(true));
+  assert.match(seen[0]!.url, /conv_lost/, "per-peer fallback must pick that peer's latest conversation");
+
+  await tool.handler({}, owner(true));
+  assert.match(seen[1]!.url, /conv_lost/, "no-arg fallback must pick the latest conversation overall");
+});
+
+test(`${CHECK_TOOL_NAME} still requires conversationId when nothing is tracked`, async () => {
+  const { fetch, seen } = fakeFetch({ peerId: "peer_1", messages: [] });
+  const tool = createCheckTool({ commands: makeCommands(fetch), tracker: new ConversationTracker() });
+  await assert.rejects(
+    () => Promise.resolve(tool.handler({}, owner(true))),
+    (e: unknown) => e instanceof Error && /conversationId is required/.test(e.message),
+  );
+  assert.equal(seen.length, 0);
+});
+
+test(`${CHECK_TOOL_NAME} wait:true blocks on the WSS wait before listing, and ignores wait failures`, async () => {
+  const { fetch, seen } = fakeFetch({ peerId: "peer_1", messages: [] });
+  const tracker = new ConversationTracker();
+  tracker.record("peer_1", "conv_lost");
+  const order: string[] = [];
+  const tool = createCheckTool({
+    commands: makeCommands(async (url, init) => {
+      order.push("list");
+      return fetch(url, init);
+    }),
+    tracker,
+    wssConfig: { hubBaseUrl: BASE, bearer: "b" },
+    _waitFn: async (_c, id, ms) => {
+      order.push(`wait:${id}:${ms}`);
+      throw new Error("ws down");
+    },
+  });
+  await tool.handler({ wait: true }, owner(true));
+  assert.deepEqual(order, ["wait:conv_lost:600000", "list"]);
+  assert.equal(seen.length, 1);
+
+  order.length = 0;
+  await tool.handler({ conversationId: "conv_lost" }, owner(true));
+  assert.deepEqual(order, ["list"], "wait must be opt-in");
+});
+
+test(`${CHECK_TOOL_NAME} treats wait:"true" (string, as LLMs send it) as wait:true`, async () => {
+  const { fetch } = fakeFetch({ peerId: "peer_1", messages: [] });
+  let waited = 0;
+  const tool = createCheckTool({
+    commands: makeCommands(fetch),
+    wssConfig: { hubBaseUrl: BASE, bearer: "b" },
+    _waitFn: async () => {
+      waited += 1;
+      return { answered: false };
+    },
+  });
+  await tool.handler({ conversationId: "conv_1", wait: "true" }, owner(true));
+  await tool.handler({ conversationId: "conv_1", wait: "false" }, owner(true));
+  assert.equal(waited, 1);
 });

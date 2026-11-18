@@ -79,9 +79,10 @@ export class WorkspaceOwnerAttachmentSink implements OwnerAttachmentSink {
       throw new OwnerAttachmentSinkError("refusing to write attachment: unsafe attachmentId");
     }
 
-    const conversationDir = join(this.workspaceRoot, "attachments", conversationId);
+    // One directory per attachment keeps the ORIGINAL file name (no "att_<id>-" prefix) and stays collision-free.
+    const conversationDir = join(this.workspaceRoot, "attachments", conversationId, attachmentId);
     const suffix = sanitizeSuffix(name, mimeType);
-    const finalPath = join(conversationDir, `${attachmentId}-${suffix}`);
+    const finalPath = join(conversationDir, suffix);
 
     if (existsSync(finalPath)) return { path: finalPath };
 

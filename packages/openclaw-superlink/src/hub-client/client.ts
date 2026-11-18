@@ -38,6 +38,8 @@ export interface HubClientConfig {
   baseUrl: string;
   fetch?: FetchLike;
   bearer?: string;
+  /** Backoff delays (ms) between retries of transient transport failures; [] disables retry. */
+  retryDelaysMs?: readonly number[];
 }
 
 /** Secret-free error for non-2xx and transport failures. */
@@ -106,6 +108,32 @@ function assertPathId(id: string): void {
   if (!PATH_ID_RE.test(id)) throw new HubError(0, "invalid path identifier");
 }
 
+// Connection-establishment failures: the request provably never reached the Hub, so retrying
+// is safe even for non-idempotent POSTs (no duplicate conversation can result).
+const PRE_SEND_ERROR_CODES = new Set([
+  "ECONNREFUSED",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "ENETUNREACH",
+  "EHOSTUNREACH",
+  "UND_ERR_CONNECT_TIMEOUT",
+]);
+
+const DEFAULT_RETRY_DELAYS_MS: readonly number[] = [250, 750];
+
+function errorCode(err: unknown): string | undefined {
+  const e = err as { code?: unknown; cause?: { code?: unknown } } | null;
+  const code = e?.cause?.code ?? e?.code;
+  return typeof code === "string" ? code : undefined;
+}
+
+/** GET is idempotent, so any transport failure may be retried. A POST only when it never left the host. */
+function isRetryableTransportError(err: unknown, method: "GET" | "POST"): boolean {
+  if (method === "GET") return true;
+  const code = errorCode(err);
+  return code !== undefined && PRE_SEND_ERROR_CODES.has(code);
+}
+
 interface RequestOptions {
   method: "GET" | "POST";
   path: string;
@@ -119,6 +147,7 @@ export class HubClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: FetchLike;
   private readonly defaultBearer: string | undefined;
+  private readonly retryDelaysMs: readonly number[];
 
   constructor(config: HubClientConfig) {
     if (!config.baseUrl) throw new Error("HubClient: baseUrl is required");
@@ -126,6 +155,7 @@ export class HubClient {
     // Bind to preserve the global fetch's receiver when no override is given.
     this.fetchImpl = config.fetch ?? ((input, init) => fetch(input, init));
     this.defaultBearer = config.bearer;
+    this.retryDelaysMs = config.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
   }
 
   mintInvite(body: MintInviteRequest, bearer?: string): Promise<MintInviteResponse> {
@@ -415,11 +445,18 @@ export class HubClient {
     const init: RequestInit = { method: opts.method, headers };
     if (serialisedBody !== undefined) init.body = serialisedBody;
 
-    let res: Response;
-    try {
-      res = await this.fetchImpl(this.baseUrl + opts.path, init);
-    } catch {
-      throw new HubError(0, "transport error");
+    // Retry transient transport failures with short backoff. HTTP error responses are never retried.
+    let res: Response | undefined;
+    for (let attempt = 0; res === undefined; attempt++) {
+      try {
+        res = await this.fetchImpl(this.baseUrl + opts.path, init);
+      } catch (err) {
+        const delay = this.retryDelaysMs[attempt];
+        if (delay === undefined || !isRetryableTransportError(err, opts.method)) {
+          throw new HubError(0, "transport error");
+        }
+        await new Promise<void>((resolve) => setTimeout(resolve, delay));
+      }
     }
 
     if (!res.ok) {

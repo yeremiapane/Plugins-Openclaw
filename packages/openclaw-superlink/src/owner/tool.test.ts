@@ -5,6 +5,7 @@ import { OwnerConversations } from "./conversation.js";
 import { LiveGuardSigner } from "./guard.js";
 import { ownerIdentityFromSeed } from "./identity.js";
 import { createAskTool, ASK_TOOL_NAME, type WaitFn } from "./tool.js";
+import { ConversationTracker } from "./conversation-tracker.js";
 import type { OwnerIdentityProvider } from "../sdk/adapter.js";
 import type { OwnerWssConfig, WaitForAnswerResult } from "./wss-subscriber.js";
 
@@ -200,4 +201,33 @@ test(`${ASK_TOOL_NAME} rejects a non-array attachments field, issuing no request
     /attachments must be an array/,
   );
   assert.equal(seen.length, 0);
+});
+
+test(`${ASK_TOOL_NAME} records the conversation before waiting and names it when the peer is already busy`, async () => {
+  const tracker = new ConversationTracker();
+  let call = 0;
+  const fetch: FetchLike = async () => {
+    call += 1;
+    if (call === 1) {
+      return new Response(JSON.stringify({ conversationId: "conv_lost", turnId: "t", remoteContextId: "r", status: "active" }), {
+        status: 201,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return new Response(JSON.stringify({ title: "busy", reason: "max_concurrent_turns" }), {
+      status: 429,
+      headers: { "Content-Type": "application/problem+json" },
+    });
+  };
+  const hangingWait: WaitFn = async () => {
+    throw new Error("transport dropped");
+  };
+  const tool = createAskTool({ conversations: makeConversations(fetch), wssConfig: WSS_CONFIG, tracker, _waitFn: hangingWait });
+  await assert.rejects(() => Promise.resolve(tool.handler({ peerId: "peer-1", question: "q1" }, owner(true, false))));
+  assert.equal(tracker.forPeer("peer-1")?.conversationId, "conv_lost", "id must be recorded before the wait");
+
+  await assert.rejects(
+    () => Promise.resolve(tool.handler({ peerId: "peer-1", question: "q2" }, owner(true, false))),
+    (e: unknown) => e instanceof Error && /unanswered conversation open/.test(e.message) && /conv_lost/.test(e.message),
+  );
 });

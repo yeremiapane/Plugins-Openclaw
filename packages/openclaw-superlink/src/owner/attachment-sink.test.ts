@@ -20,13 +20,13 @@ function countingFetcher(bytes: Uint8Array): { fetchBytes: () => Promise<Uint8Ar
   };
 }
 
-test("ensure() writes bytes under <root>/attachments/<conversationId>/<attachmentId>-<name>", async () => {
+test("ensure() writes bytes under <root>/attachments/<conversationId>/<attachmentId>/<name>", async () => {
   const root = tmp();
   try {
     const sink = new WorkspaceOwnerAttachmentSink({ workspaceRoot: root });
     const bytes = new TextEncoder().encode("hello world");
     const { path } = await sink.ensure("conv-1", "att-1", "notes.txt", "text/plain", async () => bytes);
-    assert.equal(path, join(root, "attachments", "conv-1", "att-1-notes.txt"));
+    assert.equal(path, join(root, "attachments", "conv-1", "att-1", "notes.txt"));
     assert.equal(readFileSync(path, "utf8"), "hello world");
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -38,7 +38,7 @@ test("ensure() falls back to a mime-derived name when name is absent", async () 
   try {
     const sink = new WorkspaceOwnerAttachmentSink({ workspaceRoot: root });
     const { path } = await sink.ensure("conv-1", "att-2", undefined, "image/png", async () => new Uint8Array([1, 2, 3]));
-    assert.equal(path, join(root, "attachments", "conv-1", "att-2-attachment.png"));
+    assert.equal(path, join(root, "attachments", "conv-1", "att-2", "attachment.png"));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -66,7 +66,7 @@ test("ensure() neutralises path traversal in name instead of escaping the conver
   try {
     const sink = new WorkspaceOwnerAttachmentSink({ workspaceRoot: root });
     const { path } = await sink.ensure("conv-1", "att-4", "../../etc/passwd", "text/plain", async () => new Uint8Array([1]));
-    assert.equal(path, join(root, "attachments", "conv-1", "att-4-passwd"));
+    assert.equal(path, join(root, "attachments", "conv-1", "att-4", "passwd"));
     assert.ok(path.startsWith(join(root, "attachments", "conv-1")));
   } finally {
     rmSync(root, { recursive: true, force: true });

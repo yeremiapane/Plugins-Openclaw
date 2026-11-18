@@ -1,0 +1,111 @@
+{
+  "team": "Enterprise",
+  "report_date": "17/11/2026",
+  "compare_date": "06/10",
+  "logo_text": "HYPERNET",
+  "section1": {
+    "rows": [
+      {"name": "Roy Wahana", "role": "PS", "join_date": "15 Apr 2025",
+       "ach_rp": "3.351", "ach_pct": "18,62%", "delta": {"dir": "up", "value": "0,5%"},
+       "gap": "-14.649", "lop": "17.660", "vs_gap": "120,5%", "low_coverage": false, "cr": "0%"},
+      {"name": "Robert Simatupang", "role": "TMT", "join_date": "18 Mei 2015",
+       "ach_rp": "8.430", "ach_pct": "46,83%", "delta": {"dir": "up", "value": "9,4%"},
+       "gap": "-9.570", "lop": "3.310", "vs_gap": "34,6%", "low_coverage": true, "cr": "0%"},
+      {"name": "Hilmadriasti", "role": "FSI", "join_date": "01 Okt 2024",
+       "ach_rp": "7.740", "ach_pct": "119,08%", "delta": {"dir": "up", "value": "69,1%"},
+       "gap": "+1.240", "lop": "1.170", "vs_gap": "194,3%", "low_coverage": false, "cr": "22,2%"},
+      {"name": "Dwi Permadi", "role": "MLH", "join_date": "01 Nov 2018",
+       "ach_rp": "3.972", "ach_pct": "28,37%", "delta": {"dir": "up", "value": "4,7%"},
+       "gap": "-10.028", "lop": "3.030", "vs_gap": "30,2%", "low_coverage": true, "cr": "0%"},
+      {"name": "Harry Nugroho", "role": "Retail", "join_date": "18 Feb 2020",
+       "ach_rp": "5.981", "ach_pct": "48,59%", "delta": {"dir": "up", "value": "5,9%"},
+       "gap": "-6.329", "lop": "1.786", "vs_gap": "28,2%", "low_coverage": true, "cr": "0%"},
+      {"name": "Lazarus Bona", "role": "AI Cloud", "join_date": "15 Sep 2026",
+       "ach_rp": "0", "ach_pct": "0,00%", "delta": {"dir": "flat", "value": "0,0%"},
+       "gap": "-100", "lop": "0", "vs_gap": "0,0%", "low_coverage": true, "cr": "0%"},
+      {"name": "Bagas Dirgantara", "role": "IT Prof.", "join_date": "01 Okt 2026",
+       "ach_rp": "0", "ach_pct": "0,00%",
+       "gap": "-300", "lop": "0", "vs_gap": "0,0%", "low_coverage": true, "cr": "0%"}
+    ],
+    "notes": []
+  },
+  "section2": {
+    "title": "TOP 5 Leads OTC",
+    "total": "107.808",
+    "rows": [
+      {"account": "Kementrian Dalam Negeri RI", "project": "NETWORK Capil Kemendagri", "type": "OTC",
+       "value": "90.000", "gp": "9,0%", "est_close": "30/11/2026", "status": "Best-Case", "mundur": "0",
+       "pic": "Neni Oktaviani", "next_step": "Proposal · Menunggu pengumuman week 4 November"},
+      {"account": "Pertamina EP Zona 1", "project": "Installation Network RDTX...", "type": "OTC",
+       "value": "10.301", "gp": "27,2%", "est_close": "30/11/2026", "status": "Best-Case", "mundur": "0",
+       "pic": "Dwi Yuliana", "next_step": "Survey BOQ · ⚠"},
+      {"account": "PT Megayasa", "project": "Megayasa Forti Firewall", "type": "OTC",
+       "value": "3.307", "gp": "20,4%", "est_close": "30/12/2026", "status": "Best-Case", "mundur": "0",
+       "pic": "Marjan Marjan", "next_step": "Proposal · Proses Approval ke Omega Singapore"},
+      {"account": "PT XLSmart Telecom", "project": "Forcepoint renewal IT internal", "type": "OTC",
+       "value": "2.400", "gp": "10,0%", "est_close": "30/11/2026", "status": "Committed", "mundur": "0",
+       "pic": "Haris Skuarino", "next_step": "Negotiation · Negosiasi harga renewal license"},
+      {"account": "Kemenko Imipas AI", "project": "Kemenko Imipas Tokenku AI", "type": "OTC",
+       "value": "1.800", "gp": "18,1%", "est_close": "31/12/2026", "status": "Best-Case", "mundur": "0",
+       "pic": "Marjan Marjan", "next_step": "Survey BOQ · Gagal kurasi ekatalog, infonya salah dokumen"}
+    ]
+  },
+  "section3": {
+    "title": "TOP 5 Leads MRC",
+    "total": "68.411",
+    "rows": [
+      {"account": "Pertamina EP", "project": "Enterprise Network Regional 3 XL", "type": "MRC",
+       "value": "40.000", "gp": "10,0%", "est_close": "18/12/2026", "status": "Best-Case", "mundur": "0",
+       "pic": "Dwi Yuliana", "next_step": "Survey BOQ · Menunggu jadwal aanwijzing dengan XL"},
+      {"account": "PT Intav Prima Solusindo", "project": "Perangkat Multimedia British Petroleum", "type": "MRC",
+       "value": "18.699", "gp": "7,3%", "est_close": "01/12/2026", "status": "Best-Case", "mundur": "0",
+       "pic": "Aurelia Verrent", "next_step": "Negotiation · Submit RFI, bedah BOQ naikkan margin"},
+      {"account": "PT XLSmart Telecom", "project": "XLSmart Internal MSIT", "type": "MRC",
+       "value": "8.000", "gp": "10,0%", "est_close": "30/11/2026", "status": "Best-Case", "mundur": "0",
+       "pic": "Haris Skuarino", "next_step": "Proposal · Klarifikasi teknis, awarding akhir November"},
+      {"account": "PT ADI MITRA PERKASA (MAP)", "project": "IT Support MAP", "type": "MRC",
+       "value": "1.150", "gp": "6,9%", "est_close": "30/11/2026", "status": "Best-Case", "mundur": "0",
+       "pic": "Putri Annisa", "next_step": "Proposal · Harga tidak bisa naik lagi"},
+      {"account": "PT Anugerah Pharmindo", "project": "Upgrade Bandwidth All Site APL", "type": "MRC",
+       "value": "562", "gp": "16,9%", "est_close": "30/11/2026", "status": "Committed", "mundur": "0",
+       "pic": "Wahyu Wibowo", "next_step": "Proposal · Tunggu PO dan proses internal APL"}
+    ]
+  },
+  "section5": {
+    "title": "Pipeline 2026",
+    "by_type": {
+      "title": "(a) By Revenue Type", "subtitle": "Leads on Progress", "total": "245.417",
+      "items": [
+        {"label": "OTC", "value": "129.656", "pct": "52,8%"},
+        {"label": "MRC", "value": "79.942", "pct": "32,6%"},
+        {"label": "Blank", "value": "35.819", "pct": "14,6%"}
+      ]
+    },
+    "by_status": {
+      "title": "(b) By Pipeline Status", "subtitle": "Total Pipeline", "total": "245.417",
+      "items": [
+        {"label": "CM", "value": "4.988", "pct": "2,0%"},
+        {"label": "BC", "value": "219.195", "pct": "89,3%"},
+        {"label": "HL", "value": "21.234", "pct": "8,7%"},
+        {"label": "Blank", "value": "0", "pct": "0,0%"}
+      ]
+    },
+    "pipeline_2027": "391.696"
+  },
+  "section6": {
+    "title": "Analisa",
+    "columns": [
+      {"title": "Analysis", "bullets": [
+        "Hanya Hilmadriasti (FSI, 119%) yang melampaui target — 6 dari 7 Head Sales masih underperform dengan rata-rata 28% YTD di pekan ke-3 November.",
+        "Pipeline Committed hanya 2% (Rp 4,99M dari Rp 245M), sementara 89% menggantung di Best-Case.",
+        "Roy Wahana unggul VS Gap 120% karena pipeline Pertamina mega-deal, namun Ach YTD-nya baru 18,6% — risiko besar jika deal ini slip.",
+        "Pipeline 2027 hampir seluruhnya Hot Lead (97,9%) tanpa track record close."
+      ]},
+      {"title": "Executive Strategy", "bullets": [
+        "Kemendagri Rp 90M adalah satu-satunya deal yang bisa selamatkan target November — kawal langsung, pastikan pengumuman week 4 tidak slip ke Desember.",
+        "Committed pipeline 2% adalah alarm merah — target konversi minimal 3 Best-Case teratas ke Committed sebelum 25 November atau pipeline tutup tahun tidak akan cukup.",
+        "Robert Simatupang, Dwi Permadi, Harry Nugroho — VS Gap masing-masing di bawah 35% dengan 44 hari tersisa; tanpa eskalasi dan akselerasi pipeline sekarang, gap tidak akan tertutup di Q4."
+      ]}
+    ]
+  }
+}

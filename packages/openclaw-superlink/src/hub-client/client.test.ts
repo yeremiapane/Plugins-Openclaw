@@ -579,3 +579,67 @@ test("downloadAttachmentAsPeer transport failure maps to HubError status 0 with 
     },
   );
 });
+
+function flakyFetch(failures: number, code: string | undefined): { fetch: FetchLike; calls: { n: number } } {
+  const calls = { n: 0 };
+  const fetch: FetchLike = async () => {
+    calls.n += 1;
+    if (calls.n <= failures) {
+      const err = new TypeError("fetch failed");
+      if (code !== undefined) (err as { cause?: unknown }).cause = { code };
+      throw err;
+    }
+    return new Response(JSON.stringify({ peerId: "p", messages: [] }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+  return { fetch, calls };
+}
+
+test("GET retries transient transport failures and then succeeds", async () => {
+  const { fetch, calls } = flakyFetch(2, "ECONNRESET");
+  const client = new HubClient({ baseUrl: "https://hub.example.com", fetch, bearer: "b", retryDelaysMs: [0, 0] });
+  const res = await client.listMessages("conv_1");
+  assert.equal(res.peerId, "p");
+  assert.equal(calls.n, 3);
+});
+
+test("GET gives up after the retry budget with HubError status 0", async () => {
+  const { fetch, calls } = flakyFetch(99, "ECONNRESET");
+  const client = new HubClient({ baseUrl: "https://hub.example.com", fetch, bearer: "b", retryDelaysMs: [0, 0] });
+  await assert.rejects(
+    () => client.listMessages("conv_1"),
+    (e: unknown) => e instanceof HubError && e.status === 0,
+  );
+  assert.equal(calls.n, 3, "1 attempt + 2 retries");
+});
+
+test("POST is retried only for pre-send failures (connection refused), never for ambiguous resets", async () => {
+  const refused = flakyFetch(1, "ECONNREFUSED");
+  const c1 = new HubClient({ baseUrl: "https://hub.example.com", fetch: refused.fetch, bearer: "b", retryDelaysMs: [0] });
+  await c1.mintInvite({} as never);
+  assert.equal(refused.calls.n, 2);
+
+  const reset = flakyFetch(1, "ECONNRESET");
+  const c2 = new HubClient({ baseUrl: "https://hub.example.com", fetch: reset.fetch, bearer: "b", retryDelaysMs: [0, 0] });
+  await assert.rejects(
+    () => c2.mintInvite({} as never),
+    (e: unknown) => e instanceof HubError && e.status === 0,
+  );
+  assert.equal(reset.calls.n, 1, "a reset POST may have reached the Hub — must not be replayed");
+});
+
+test("HTTP error responses are never retried", async () => {
+  let n = 0;
+  const fetch: FetchLike = async () => {
+    n += 1;
+    return new Response(JSON.stringify({ title: "busy", reason: "max_concurrent_turns" }), {
+      status: 429,
+      headers: { "Content-Type": "application/problem+json" },
+    });
+  };
+  const client = new HubClient({ baseUrl: "https://hub.example.com", fetch, bearer: "b", retryDelaysMs: [0, 0] });
+  await assert.rejects(() => client.listMessages("conv_1"), (e: unknown) => e instanceof HubError && e.status === 429);
+  assert.equal(n, 1);
+});

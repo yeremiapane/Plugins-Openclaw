@@ -1,0 +1,102 @@
+Mira Geraldine:
+MANAGEMENT REPORT — TEAM FSI
+per 30/10/2026
+(Report in Rp jt)
+
+1. Achievement Head Sales & Team
+
+Head Sales: Hilmadriasti - Join Date: 01/10/2024
+Ach YTD (Rp): Rp 7.777,1 jt | Ach YTD (%): 119,65% (⬇ 1,86% vs 25/09)
+Gap (Rp): -Rp 7.222,9 jt | Leads on Progress (Rp): Rp 1.530,0 jt | vs Gap (%): 21,18%⚠ | CR (%): 23,62%
+ℹ Target FY Head Sales di Excel Rp 6.500,0 jt (119,65%), sedangkan Gap berbasis Rp 15.000,0 jt (Ach 51,85%). Trend dihitung pada basis Rp 15.000,0 jt.
+
+Sales Name: Rosita Desiani - Join Date: 15/05/2025
+Ach YTD (Rp): Rp 4.345,5 jt | Ach YTD (%): 135,80% (⬇ 9,98% vs 25/09)
+Gap (Rp): +Rp 1.145,5 jt | Leads on Progress (Rp): Rp 132,1 jt | vs Gap (%): 111,53% | CR (%): 40,54%
+
+Sales Name: Petra Ghia - Join Date: 05/01/2026
+Ach YTD (Rp): Rp 2.173,4 jt | Ach YTD (%): 108,67% (⏸ 0,00% vs 25/09)
+Gap (Rp): +Rp 173,4 jt | Leads on Progress (Rp): Rp 822,7 jt | vs Gap (%): 574,38% | CR (%): 13,75%
+
+Sales Name: Wahyu Wibowo - Join Date: 15/09/2026
+Ach YTD (Rp): Rp 40,5 jt | Ach YTD (%): 7,02% (⬆ 7,02% vs 25/09)
+Gap (Rp): -Rp 536,4 jt | Leads on Progress (Rp): Rp 573,2 jt | vs Gap (%): 106,85% | CR (%): 40,00%
+
+2. TOP 5 Priority Leads (Total Rp 1.351,9 jt atas TOP 5 Priority Leads, hanya 4 deal memenuhi filter)
+
+PT Anugerah Pharmindo Lestari - Upgrade Bandwidth All Site APL - MRC - Rp 561,9 jt - GP 16,9% - 30/11/2026 - Committed - mundur 2x (25/11→30/11) - Wahyu Wibowo - Proses internal, menunggu PR
+
+PT J Resources Asia Pasifik - Firewall Fortigate 40F dan 90G - OTC - Rp 300,0 jt - GP 24,2% - 30/11/2026 - Best-Case - mundur 1x (30/10→30/11) - Rosita Desiani - Menunggu approval top up budget capex
+
+PT Anugerah Pharmindo Lestari - HA Device All Site APL - MRC - Rp 298,0 jt - GP 26,4% - 02/11/2026 - Committed - mundur 2x (25/11→02/11) - Wahyu Wibowo - Proses internal, menunggu PR
+
+Kementerian Ketenagakerjaan RI - Add On 8 Switch Aruba - OTC - Rp 192,0 jt - GP 20,8% - 19/11/2026 - Best-Case - mundur 1x (23/10→19/11) - Petra Ghia - Harga sudah dikirim
+
+3. TOP 5 Committed Leads (Total Rp 2.181,1 jt atas TOP 5 Committed Leads, hanya 4 deal Committed)
+
+Universitas Trisakti - Access Point Ruckus Fakultas Kedokteran - OTC - Rp 1.141,3 jt - GP 23,8% - 18/12/2026 - mundur 0 - Petra Ghia - Menunggu SPK rilis
+
+PT Anugerah Pharmindo Lestari - Upgrade Bandwidth All Site APL - MRC - Rp 561,9 jt - GP 16,9% - 30/11/2026 - mundur 2x (25/11→30/11) - Wahyu Wibowo - Proses internal, menunggu PR
+
+PT Anugerah Pharmindo Lestari - HA Device All Site APL - MRC - Rp 298,0 jt - GP 26,4% - 02/11/2026 - mundur 2x (25/11→02/11) - Wahyu Wibowo - Proses internal, menunggu PR
+
+PT Anugerah Pharmindo Lestari - IT Operation Help Desk 10 Personil - MRC - Rp 180,0 jt - GP 15,0% - 18/11/2026 - mundur 2x (29/09→18/11) - Wahyu Wibowo - Menunggu jadwal, klarifikasi teknis
+
+4. Leads dgn Committed Close Date mundur
+
+PT Indonesia AirAsia - Sewa Laptop Dell 27 Unit - MRC - Rp 45,9 jt - GP 47,7% - Best-Case - Petra Ghia - mundur 4x - 31/07 → 17/12
+
+PT Fast Food Indonesia (KFC) - Think Client Lenovo 300 Unit - MRC - Rp 514,0 jt - GP 10,0% - Best-Case - Rosita Desiani - mundur 3x - 30/09 → 31/01
+
+PT Larisa Trimanunggal Mas - Project Forti 71G - OTC - Rp 150,0 jt - GP 32,8% - Best-Case - Rosita Desiani - mundur 3x - 30/10 → 26/11
+
+PT Lam Seng Ham Indonesia - Project Firewall Fortigate - OTC - Rp 1.500,0 jt - GP 26,7% - Best-Case - Petra Ghia - mundur 2x - 30/09 → 04/01
+
+PT Global Papua Abadi - Project XDR Palo Alto - OTC - Rp 858,0 jt - GP 5,2% - Best-Case - Rosita Desiani - mundur 2x - 31/12 → 26/11
+
+5. Pipeline 2026
+
+Leads on Progress - OTC: Rp 35.473,6 jt (91,82%)
+Leads on Progress - MRC: Rp 3.161,2 jt (8,18%)
+Leads on Progress - Blank: Rp 0,0 jt (0,00%)
+Total: Rp 38.634,8 jt
+
+Total Committed: Rp 2.181,1 jt (5,65%)
+Total Best-Case: Rp 4.143,2 jt (10,72%)
+Total Hot Lead: Rp 32.310,4 jt (83,63%)
+Total Blank: Rp 0,0 jt (0,00%)
+Total: Rp 38.634,8 jt
+
+Total Revenue Pipeline 2027: Rp 31.146,8 jt
+
+6. Analysis & Executive Strategy
+
+Analysis
+
+• Proyeksi final Dec 2026 (basis t
+
+Mira Geraldine:
+arget Rp 15.000,0 jt): Ach sekarang 51,85% (Rp 7.777,1 jt). Estimasi = Ach sekarang + forecast GP leads bertanggal 2026 × CR tim 23,62%. Pesimis (hanya Best-Case/Committed stage Proposal/Negotiation) ±53,0%. Realistis (semua leads Proposal/Negotiation) ±54,0%. Optimis (seluruh leads bertanggal 2026) ±54,9%.
+• Peluang menembus 100% praktis nol. Seluruh pipeline bertanggal 2026 hanya bernilai GP Rp 1.958,7 jt; kalaupun semuanya closing, tim berhenti di ±64,9%. Gap yang tersisa Rp 7.222,9 jt, 3,7x lebih besar dari seluruh pipeline 2026.
+• Pipeline 2026 nyaris kosong. Rp 31.146,8 jt dari Rp 38.634,8 jt (80,6%) ber-Est Won 2027: Leighton Contractor (Rp 9.700,0 jt), Bank Danamon (Rp 8.000,0 jt dan Rp 1.200,0 jt), BTN (Rp 3.000,0 jt), Global Papua Abadi (Rp 2.200,0 jt), Lam Seng Ham, dan Lotte Chemical. Semua ini nol kontribusi ke target 2026.
+• Pipeline matang berguguran dalam dua minggu terakhir. Flip AP Aruba + Fortigate (Rp 1.800,4 jt) Lost 23/10 (hold sampai kontrak existing habis), Flip AP 535 Aruba (Rp 308,3 jt, Committed) Lost 13/10 karena harga, Bank Banten Pentest (Rp 300,0 jt) Lost 23/10, dan Hejaz Cisco Meraki (Rp 1.231,0 jt, Committed) Lost 25/09. Total Rp 3.639,7 jt hilang, hanya Brinks Pentest (Rp 85,0 jt) yang Closed Won.
+• Committed hanya Rp 2.181,1 jt (5,65%) dan rapuh: Universitas Trisakti (Rp 1.141,3 jt, Petra Ghia) 52,3% dan menunggu SPK, sedangkan tiga deal PT Anugerah Pharmindo Lestari (Wahyu Wibowo) semuanya mundur 2x dan masih menunggu PR atau jadwal.
+• Ach tim mundur: Rosita Desiani ⬇ 9,98% vs 25/09 (Ach Rp turun dari Rp 4.665,0 jt ke Rp 4.345,5 jt), Hilmadriasti ⬇ 1,86%. Penyebab penurunan Rosita Desiani tidak terlihat di CRM, perlu klarifikasi.
+• Pipeline Coverage Rendah menimpa Hilmadriasti (21,18%). Petra Ghia memegang pipeline in-progress terbanyak (25 deal) tetapi CR hanya 13,75% (11 Won dari 80 leads), konversi terlemah di tim.
+• Est Won 26/11/2027 pada Larisa Trimanunggal Mas dan Global Papua XDR kemungkinan salah ketik tahun (seharusnya 2026). Bila benar 2026, tambahannya hanya GP kecil dan tidak mengubah proyeksi.
+
+Executive Strategy
+
+• Hilmadriasti: finalkan satu angka target FY di Excel (Rp 6.500,0 jt atau Rp 15.000,0 jt), dan telusuri penurunan Ach Rosita Desiani. Laporan target harus bisa dibaca satu arah.
+• Wahyu Wibowo: kunci rilis PR/PO tiga deal PT Anugerah Pharmindo Lestari sebelum 02/11-30/11 dengan eskalasi ke procurement. Validasi user Bank Danamon dan BTN, yang tidak masuk 2026, dipindahkan ke forecast 2027.
+• Petra Ghia: kawal Universitas Trisakti sampai SPK terbit sebelum 18/12 (satu-satunya Committed besar) dan tutup Kementerian Ketenagakerjaan (Rp 192,0 jt). Audit 80 leads, gugurkan yang tidak qualified dan perbaiki konversi.
+• Rosita Desiani: dorong PT J Resources Asia Pasifik (approval top up budget capex) ke closing 30/11. Koreksi tanggal 2027 yang salah ketik, dan tetapkan keputusan Leighton Contractor yang sudah mundur 2x ke 01/01/2027.
+• Bangun pipeline pengganti Proposal/Negotiation dengan Est Won sebelum 15 Desember. Deal baru setelah itu tidak sempat closing, dan tanpa tambahan itu target 2026 tidak mungkin tercapai.
+• Naikkan Best-Case ke Committed hanya dengan bukti tertulis (SPK/PO). Forecast tim dilaporkan sebagai kisaran ±53-55%, bukan satu angka optimis.
+
+Mira Geraldine:
+Management Report Team FSI per 30/10/2026 sudah saya kirim ulang ke group untuk Bu Alika, dalam satu pesan.
+
+• Isi sama dengan laporan sebelumnya: Alika meminta FSI lagi di jam yang sama dengan laporan pertama terkirim. Saya cek ulang deal FSI dari Freshsales dan Ach dari Excel, hasilnya tidak ada perubahan sama sekali, jadi isinya identik.
+• Format: tetap memakai format terbaru Hidayat (PART 9, 2026-10-30), yang sama dengan template di pesan Alika.
+• Catatan data: target Head Sales Hilmadriasti di Excel masih tidak konsisten (Rp 6.500,0 jt untuk persentase, Rp 15.000,0 jt untuk Gap). Catatannya tetap ada di Section 1.

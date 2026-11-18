@@ -1,0 +1,75 @@
+{
+  "team": "FSI",
+  "report_date": "30/10/2026",
+  "compare_date": "25/09",
+  "logo_text": "HYPERNET",
+  "section1": {
+    "rows": [
+      {"name": "Hilmadriasti", "role": "Head Sales", "join_date": "01/10/2024", "ach_rp": "7.777,1", "ach_pct": "119,65%",
+       "delta": {"dir": "down", "value": "1,86%"}, "gap": "-7.222,9", "lop": "1.530,0", "vs_gap": "21,18%", "low_coverage": true, "cr": "23,62%"},
+      {"name": "Rosita Desiani", "role": "Sales", "join_date": "15/05/2025", "ach_rp": "4.345,5", "ach_pct": "135,80%",
+       "delta": {"dir": "down", "value": "9,98%"}, "gap": "+1.145,5", "lop": "132,1", "vs_gap": "111,53%", "low_coverage": false, "cr": "40,54%"},
+      {"name": "Petra Ghia", "role": "Sales", "join_date": "05/01/2026", "ach_rp": "2.173,4", "ach_pct": "108,67%",
+       "delta": {"dir": "flat", "value": "0,00%"}, "gap": "+173,4", "lop": "822,7", "vs_gap": "574,38%", "low_coverage": false, "cr": "13,75%"},
+      {"name": "Wahyu Wibowo", "role": "Sales", "join_date": "15/09/2026", "ach_rp": "40,5", "ach_pct": "7,02%",
+       "delta": {"dir": "up", "value": "7,02%"}, "gap": "-536,4", "lop": "573,2", "vs_gap": "106,85%", "low_coverage": false, "cr": "40,00%"}
+    ],
+    "notes": ["ℹ Target FY Head Sales di Excel Rp 6.500,0 jt (119,65%), sedangkan Gap berbasis Rp 15.000,0 jt (Ach 51,85%). Trend dihitung pada basis Rp 15.000,0 jt."]
+  },
+  "section2": {
+    "total": "1.351,9", "note": "hanya 4 deal memenuhi filter",
+    "rows": [
+      {"account": "PT Anugerah Pharmindo Lestari", "project": "Upgrade Bandwidth All Site APL", "type": "MRC", "value": "561,9", "gp": "16,9%", "est_close": "30/11/2026", "status": "CM", "mundur": "2x", "mundur_detail": "25/11→30/11", "pic": "Wahyu Wibowo", "next_step": "Proses internal, menunggu PR"},
+      {"account": "PT J Resources Asia Pasifik", "project": "Firewall Fortigate 40F dan 90G", "type": "OTC", "value": "300,0", "gp": "24,2%", "est_close": "30/11/2026", "status": "BC", "mundur": "1x", "mundur_detail": "30/10→30/11", "pic": "Rosita Desiani", "next_step": "Menunggu approval top up budget capex"},
+      {"account": "PT Anugerah Pharmindo Lestari", "project": "HA Device All Site APL", "type": "MRC", "value": "298,0", "gp": "26,4%", "est_close": "02/11/2026", "status": "CM", "mundur": "2x", "mundur_detail": "25/11→02/11", "pic": "Wahyu Wibowo", "next_step": "Proses internal, menunggu PR"},
+      {"account": "Kementerian Ketenagakerjaan RI", "project": "Add On 8 Switch Aruba", "type": "OTC", "value": "192,0", "gp": "20,8%", "est_close": "19/11/2026", "status": "BC", "mundur": "1x", "mundur_detail": "23/10→19/11", "pic": "Petra Ghia", "next_step": "Harga sudah dikirim"}
+    ]
+  },
+  "section3": {
+    "total": "2.181,1", "note": "hanya 4 deal Committed",
+    "rows": [
+      {"account": "Universitas Trisakti", "project": "Access Point Ruckus Fakultas Kedokteran", "type": "OTC", "value": "1.141,3", "gp": "23,8%", "est_close": "18/12/2026", "mundur": "0", "mundur_detail": "", "pic": "Petra Ghia", "next_step": "Menunggu SPK rilis"},
+      {"account": "PT Anugerah Pharmindo Lestari", "project": "Upgrade Bandwidth All Site APL", "type": "MRC", "value": "561,9", "gp": "16,9%", "est_close": "30/11/2026", "mundur": "2x", "mundur_detail": "25/11→30/11", "pic": "Wahyu Wibowo", "next_step": "Proses internal, menunggu PR"},
+      {"account": "PT Anugerah Pharmindo Lestari", "project": "HA Device All Site APL", "type": "MRC", "value": "298,0", "gp": "26,4%", "est_close": "02/11/2026", "mundur": "2x", "mundur_detail": "25/11→02/11", "pic": "Wahyu Wibowo", "next_step": "Proses internal, menunggu PR"},
+      {"account": "PT Anugerah Pharmindo Lestari", "project": "IT Operation Help Desk 10 Personil", "type": "MRC", "value": "180,0", "gp": "15,0%", "est_close": "18/11/2026", "mundur": "2x", "mundur_detail": "29/09→18/11", "pic": "Wahyu Wibowo", "next_step": "Menunggu jadwal, klarifikasi teknis"}
+    ]
+  },
+  "section4": {
+    "rows": [
+      {"account": "PT Indonesia AirAsia", "project": "Sewa Laptop Dell 27 Unit", "type": "MRC", "value": "45,9", "gp": "47,7%", "status": "BC", "pic": "Petra Ghia", "mundur": "4x", "close_from_to": "31/07 → 17/12"},
+      {"account": "PT Fast Food Indonesia (KFC)", "project": "Think Client Lenovo 300 Unit", "type": "MRC", "value": "514,0", "gp": "10,0%", "status": "BC", "pic": "Rosita Desiani", "mundur": "3x", "close_from_to": "30/09 → 31/01"},
+      {"account": "PT Larisa Trimanunggal Mas", "project": "Project Forti 71G", "type": "OTC", "value": "150,0", "gp": "32,8%", "status": "BC", "pic": "Rosita Desiani", "mundur": "3x", "close_from_to": "30/10 → 26/11"},
+      {"account": "PT Lam Seng Ham Indonesia", "project": "Project Firewall Fortigate", "type": "OTC", "value": "1.500,0", "gp": "26,7%", "status": "BC", "pic": "Petra Ghia", "mundur": "2x", "close_from_to": "30/09 → 04/01"},
+      {"account": "PT Global Papua Abadi", "project": "Project XDR Palo Alto", "type": "OTC", "value": "858,0", "gp": "5,2%", "status": "BC", "pic": "Rosita Desiani", "mundur": "2x", "close_from_to": "31/12 → 26/11"}
+    ]
+  },
+  "section5": {
+    "by_type": {"title": "(a) By Revenue Type", "subtitle": "Leads on Progress", "total": "38.634,8",
+      "items": [{"label": "OTC", "value": "35.473,6", "pct": "91,82%"}, {"label": "MRC", "value": "3.161,2", "pct": "8,18%"}, {"label": "Blank", "value": "0,0", "pct": "0,00%"}]},
+    "by_status": {"title": "(b) By Pipeline Status", "subtitle": "Total Pipeline", "total": "38.634,8",
+      "items": [{"label": "CM", "value": "2.181,1", "pct": "5,65%"}, {"label": "BC", "value": "4.143,2", "pct": "10,72%"}, {"label": "HL", "value": "32.310,4", "pct": "83,63%"}, {"label": "Blank", "value": "0,0", "pct": "0,00%"}]},
+    "pipeline_2027": "31.146,8"
+  },
+  "section6": {
+    "columns": [
+      {"title": "Proyeksi Final Dec 2026", "bullets": [
+        "Basis target Rp 15.000,0 jt: Ach sekarang 51,85% (Rp 7.777,1 jt). Estimasi = Ach sekarang + forecast GP leads 2026 × CR tim 23,62%.",
+        "Pesimis (Best-Case/Committed stage Proposal/Negotiation) ±53,0%; Realistis (semua leads Proposal/Negotiation) ±54,0%; Optimis (seluruh leads bertanggal 2026) ±54,9%.",
+        "Peluang menembus 100% praktis nol: seluruh pipeline 2026 hanya GP Rp 1.958,7 jt; bila semua closing, tim berhenti di ±64,9%.",
+        "Gap tersisa Rp 7.222,9 jt, 3,7x lebih besar dari seluruh pipeline 2026.",
+        "Naikkan Best-Case ke Committed hanya dengan bukti tertulis (SPK/PO). Forecast dilaporkan sebagai kisaran ±53-55%, bukan satu angka optimis."]},
+      {"title": "Pipeline 2026 vs 2027", "bullets": [
+        "Rp 31.146,8 jt dari Rp 38.634,8 jt (80,6%) ber-Est Won 2027: Leighton Contractor (Rp 9.700,0 jt), Bank Danamon (Rp 8.000,0 jt dan Rp 1.200,0 jt), BTN (Rp 3.000,0 jt), Global Papua Abadi (Rp 2.200,0 jt), Lam Seng Ham, Lotte Chemical. Nol kontribusi ke target 2026.",
+        "Pipeline matang berguguran: Rp 3.639,7 jt hilang (Flip AP Aruba + Fortigate Rp 1.800,4 jt, Flip AP 535 Aruba Rp 308,3 jt, Bank Banten Pentest Rp 300,0 jt, Hejaz Cisco Meraki Rp 1.231,0 jt); hanya Brinks Pentest (Rp 85,0 jt) Closed Won.",
+        "Est Won 26/11/2027 pada Larisa Trimanunggal Mas dan Global Papua XDR kemungkinan salah ketik (seharusnya 2026); tambahan hanya GP kecil, tidak mengubah proyeksi.",
+        "Bangun pipeline pengganti Proposal/Negotiation dengan Est Won sebelum 15 Desember; deal baru setelah itu tidak sempat closing.",
+        "Wahyu Wibowo: validasi user Bank Danamon dan BTN, yang tidak masuk 2026, dipindahkan ke forecast 2027."]},
+      {"title": "Konsentrasi Risiko & Action Plan", "bullets": [
+        "Committed hanya Rp 2.181,1 jt (5,65%) dan rapuh: Universitas Trisakti (Rp 1.141,3 jt, Petra Ghia) 52,3% menunggu SPK; tiga deal PT Anugerah Pharmindo Lestari (Wahyu Wibowo) mundur 2x, menunggu PR atau jadwal.",
+        "Ach tim mundur: Rosita Desiani ▼ 9,98% (Rp 4.665,0 jt → Rp 4.345,5 jt), Hilmadriasti ▼ 1,86%; penyebab Rosita tidak terlihat di CRM, perlu klarifikasi. Coverage rendah: Hilmadriasti (21,18%); Petra Ghia CR 13,75% (11 Won dari 80 leads).",
+        "Hilmadriasti: finalkan satu angka target FY di Excel (Rp 6.500,0 jt atau Rp 15.000,0 jt). Wahyu Wibowo: kunci PR/PO tiga deal APL sebelum 02/11-30/11, eskalasi ke procurement.",
+        "Petra Ghia: kawal Universitas Trisakti sampai SPK terbit sebelum 18/12, tutup Kementerian Ketenagakerjaan (Rp 192,0 jt), audit 80 leads.",
+        "Rosita Desiani: dorong PT J Resources Asia Pasifik ke closing 30/11, koreksi tanggal 2027 yang salah ketik, tetapkan keputusan Leighton Contractor (mundur 2x) ke 01/01/2027."]}
+    ]
+  }
+}

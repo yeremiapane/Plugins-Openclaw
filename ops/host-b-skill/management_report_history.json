@@ -1,0 +1,3553 @@
+{
+  "Ai & Cloud Solution": [
+    {
+      "date": "2026-10-05",
+      "sales": {
+        "Lazarus Bona Simarmata": 0.0
+      }
+    },
+    {
+      "date": "2026-11-17",
+      "sales": {
+        "Lazarus Bona Simarmata": 0.0
+      }
+    }
+  ],
+  "Enterprise": [
+    {
+      "date": "2026-10-06",
+      "sales": {
+        "Hilmadriasti": 49.96,
+        "Robert Simatupang": 37.42,
+        "Harry Nugroho": 42.71,
+        "Dwi Permadi": 23.69,
+        "Roy Wahana": 18.09,
+        "Lazarus Bona Simarmata": 0.0
+      }
+    },
+    {
+      "date": "2026-11-12",
+      "sales": {
+        "Hilmadriasti": 119.08,
+        "Robert Simatupang": 46.83,
+        "Harry Nugroho": 48.4,
+        "Dwi Permadi": 28.37,
+        "Roy Wahana": 18.39,
+        "Lazarus Bona Simarmata": 0.0
+      }
+    },
+    {
+      "date": "2026-11-13",
+      "sales": {
+        "Roy Wahana": 18.39,
+        "Robert Simatupang": 46.83,
+        "Hilmadriasti": 119.08,
+        "Dwi Permadi": 28.37,
+        "Harry Nugroho": 48.58
+      }
+    },
+    {
+      "date": "2026-11-14",
+      "sales": {
+        "Roy Wahana": 18.4,
+        "Robert Simatupang": 46.8,
+        "Hilmadriasti": 119.1,
+        "Dwi Permadi": 28.4,
+        "Harry Nugroho": 48.6
+      }
+    },
+    {
+      "date": "2026-11-16",
+      "sales": {
+        "Roy Wahana": 18.62,
+        "Robert Simatupang": 46.83,
+        "Hilmadriasti": 119.08,
+        "Dwi Permadi": 28.37,
+        "Harry Nugroho": 48.59
+      }
+    },
+    {
+      "date": "2026-11-17",
+      "sales": {
+        "Roy Wahana": 18.44,
+        "Robert Simatupang": 46.83,
+        "Hilmadriasti": 119.08,
+        "Dwi Permadi": 28.37,
+        "Harry Nugroho": 49.48,
+        "Lazarus Bona Simarmata": 0.0,
+        "Bagas Dirgantara": 0.0
+      }
+    },
+    {
+      "date": "2026-11-18",
+      "sales": {
+        "Roy Wahana": 18.44,
+        "Robert Simatupang": 46.83,
+        "Hilmadriasti": 119.08,
+        "Dwi Permadi": 28.37,
+        "Harry Nugroho": 49.48,
+        "Lazarus Bona Simarmata": 0.0,
+        "Bagas Dirgantara": 0.0
+      }
+    }
+  ],
+  "Financial Services Industry": [
+    {
+      "date": "2026-08-11",
+      "sales": {
+        "Hilmadriasti": 39.2,
+        "Rosita Desiani": 144.3,
+        "Ratih Adella": 3.2,
+        "Petra Ghia Alvio Nitana": 2.6
+      }
+    },
+    {
+      "date": "2026-08-14",
+      "sales": {
+        "Hilmadriasti": 39.2,
+        "Rosita Desiani": 144.3,
+        "Ratih Adella": 3.3,
+        "Petra Ghia Alvio Nitana": 2.6
+      }
+    },
+    {
+      "date": "2026-08-21",
+      "sales": {
+        "Hilmadriasti": 39.2,
+        "Rosita Desiani": 144.3,
+        "Ratih Adella": 3.3,
+        "Petra Ghia Alvio Nitana": 2.6
+      }
+    },
+    {
+      "date": "2026-08-28",
+      "sales": {
+        "Hilmadriasti": 39.24,
+        "Rosita Desiani": 144.3,
+        "Ratih Adella": 3.43,
+        "Petra Ghia Alvio Nitana": 2.56
+      }
+    },
+    {
+      "date": "2026-09-01",
+      "sales": {
+        "Hilmadriasti": 39.24,
+        "Rosita Desiani": 144.3,
+        "Ratih Adella": 3.43,
+        "Petra Ghia Alvio Nitana": 2.56
+      }
+    },
+    {
+      "date": "2026-09-02",
+      "sales": {
+        "Hilmadriasti": 39.24,
+        "Rosita Desiani": 144.3,
+        "Ratih Adella": 3.43,
+        "Petra Ghia Alvio Nitana": 2.56
+      }
+    },
+    {
+      "date": "2026-09-03",
+      "sales": {
+        "Hilmadriasti": 39.24,
+        "Rosita Desiani": 144.3,
+        "Ratih Adella": 3.43,
+        "Petra Ghia Alvio Nitana": 2.56
+      }
+    },
+    {
+      "date": "2026-09-04",
+      "sales": {
+        "Hilmadriasti": 53.39,
+        "Rosita Desiani": 144.3,
+        "Ratih Adella": 3.43,
+        "Petra Ghia Alvio Nitana": 108.67
+      }
+    },
+    {
+      "date": "2026-09-06",
+      "sales": {
+        "Hilmadriasti": 53.39,
+        "Rosita Desiani": 144.3,
+        "Ratih Adella": 3.43,
+        "Petra Ghia Alvio Nitana": 108.67
+      }
+    },
+    {
+      "date": "2026-09-11",
+      "sales": {
+        "Hilmadriasti": 53.39,
+        "Rosita Desiani": 144.3,
+        "Ratih Adella": 3.43,
+        "Petra Ghia Alvio Nitana": 108.67
+      }
+    },
+    {
+      "date": "2026-09-13",
+      "sales": {
+        "Hilmadriasti": 53.39,
+        "Rosita Desiani": 144.3,
+        "Ratih Adella": 3.43,
+        "Petra Ghia Alvio Nitana": 108.67
+      }
+    },
+    {
+      "date": "2026-09-18",
+      "sales": {
+        "Hilmadriasti": 53.71,
+        "Rosita Desiani": 145.78,
+        "Ratih Adella": 3.43,
+        "Petra Ghia Alvio Nitana": 108.67
+      }
+    },
+    {
+      "date": "2026-09-20",
+      "sales": {
+        "Hilmadriasti": 53.71,
+        "Rosita Desiani": 145.78,
+        "Ratih Adella": 3.43,
+        "Petra Ghia Alvio Nitana": 108.67
+      }
+    },
+    {
+      "date": "2026-09-25",
+      "sales": {
+        "Hilmadriasti": 53.71,
+        "Rosita Desiani": 145.78,
+        "Ratih Adella": 3.43,
+        "Petra Ghia Alvio Nitana": 108.67,
+        "Wahyu Wibowo": 0.0
+      }
+    },
+    {
+      "date": "2026-10-03",
+      "sales": {
+        "Hilmadriasti": 48.1,
+        "Rosita Desiani": 118.23,
+        "Ratih Adella": 3.43,
+        "Petra Ghia Alvio Nitana": 108.67,
+        "Wahyu Wibowo": 7.02
+      }
+    },
+    {
+      "date": "2026-10-09",
+      "sales": {
+        "Hilmadriasti": 49.65,
+        "Rosita Desiani": 125.52,
+        "Ratih Adella": 3.43,
+        "Petra Ghia Alvio Nitana": 108.67,
+        "Wahyu Wibowo": 7.02
+      }
+    },
+    {
+      "date": "2026-10-11",
+      "sales": {
+        "Hilmadriasti": 49.65,
+        "Rosita Desiani": 125.52,
+        "Ratih Adella": 3.43,
+        "Petra Ghia Alvio Nitana": 108.67,
+        "Wahyu Wibowo": 7.02
+      }
+    },
+    {
+      "date": "2026-10-16",
+      "sales": {
+        "Hilmadriasti": 114.58,
+        "Rosita Desiani": 125.52,
+        "Petra Ghia Alvio Nitana": 108.67,
+        "Wahyu Wibowo": 7.02
+      }
+    },
+    {
+      "date": "2026-10-18",
+      "sales": {
+        "Hilmadriasti": 114.58,
+        "Rosita Desiani": 125.52,
+        "Petra Ghia Alvio Nitana": 108.67,
+        "Wahyu Wibowo": 7.02
+      }
+    },
+    {
+      "date": "2026-10-23",
+      "sales": {
+        "Hilmadriasti": 114.58,
+        "Rosita Desiani": 125.52,
+        "Petra Ghia Alvio Nitana": 108.67,
+        "Wahyu Wibowo": 7.02
+      }
+    },
+    {
+      "date": "2026-10-25",
+      "sales": {
+        "Hilmadriasti": 114.58,
+        "Rosita Desiani": 125.52,
+        "Petra Ghia Alvio Nitana": 108.67,
+        "Wahyu Wibowo": 7.02
+      }
+    },
+    {
+      "date": "2026-10-30",
+      "sales": {
+        "Hilmadriasti": 119.65,
+        "Rosita Desiani": 135.8,
+        "Petra Ghia Alvio Nitana": 108.67,
+        "Wahyu Wibowo": 7.02
+      }
+    },
+    {
+      "date": "2026-10-31",
+      "sales": {
+        "Hilmadriasti": 119.91,
+        "Rosita Desiani": 135.8,
+        "Petra Ghia Alvio Nitana": 109.52,
+        "Wahyu Wibowo": 7.02
+      }
+    },
+    {
+      "date": "2026-11-01",
+      "sales": {
+        "Hilmadriasti": 119.91,
+        "Rosita Desiani": 135.8,
+        "Petra Ghia Alvio Nitana": 109.52,
+        "Wahyu Wibowo": 7.02
+      }
+    },
+    {
+      "date": "2026-11-06",
+      "sales": {
+        "Hilmadriasti": 115.66,
+        "Rosita Desiani": 127.18,
+        "Petra Ghia Alvio Nitana": 109.52,
+        "Wahyu Wibowo": 7.02
+      }
+    },
+    {
+      "date": "2026-11-07",
+      "sales": {
+        "Hilmadriasti": 115.67,
+        "Rosita Desiani": 127.18,
+        "Petra Ghia Alvio Nitana": 109.52,
+        "Wahyu Wibowo": 7.02
+      }
+    },
+    {
+      "date": "2026-11-11",
+      "sales": {
+        "Hilmadriasti": 119.08,
+        "Rosita Desiani": 127.18,
+        "Petra Ghia Alvio Nitana": 120.61,
+        "Wahyu Wibowo": 7.02
+      }
+    },
+    {
+      "date": "2026-11-13",
+      "sales": {
+        "Hilmadriasti": 119.08,
+        "Rosita Desiani": 127.18,
+        "Petra Ghia Alvio Nitana": 120.61,
+        "Wahyu Wibowo": 7.02
+      }
+    },
+    {
+      "date": "2026-11-14",
+      "sales": {
+        "Hilmadriasti": 119.07,
+        "Rosita Desiani": 127.18,
+        "Petra Ghia Alvio Nitana": 120.61,
+        "Wahyu Wibowo": 7.02
+      }
+    },
+    {
+      "date": "2026-11-15",
+      "sales": {
+        "Hilmadriasti": 119.08,
+        "Rosita Desiani": 127.18,
+        "Petra Ghia": 120.61,
+        "Wahyu Wibowo": 7.02
+      }
+    },
+    {
+      "date": "2026-11-16",
+      "sales": {
+        "Hilmadriasti": 119.1
+      }
+    },
+    {
+      "date": "2026-11-17",
+      "sales": {
+        "Hilmadriasti": 119.08
+      }
+    }
+  ],
+  "Financial Services Industry - Ratih Adella": [
+    {
+      "date": "2026-08-28",
+      "sales": {
+        "Hilmadriasti": 39.2,
+        "Ratih Adella": 3.4
+      }
+    }
+  ],
+  "Manufacture, Logistic, & Healthcare": [
+    {
+      "date": "2026-08-11",
+      "sales": {
+        "Dwi Permadi": 21.9,
+        "Prita Andhini Winarso": 19.2,
+        "Taufik Ade Kusuma": 82.2,
+        "Sara Christiana": 10.8,
+        "Firdaus Jiemmy Hermawan": 10.4,
+        "Aurelia Verrent Indraputri": 3.7,
+        "Makmur Herianto": 11.2
+      }
+    },
+    {
+      "date": "2026-08-14",
+      "sales": {
+        "Dwi Permadi": 22.1,
+        "Prita Andhini Winarso": 19.4,
+        "Taufik Ade Kusuma": 82.2,
+        "Sara Christiana": 10.8,
+        "Firdaus Jiemmy Hermawan": 10.4,
+        "Aurelia Verrent Indraputri": 3.7,
+        "Makmur Herianto": 13.0
+      }
+    },
+    {
+      "date": "2026-08-21",
+      "sales": {
+        "Dwi Permadi": 21.9,
+        "Prita Andhini Winarso": 16.5,
+        "Taufik Ade Kusuma": 82.2,
+        "Sara Christiana": 11.6,
+        "Firdaus Jiemmy Hermawan": 10.8,
+        "Aurelia Verrent Indraputri": 3.7,
+        "Makmur Herianto": 13.2
+      }
+    },
+    {
+      "date": "2026-08-27",
+      "sales": {
+        "Dwi Permadi": 21.89,
+        "Prita Andhini Winarso": 16.45,
+        "Taufik Ade Kusuma": 82.22,
+        "Sara Christiana": 11.63,
+        "Firdaus Jiemmy Hermawan": 10.82,
+        "Aurelia Verrent Indraputri": 3.69,
+        "Makmur Herianto": 13.2
+      }
+    },
+    {
+      "date": "2026-08-28",
+      "sales": {
+        "Dwi Permadi": 22.67,
+        "Prita Andhini Winarso": 16.46,
+        "Taufik Ade Kusuma": 82.22,
+        "Sara Christiana": 12.18,
+        "Firdaus Jiemmy Hermawan": 10.82,
+        "Aurelia Verrent Indraputri": 3.69,
+        "Makmur Herianto": 17.97
+      }
+    },
+    {
+      "date": "2026-09-01",
+      "sales": {
+        "Dwi Permadi": 22.67,
+        "Taufik Ade": 82.22,
+        "Prita Andhini": 16.46,
+        "Sara Christiana": 12.18,
+        "Makmur Herianto": 17.97,
+        "Firdaus Jiemmy": 10.82,
+        "Aurelia Verrent": 3.69
+      }
+    },
+    {
+      "date": "2026-09-03",
+      "sales": {
+        "Dwi Permadi": 22.92,
+        "Prita Andhini": 16.8,
+        "Taufik Ade": 82.22,
+        "Sara Christiana": 12.72,
+        "Firdaus Jiemmy": 10.82,
+        "Aurelia Verrent": 3.69,
+        "Makmur Herianto": 18.63,
+        "Muhammad Robbie": 0.0
+      }
+    },
+    {
+      "date": "2026-09-06",
+      "sales": {
+        "Dwi Permadi": 22.92,
+        "Prita Andhini": 16.8,
+        "Taufik Ade": 82.22,
+        "Sara Christiana": 12.72,
+        "Firdaus Jiemmy": 10.82,
+        "Aurelia Verrent": 3.69,
+        "Makmur Herianto": 18.63,
+        "Muhammad Robbie": 0.0
+      }
+    },
+    {
+      "date": "2026-09-09",
+      "sales": {
+        "Dwi Permadi": 22.92,
+        "Prita Andhini": 16.8,
+        "Taufik Ade": 82.22,
+        "Sara Christiana": 12.72,
+        "Firdaus Jiemmy": 10.82,
+        "Aurelia Verrent": 3.69,
+        "Makmur Herianto": 18.63,
+        "Muhammad Robbie": 0.0
+      }
+    },
+    {
+      "date": "2026-09-10",
+      "sales": {
+        "Aurelia Verrent": 3.69,
+        "Dwi Permadi": 22.92,
+        "Firdaus Jiemmy": 10.82,
+        "Makmur Herianto": 18.63,
+        "Muhammad Robbie": 0.0,
+        "Prita Andhini": 16.8,
+        "Sara Christiana": 12.72,
+        "Taufik Ade": 82.22
+      }
+    },
+    {
+      "date": "2026-09-11",
+      "sales": {
+        "Dwi Permadi": 22.98,
+        "Prita Andhini": 16.89,
+        "Taufik Ade": 82.22,
+        "Sara Christiana": 12.72,
+        "Firdaus Jiemmy": 10.82,
+        "Aurelia Verrent": 3.69,
+        "Makmur Herianto": 18.92,
+        "Muhammad Robbie": 0.0
+      }
+    },
+    {
+      "date": "2026-09-13",
+      "sales": {
+        "Dwi Permadi": 22.98,
+        "Prita Andhini Winarso": 16.89,
+        "Taufik Ade Kusuma": 82.22,
+        "Sara Christiana": 12.72,
+        "Firdaus Jiemmy Hermawan": 10.82,
+        "Aurelia Verrent Indraputri": 3.69,
+        "Makmur Herianto": 18.92,
+        "Muhammad Robbie Irham": 0.0
+      }
+    },
+    {
+      "date": "2026-09-18",
+      "sales": {
+        "Dwi Permadi": 23.07,
+        "Prita Andhini Winarso": 16.89,
+        "Taufik Ade Kusuma": 82.22,
+        "Sara Christiana": 13.26,
+        "Firdaus Jiemmy Hermawan": 10.82,
+        "Aurelia Verrent Indraputri": 3.69,
+        "Makmur Herianto": 18.92,
+        "Muhammad Robbie Irham": 0.0
+      }
+    },
+    {
+      "date": "2026-09-20",
+      "sales": {
+        "Dwi Permadi": 23.07,
+        "Taufik Ade": 82.22,
+        "Prita Andhini": 16.89,
+        "Makmur Herianto": 18.92,
+        "Sara Christiana": 13.26,
+        "Aurelia Verrent": 3.69,
+        "Muhammad Robbie": 0.0
+      }
+    },
+    {
+      "date": "2026-09-27",
+      "sales": {
+        "Dwi Permadi": 23.45,
+        "Taufik Ade": 82.22,
+        "Prita Andhini": 17.52,
+        "Makmur Herianto": 18.92,
+        "Sara Christiana": 13.26,
+        "Firdaus Jiemmy": 12.06,
+        "Aurelia Verrent": 3.69,
+        "Muhammad Robbie": 0.0
+      }
+    },
+    {
+      "date": "2026-10-03",
+      "sales": {
+        "Dwi Permadi": 23.66,
+        "Prita Andhini": 17.74,
+        "Taufik Ade": 82.22,
+        "Sara Christiana": 13.55,
+        "Firdaus Jiemmy": 12.06,
+        "Aurelia Verrent": 3.69,
+        "Makmur Herianto": 17.93,
+        "Muhammad Robbie": 10.4
+      }
+    },
+    {
+      "date": "2026-10-04",
+      "sales": {
+        "Dwi Permadi": 23.66,
+        "Taufik Ade": 82.22,
+        "Prita Andhini": 17.74,
+        "Firdaus Jiemmy": 12.06,
+        "Makmur Herianto": 17.93,
+        "Sara Christiana": 13.55,
+        "Aurelia Verrent": 3.69,
+        "Muhammad Robbie": 10.4
+      }
+    },
+    {
+      "date": "2026-10-08",
+      "sales": {
+        "Dwi Permadi": 23.69,
+        "Prita Andhini": 17.89,
+        "Taufik Ade": 82.22,
+        "Sara Christiana": 13.55,
+        "Firdaus Jiemmy": 12.06,
+        "Aurelia Verrent": 3.69,
+        "Makmur Herianto": 17.93,
+        "Muhammad Robbie": 10.4
+      }
+    },
+    {
+      "date": "2026-10-09",
+      "sales": {
+        "Dwi Permadi": 23.88,
+        "Taufik Ade": 82.22,
+        "Prita Andhini": 17.93,
+        "Sara Christiana": 14.6,
+        "Firdaus Jiemmy": 12.06,
+        "Makmur Herianto": 17.93,
+        "Aurelia Verrent": 3.69,
+        "Muhammad Robbie": 10.4
+      }
+    },
+    {
+      "date": "2026-10-11",
+      "sales": {
+        "Dwi Permadi": 23.88,
+        "Taufik Ade": 82.22,
+        "Prita Andhini": 17.93,
+        "Sara Christiana": 14.6,
+        "Firdaus Jiemmy": 12.06,
+        "Makmur Herianto": 17.93,
+        "Aurelia Verrent": 3.69,
+        "Muhammad Robbie": 10.4
+      }
+    },
+    {
+      "date": "2026-10-16",
+      "sales": {
+        "Dwi Permadi": 26.6,
+        "Prita Andhini": 29.01,
+        "Taufik Ade": 82.86,
+        "Sara Christiana": 17.67,
+        "Firdaus Jiemmy": 12.06,
+        "Aurelia Verrent": 3.69,
+        "Makmur Herianto": 18.63,
+        "Muhammad Robbie": 10.4
+      }
+    },
+    {
+      "date": "2026-10-23",
+      "sales": {
+        "Dwi Permadi": 26.61,
+        "Taufik Ade": 82.86,
+        "Prita Andhini": 29.08,
+        "Sara Christiana": 17.67,
+        "Firdaus Jiemmy": 12.06,
+        "Makmur Herianto": 18.63,
+        "Muhammad Robbie": 10.4,
+        "Aurelia Verrent": 3.69,
+        "Previna Clara Surjahadi": 8.56
+      }
+    },
+    {
+      "date": "2026-10-25",
+      "sales": {
+        "Dwi Permadi": 27.07,
+        "Prita Andhini": 29.14,
+        "Taufik Ade": 82.86,
+        "Sara Christiana": 17.67,
+        "Firdaus Jiemmy": 14.16,
+        "Aurelia Verrent": 3.69,
+        "Makmur Herianto": 18.63,
+        "Muhammad Robbie": 10.4
+      }
+    },
+    {
+      "date": "2026-10-30",
+      "sales": {
+        "Dwi Permadi": 27.83,
+        "Taufik Ade": 82.86,
+        "Prita Andhini": 29.14,
+        "Sara Christiana": 17.67,
+        "Firdaus Jiemmy": 14.26,
+        "Makmur Herianto": 18.63,
+        "Previna Clara": 8.56,
+        "Muhammad Robbie": 39.77
+      }
+    },
+    {
+      "date": "2026-10-31",
+      "sales": {
+        "Dwi Permadi": 28.92,
+        "Taufik Ade": 82.86,
+        "Prita Andhini": 29.14,
+        "Sara Christiana": 17.72,
+        "Firdaus Jiemmy": 14.26,
+        "Makmur Herianto": 19.83,
+        "Previna Clara Surjahadi": 8.56,
+        "Muhammad Robbie": 39.77
+      }
+    },
+    {
+      "date": "2026-11-01",
+      "sales": {
+        "Dwi Permadi": 28.24,
+        "Taufik Ade": 82.86,
+        "Prita Andhini": 30.4,
+        "Sara Christiana": 17.72,
+        "Firdaus Jiemmy": 14.26,
+        "Makmur Herianto": 19.83,
+        "Muhammad Robbie": 39.77,
+        "Aurelia Verrent": 3.69
+      }
+    },
+    {
+      "date": "2026-11-06",
+      "sales": {
+        "Dwi Permadi": 28.02,
+        "Taufik Ade": 82.86,
+        "Prita Andhini": 29.2,
+        "Sara Christiana": 17.72,
+        "Firdaus Jiemmy": 14.26,
+        "Makmur Herianto": 19.83,
+        "Previna Clara Surjahadi": 8.56,
+        "Muhammad Robbie": 39.77
+      }
+    },
+    {
+      "date": "2026-11-07",
+      "sales": {
+        "Dwi Permadi": 28.02,
+        "Prita Andhini": 29.2,
+        "Taufik Ade": 82.86,
+        "Sara Christiana": 17.72,
+        "Firdaus Jiemmy": 14.26,
+        "Previna Clara": 8.56,
+        "Makmur Herianto": 19.83,
+        "Muhammad Robbie": 39.77
+      }
+    },
+    {
+      "date": "2026-11-13",
+      "sales": {
+        "Dwi Permadi": 28.37,
+        "Taufik Ade": 82.86,
+        "Prita Andhini": 29.37,
+        "Sara Christiana": 18.26,
+        "Firdaus Jiemmy": 14.26,
+        "Makmur Herianto": 19.9,
+        "Previna Clara Surjahadi": 8.56,
+        "Muhammad Robbie": 48.18
+      }
+    },
+    {
+      "date": "2026-11-14",
+      "sales": {
+        "Dwi Permadi": 28.37,
+        "Prita Andhini": 29.37,
+        "Taufik Ade": 82.86,
+        "Sara Christiana": 18.26,
+        "Firdaus Jiemmy": 14.26,
+        "Previna Clara": 8.56,
+        "Makmur Herianto": 19.9,
+        "Muhammad Robbie": 48.18
+      }
+    },
+    {
+      "date": "2026-11-16",
+      "sales": {
+        "Dwi Permadi": 28.37,
+        "Prita Andhini": 29.37,
+        "Taufik Ade": 82.86,
+        "Sara Christiana": 18.26,
+        "Firdaus Jiemmy": 14.26,
+        "Previna Clara": 3.69,
+        "Makmur Herianto": 19.9,
+        "Muhammad Robbie": 48.18
+      }
+    },
+    {
+      "date": "2026-11-17",
+      "sales": {
+        "Dwi Permadi": 28.37
+      }
+    }
+  ],
+  "Public Sector": [
+    {
+      "date": "2026-08-14",
+      "sales": {
+        "Roy Wahana": 17.0,
+        "Previna Clara Surjahadi": 5.0,
+        "Afrilian Taufik Ramadhan": 1.0,
+        "Neni Oktaviani": 30.3,
+        "Amelia": 42.9,
+        "Siti Sarah Brazano Hakim": 2.4,
+        "Dwi Yuliana Chaidir": 0.0
+      }
+    },
+    {
+      "date": "2026-08-18",
+      "sales": {
+        "Roy Wahana": 17.0,
+        "Previna Clara Surjahadi": 5.0,
+        "Afrilian Taufik Ramadhan": 1.0,
+        "Neni Oktaviani": 30.3,
+        "Amelia": 42.9,
+        "Siti Sarah Brazano Hakim": 2.4,
+        "Dwi Yuliana Chaidir": 0.0
+      }
+    },
+    {
+      "date": "2026-08-21",
+      "sales": {
+        "Roy Wahana": 17.0,
+        "Previna Clara Surjahadi": 5.0,
+        "Afrilian Taufik Ramadhan": 1.0,
+        "Neni Oktaviani": 30.3,
+        "Siti Sarah Brazano Hakim": 2.4,
+        "Dwi Yuliana Chaidir": 0.0
+      }
+    },
+    {
+      "date": "2026-08-27",
+      "sales": {
+        "Roy Wahana": 17.68,
+        "Previna Clara Surjahadi": 8.49,
+        "Afrilian Taufik Ramadhan": 1.7,
+        "Neni Oktaviani": 30.27,
+        "Siti Sarah Brazano Hakim": 2.5,
+        "Dwi Yuliana Chaidir": 0.0
+      }
+    },
+    {
+      "date": "2026-08-28",
+      "sales": {
+        "Roy Wahana": 17.68,
+        "Previna Clara Surjahadi": 8.49,
+        "Afrilian Taufik Ramadhan": 1.7,
+        "Neni Oktaviani": 30.27,
+        "Siti Sarah Brazano Hakim": 2.5,
+        "Dwi Yuliana Chaidir": 0.0
+      }
+    },
+    {
+      "date": "2026-09-01",
+      "sales": {
+        "Roy Wahana": 17.68,
+        "Previna Clara Surjahadi": 8.49,
+        "Afrilian Taufik Ramadhan": 1.7,
+        "Neni Oktaviani": 30.27,
+        "Siti Sarah Brazano Hakim": 2.5,
+        "Dwi Yuliana Chaidir": 0.0
+      }
+    },
+    {
+      "date": "2026-09-03",
+      "sales": {
+        "Roy Wahana": 17.68,
+        "Previna Clara Surjahadi": 8.49,
+        "Afrilian Taufik Ramadhan": 1.7,
+        "Neni Oktaviani": 30.27,
+        "Siti Sarah Brazano Hakim": 2.5,
+        "Dwi Yuliana Chaidir": 0.0
+      }
+    },
+    {
+      "date": "2026-09-06",
+      "sales": {
+        "Roy Wahana": 17.77,
+        "Previna Clara Surjahadi": 8.49,
+        "Afrilian Taufik Ramadhan": 1.7,
+        "Neni Oktaviani": 30.27,
+        "Siti Sarah Brazano Hakim": 2.5,
+        "Dwi Yuliana Chaidir": 0.0
+      }
+    },
+    {
+      "date": "2026-09-11",
+      "sales": {
+        "Roy Wahana": 17.78,
+        "Previna Clara Surjahadi": 8.52,
+        "Afrilian Taufik Ramadhan": 1.7,
+        "Neni Oktaviani": 30.27,
+        "Siti Sarah Brazano Hakim": 2.5,
+        "Dwi Yuliana Chaidir": 0.0
+      }
+    },
+    {
+      "date": "2026-09-17",
+      "sales": {
+        "Roy Wahana": 17.78,
+        "Previna Clara Surjahadi": 8.52,
+        "Afrilian Taufik Ramadhan": 1.7,
+        "Neni Oktaviani": 30.27,
+        "Siti Sarah Brazano Hakim": 2.5,
+        "Dwi Yuliana Chaidir": 0.0
+      }
+    },
+    {
+      "date": "2026-09-18",
+      "sales": {
+        "Roy Wahana": 17.78,
+        "Previna Clara Surjahadi": 8.52,
+        "Afrilian Taufik Ramadhan": 1.7,
+        "Neni Oktaviani": 30.27,
+        "Siti Sarah Brazano Hakim": 2.5,
+        "Dwi Yuliana Chaidir": 0.0
+      }
+    },
+    {
+      "date": "2026-09-20",
+      "sales": {
+        "Roy Wahana": 17.81,
+        "Previna Clara Surjahadi": 8.52,
+        "Afrilian Taufik Ramadhan": 1.7,
+        "Neni Oktaviani": 30.27,
+        "Siti Sarah Brazano Hakim": 2.63,
+        "Dwi Yuliana Chaidir": 0.0
+      }
+    },
+    {
+      "date": "2026-09-25",
+      "sales": {
+        "Roy Wahana": 17.81,
+        "Previna Clara Surjahadi": 8.52,
+        "Afrilian Taufik Ramadhan": 1.7,
+        "Neni Oktaviani": 30.27,
+        "Siti Sarah Brazano Hakim": 2.63,
+        "Dwi Yuliana Chaidir": 0.0
+      }
+    },
+    {
+      "date": "2026-10-02",
+      "sales": {
+        "Roy Wahana": 18.09,
+        "Previna Clara Surjahadi": 8.52,
+        "Afrilian Taufik Ramadhan": 1.7,
+        "Neni Oktaviani": 30.27,
+        "Siti Sarah Brazano Hakim": 3.91,
+        "Dwi Yuliana Chaidir": 0.0
+      }
+    },
+    {
+      "date": "2026-10-03",
+      "sales": {
+        "Roy Wahana": 18.09,
+        "Previna Clara Surjahadi": 8.52,
+        "Afrilian Taufik Ramadhan": 1.7,
+        "Neni Oktaviani": 30.27,
+        "Siti Sarah Brazano Hakim": 3.91,
+        "Dwi Yuliana Chaidir": 0.0
+      }
+    },
+    {
+      "date": "2026-10-04",
+      "sales": {
+        "Roy Wahana": 18.09,
+        "Neni Oktaviani": 30.27,
+        "Previna Clara Surjahadi": 8.52,
+        "Siti Sarah Brazano Hakim": 3.91,
+        "Afrilian Taufik Ramadhan": 1.7,
+        "Dwi Yuliana Chaidir": 0.0
+      }
+    },
+    {
+      "date": "2026-10-09",
+      "sales": {
+        "Roy Wahana": 18.09,
+        "Neni Oktaviani": 30.27,
+        "Previna Clara Surjahadi": 8.52,
+        "Siti Sarah Brazano Hakim": 3.91,
+        "Afrilian Taufik Ramadhan": 1.7,
+        "Dwi Yuliana Chaidir": 0.0
+      }
+    },
+    {
+      "date": "2026-10-11",
+      "sales": {
+        "Roy Wahana": 18.09,
+        "Neni Oktaviani": 30.27,
+        "Previna Clara Surjahadi": 8.52,
+        "Siti Sarah Brazano Hakim": 3.91,
+        "Afrilian Taufik Ramadhan": 1.7,
+        "Dwi Yuliana Chaidir": 0.0
+      }
+    },
+    {
+      "date": "2026-10-16",
+      "sales": {
+        "Roy Wahana": 18.1,
+        "Previna Clara Surjahadi": 8.56,
+        "Afrilian Taufik Ramadhan": 1.7,
+        "Neni Oktaviani": 30.27,
+        "Siti Sarah Brazano Hakim": 3.91,
+        "Dwi Yuliana Chaidir": 0
+      }
+    },
+    {
+      "date": "2026-10-18",
+      "sales": {
+        "Roy Wahana": 18.1,
+        "Neni Oktaviani": 30.27,
+        "Previna Clara Surjahadi": 8.56,
+        "Siti Sarah Brazano Hakim": 3.91,
+        "Afrilian Taufik Ramadhan": 1.7,
+        "Dwi Yuliana Chaidir": 0.0
+      }
+    },
+    {
+      "date": "2026-10-23",
+      "sales": {
+        "Roy Wahana": 18.1,
+        "Neni Oktaviani": 30.27,
+        "Previna Clara Surjahadi": 8.56,
+        "Siti Sarah Brazano Hakim": 3.91,
+        "Afrilian Taufik Ramadhan": 1.7,
+        "Dwi Yuliana Chaidir": 0.0
+      }
+    },
+    {
+      "date": "2026-10-25",
+      "sales": {
+        "Roy Wahana": 18.1,
+        "Neni Oktaviani": 30.27,
+        "Previna Clara Surjahadi": 8.56,
+        "Siti Sarah Brazano Hakim": 3.91,
+        "Afrilian Taufik Ramadhan": 1.7,
+        "Dwi Yuliana Chaidir": 0.0
+      }
+    },
+    {
+      "date": "2026-10-30",
+      "sales": {
+        "Roy Wahana": 18.1,
+        "Neni Oktaviani": 30.27,
+        "Previna Clara Surjahadi": 8.56,
+        "Siti Sarah Brazano Hakim": 3.91,
+        "Afrilian Taufik Ramadhan": 1.7,
+        "Dwi Yuliana Chaidir": 0
+      }
+    },
+    {
+      "date": "2026-10-31",
+      "sales": {
+        "Roy Wahana": 18.1,
+        "Neni Oktaviani": 30.27,
+        "Siti Sarah Brazano Hakim": 3.91,
+        "Aurelia Verrent Indraputri": 3.69,
+        "Afrilian Taufik Ramadhan": 1.7,
+        "Dwi Yuliana Chaidir": 0.12
+      }
+    },
+    {
+      "date": "2026-11-01",
+      "sales": {
+        "Roy Wahana": 18.1,
+        "Neni Oktaviani": 30.27,
+        "Previna Clara Surjahadi": 8.56,
+        "Siti Sarah Brazano Hakim": 3.91,
+        "Afrilian Taufik Ramadhan": 1.7,
+        "Dwi Yuliana Chaidir": 0.12
+      }
+    },
+    {
+      "date": "2026-11-03",
+      "sales": {
+        "Roy Wahana": 18.1,
+        "Neni Oktaviani": 30.27,
+        "Previna Clara Surjahadi": 8.56,
+        "Siti Sarah Brazano Hakim": 3.91,
+        "Afrilian Taufik Ramadhan": 1.7,
+        "Dwi Yuliana Chaidir": 0.12
+      }
+    },
+    {
+      "date": "2026-11-06",
+      "sales": {
+        "Roy Wahana": 18.1,
+        "Neni Oktaviani": 30.27,
+        "Siti Sarah Brazano Hakim": 3.91,
+        "Aurelia Verrent Indraputri": 3.69,
+        "Afrilian Taufik Ramadhan": 1.7,
+        "Dwi Yuliana Chaidir": 0.12
+      }
+    },
+    {
+      "date": "2026-11-07",
+      "sales": {
+        "Roy Wahana": 18.1,
+        "Neni Oktaviani": 30.27,
+        "Aurelia Verrent Indraputri": 3.69,
+        "Siti Sarah Brazano Hakim": 3.91,
+        "Afrilian Taufik Ramadhan": 1.7,
+        "Dwi Yuliana Chaidir": 0.12
+      }
+    },
+    {
+      "date": "2026-11-13",
+      "sales": {
+        "Roy Wahana": 18.39,
+        "Neni Oktaviani": 30.27,
+        "Siti Sarah Brazano Hakim": 3.91,
+        "Aurelia Verrent Indraputri": 3.69,
+        "Afrilian Taufik Ramadhan": 3.4,
+        "Dwi Yuliana Chaidir": 0.12
+      }
+    },
+    {
+      "date": "2026-11-14",
+      "sales": {
+        "Roy Wahana": 18.39,
+        "Aurelia Verrent": 3.69,
+        "Afrilian Taufik": 3.4,
+        "Neni Oktaviani": 30.27,
+        "Siti Sarah": 3.91,
+        "Dwi Yuliana": 0.12
+      }
+    },
+    {
+      "date": "2026-11-16",
+      "sales": {
+        "Roy Wahana": 18.39,
+        "Aurelia Verrent": 8.56,
+        "Afrilian Taufik": 3.4,
+        "Neni Oktaviani": 30.27,
+        "Siti Sarah": 3.91,
+        "Dwi Yuliana": 0.12
+      }
+    },
+    {
+      "date": "2026-11-17",
+      "sales": {
+        "Roy Wahana": 18.44
+      }
+    }
+  ],
+  "Reg Bali": [
+    {
+      "date": "2026-08-11",
+      "sales": {
+        "Ibnu Malik": 17.3,
+        "Rizki Reza Ririaza": 43.8,
+        "Syela Yosifya Rhesa": 15.0,
+        "Sayu Rusmiati Dewi": 4.1,
+        "Ida Ayu Gita Ginanti": 5.5
+      }
+    },
+    {
+      "date": "2026-08-14",
+      "sales": {
+        "Ibnu Malik": 17.3,
+        "Rizki Reza Ririaza": 43.8,
+        "Syela Yosifya Rhesa": 15.0,
+        "Sayu Rusmiati Dewi": 4.1,
+        "Ida Ayu Gita Ginanti": 5.5
+      }
+    },
+    {
+      "date": "2026-08-28",
+      "sales": {
+        "Ibnu Malik": 17.4,
+        "Rizki Reza Ririaza": 43.8,
+        "Syela Yosifya Rhesa": 15.2,
+        "Sayu Rusmiati Dewi": 4.1,
+        "Ida Ayu Gita Ginanti": 5.5
+      }
+    },
+    {
+      "date": "2026-10-03",
+      "sales": {
+        "Ibnu Malik": 17.75,
+        "Rizki Reza Ririaza": 48.59,
+        "Syela Yosifya Rhesa": 12.04
+      }
+    },
+    {
+      "date": "2026-10-09",
+      "sales": {
+        "Ibnu Malik": 17.78,
+        "Rizki Reza Ririaza": 48.74,
+        "Syela Yosifya Rhesa": 12.04
+      }
+    },
+    {
+      "date": "2026-10-11",
+      "sales": {
+        "Ibnu Malik": 17.78,
+        "Rizki Reza Ririaza": 48.74,
+        "Syela Yosifya Rhesa": 12.04
+      }
+    },
+    {
+      "date": "2026-10-16",
+      "sales": {
+        "Ibnu Malik": 17.78,
+        "Rizki Reza Ririaza": 48.74,
+        "Syela Yosifya Rhesa": 12.04,
+        "Sayu Rusmiati Dewi": 4.12,
+        "Ida Ayu Gita Ginanti": 5.5
+      }
+    },
+    {
+      "date": "2026-10-24",
+      "sales": {
+        "Ibnu Malik": 17.99,
+        "Rizki Reza Ririaza": 49.57,
+        "Syela Yosifya Rhesa": 12.04
+      }
+    },
+    {
+      "date": "2026-10-31",
+      "sales": {
+        "Ibnu Malik": 18.6,
+        "Rizki Reza Ririaza": 49.57,
+        "Syela Yosifya Rhesa": 14.48
+      }
+    },
+    {
+      "date": "2026-11-07",
+      "sales": {
+        "Ibnu Malik": 18.6,
+        "Rizki Reza Ririaza": 49.57,
+        "Syela Yosifya Rhesa": 14.48
+      }
+    },
+    {
+      "date": "2026-11-15",
+      "sales": {
+        "Ibnu Malik": 18.65,
+        "Rizki Reza": 49.76,
+        "Syela Yosifya": 14.48
+      }
+    }
+  ],
+  "Reg Bali, Kalimantan, Sulawesi": [
+    {
+      "date": "2026-09-06",
+      "sales": {
+        "Ibnu Malik": 12.93,
+        "Rizki Reza Ririaza": 43.85,
+        "Syela Yosifya Rhesa": 15.21,
+        "Hasan Sadikin SH": 10.69,
+        "Juan Audia Sengkey": 15.27,
+        "Ridha Herian Rifani": 0.0
+      }
+    },
+    {
+      "date": "2026-09-13",
+      "sales": {
+        "Ibnu Malik": 13.75,
+        "Rizki Reza Ririaza": 45.15,
+        "Syela Yosifya Rhesa": 12.04,
+        "Hasan Sadikin SH": 10.69,
+        "Juan Audia Sengkey": 15.27,
+        "Ridha Herian Rifani": 0.0
+      }
+    }
+  ],
+  "Reg Central Java": [
+    {
+      "date": "2026-08-11",
+      "sales": {
+        "Fahmi Ainun Nadjib": 8.5,
+        "Titik Dwi Apriyani": 17.9,
+        "Lubby": 3.3,
+        "Yurita Fuji Lestari": 17.3,
+        "Medani Hakim": 4.3,
+        "Dwi Andri Hermawan": 1.3
+      }
+    },
+    {
+      "date": "2026-08-14",
+      "sales": {
+        "Fahmi Ainun Nadjib": 8.6,
+        "Titik Dwi Apriyani": 18.0,
+        "Lubby": 3.3,
+        "Yurita Fuji Lestari": 17.4,
+        "Medani Hakim": 4.3,
+        "Dwi Andri Hermawan": 1.3
+      }
+    },
+    {
+      "date": "2026-08-21",
+      "sales": {
+        "Fahmi Ainun Nadjib": 8.6,
+        "Titik Dwi Apriyani": 18.0,
+        "Lubby": 3.3,
+        "Yurita Fuji Lestari": 17.4,
+        "Medani Hakim": 4.3,
+        "Dwi Andri Hermawan": 1.4
+      }
+    },
+    {
+      "date": "2026-08-28",
+      "sales": {
+        "Fahmi Ainun Nadjib": 8.6,
+        "Titik Dwi Apriyani": 18.0,
+        "Lubby": 3.3,
+        "Yurita Fuji Lestari": 17.4,
+        "Medani Hakim": 4.3,
+        "Dwi Andri Hermawan": 1.4
+      }
+    },
+    {
+      "date": "2026-09-03",
+      "sales": {
+        "Fahmi Ainun Nadjib": 8.6,
+        "Lubby": 3.3,
+        "Yurita Fuji Lestari": 17.4,
+        "Medani Hakim": 4.3,
+        "Dwi Andri Hermawan": 1.4
+      }
+    },
+    {
+      "date": "2026-09-06",
+      "sales": {
+        "Fahmi Ainun Nadjib": 8.6,
+        "Lubby": 3.3,
+        "Yurita Fuji Lestari": 17.4,
+        "Medani Hakim": 4.3,
+        "Dwi Andri Hermawan": 1.4
+      }
+    },
+    {
+      "date": "2026-09-13",
+      "sales": {
+        "Fahmi Ainun Nadjib": 8.89,
+        "Lubby": 3.26,
+        "Yurita Fuji Lestari": 17.44,
+        "Medani Hakim": 6.81,
+        "Dwi Andri Hermawan": 1.44
+      }
+    },
+    {
+      "date": "2026-09-19",
+      "sales": {
+        "Fahmi Ainun Nadjib": 8.97,
+        "Lubby": 3.26,
+        "Yurita Fuji Lestari": 17.44,
+        "Medani Hakim": 6.81,
+        "Dwi Andri Hermawan": 2.53
+      }
+    },
+    {
+      "date": "2026-09-20",
+      "sales": {
+        "Fahmi Ainun Nadjib": 8.97,
+        "Lubby": 3.26,
+        "Yurita Fuji Lestari": 17.44,
+        "Medani Hakim": 6.81,
+        "Dwi Andri Hermawan": 2.53
+      }
+    },
+    {
+      "date": "2026-09-27",
+      "sales": {
+        "Fahmi Ainun Nadjib": 8.97,
+        "Lubby": 3.26,
+        "Yurita Fuji Lestari": 17.44,
+        "Medani Hakim": 6.81,
+        "Dwi Andri Hermawan": 2.53
+      }
+    },
+    {
+      "date": "2026-10-03",
+      "sales": {
+        "Fahmi Ainun Nadjib": 8.97,
+        "Lubby": 3.26,
+        "Medani Hakim": 6.81,
+        "Dwi Andri Hermawan": 2.53
+      }
+    },
+    {
+      "date": "2026-10-09",
+      "sales": {
+        "Fahmi Ainun Nadjib": 8.97,
+        "Lubby": 3.26,
+        "Medani Hakim": 6.81,
+        "Dwi Andri Hermawan": 2.53
+      }
+    },
+    {
+      "date": "2026-10-11",
+      "sales": {
+        "Fahmi Ainun Nadjib": 8.97,
+        "Lubby": 3.26,
+        "Medani Hakim": 6.81,
+        "Dwi Andri Hermawan": 2.53
+      }
+    },
+    {
+      "date": "2026-10-16",
+      "sales": {
+        "Fahmi Ainun Nadjib": 8.99,
+        "Titik Dwi Apriyani": 18.04,
+        "Lubby": 3.34,
+        "Yurita Fuji Lestari": 17.44,
+        "Medani Hakim": 6.81,
+        "Dwi Andri Hermawan": 2.53
+      }
+    },
+    {
+      "date": "2026-10-18",
+      "sales": {
+        "Fahmi Ainun Nadjib": 8.99,
+        "Lubby": 3.34,
+        "Medani Hakim": 6.81,
+        "Dwi Andri Hermawan": 2.53
+      }
+    },
+    {
+      "date": "2026-10-23",
+      "sales": {
+        "Fahmi Ainun Nadjib": 8.99,
+        "Lubby": 3.35,
+        "Medani Hakim": 6.81,
+        "Dwi Andri Hermawan": 2.53
+      }
+    },
+    {
+      "date": "2026-10-24",
+      "sales": {
+        "Fahmi Ainun Nadjib": 8.99,
+        "Lubby": 3.35,
+        "Medani Hakim": 6.81,
+        "Dwi Andri Hermawan": 2.53
+      }
+    },
+    {
+      "date": "2026-10-25",
+      "sales": {
+        "Fahmi Ainun Nadjib": 8.99,
+        "Lubby": 3.35,
+        "Medani Hakim": 6.81,
+        "Dwi Andri Hermawan": 2.53
+      }
+    },
+    {
+      "date": "2026-10-30",
+      "sales": {
+        "Fahmi Ainun Nadjib": 11.42,
+        "Titik Dwi Apriyani": 18.04,
+        "Lubby": 11.64,
+        "Yurita Fuji Lestari": 17.44,
+        "Medani Hakim": 6.81,
+        "Dwi Andri Hermawan": 3.32
+      }
+    },
+    {
+      "date": "2026-10-31",
+      "sales": {
+        "Fahmi Ainun Nadjib": 11.61,
+        "Lubby": 12.31,
+        "Medani Hakim": 6.81,
+        "Dwi Andri Hermawan": 3.32
+      }
+    },
+    {
+      "date": "2026-11-01",
+      "sales": {
+        "Fahmi Ainun Nadjib": 11.61,
+        "Lubby": 12.31,
+        "Medani Hakim": 6.81,
+        "Dwi Andri Hermawan": 3.32
+      }
+    },
+    {
+      "date": "2026-11-07",
+      "sales": {
+        "Fahmi Ainun Nadjib": 12.25,
+        "Lubby": 14.39,
+        "Medani Hakim": 6.81,
+        "Dwi Andri Hermawan": 3.98
+      }
+    }
+  ],
+  "Reg East Java": [
+    {
+      "date": "2026-08-14",
+      "sales": {
+        "Kumoro Darumoyo": 8.6,
+        "Annisa Putri Handita": 21.5,
+        "Arsy Syam Brillian": 5.2,
+        "Ratih Widiyanti": 6.7
+      }
+    },
+    {
+      "date": "2026-08-28",
+      "sales": {
+        "Kumoro Darumoyo": 8.7,
+        "Annisa Putri Handita": 21.5,
+        "Arsy Syam Brillian": 5.2,
+        "Ratih Widiyanti": 7.1
+      }
+    },
+    {
+      "date": "2026-09-06",
+      "sales": {
+        "Kumoro Darumoyo": 8.87,
+        "Annisa Putri Handita": 21.9,
+        "Arsy Syam Brillian": 6.23,
+        "Ratih Widiyanti": 7.08
+      }
+    },
+    {
+      "date": "2026-09-13",
+      "sales": {
+        "Kumoro Darumoyo": 8.87,
+        "Annisa Putri Handita": 21.9,
+        "Arsy Syam Brillian": 6.23,
+        "Ratih Widiyanti": 7.08
+      }
+    },
+    {
+      "date": "2026-09-19",
+      "sales": {
+        "Kumoro Darumoyo": 10.19,
+        "Annisa Putri Handita": 21.9,
+        "Arsy Syam Brillian": 6.23,
+        "Ratih Widiyanti": 16.25
+      }
+    },
+    {
+      "date": "2026-09-20",
+      "sales": {
+        "Kumoro Darumoyo": 10.19,
+        "Annisa Putri Handita": 21.9,
+        "Arsy Syam Brillian": 6.23,
+        "Ratih Widiyanti": 16.25
+      }
+    },
+    {
+      "date": "2026-09-27",
+      "sales": {
+        "Kumoro Darumoyo": 10.85,
+        "Annisa Putri Handita": 22.35,
+        "Arsy Syam Brillian": 6.23,
+        "Ratih Widiyanti": 20.08
+      }
+    },
+    {
+      "date": "2026-10-03",
+      "sales": {
+        "Kumoro Darumoyo": 10.85,
+        "Annisa Putri Handita": 22.35,
+        "Arsy Syam Brillian": 6.23,
+        "Ratih Widiyanti": 20.08
+      }
+    },
+    {
+      "date": "2026-10-09",
+      "sales": {
+        "Kumoro Darumoyo": 10.9,
+        "Annisa Putri Handita": 22.35,
+        "Arsy Syam Brillian": 6.23,
+        "Ratih Widiyanti": 20.46
+      }
+    },
+    {
+      "date": "2026-10-11",
+      "sales": {
+        "Kumoro Darumoyo": 10.9,
+        "Annisa Putri Handita": 22.35,
+        "Arsy Syam Brillian": 6.23,
+        "Ratih Widiyanti": 20.46
+      }
+    },
+    {
+      "date": "2026-10-16",
+      "sales": {
+        "Kumoro Darumoyo": 10.9,
+        "Yustinus Pancasila Prayitno": 6.73,
+        "Annisa Putri Handita": 22.35,
+        "Adyas Surya Hakim": 0.57,
+        "Arsy Syam Brillian": 6.23,
+        "Ratih Widiyanti": 20.46
+      }
+    },
+    {
+      "date": "2026-10-18",
+      "sales": {
+        "Kumoro Darumoyo": 10.9,
+        "Annisa Putri Handita": 22.35,
+        "Arsy Syam Brillian": 6.23,
+        "Ratih Widiyanti": 20.46
+      }
+    },
+    {
+      "date": "2026-10-24",
+      "sales": {
+        "Kumoro Darumoyo": 10.9,
+        "Annisa Putri Handita": 22.35,
+        "Arsy Syam Brillian": 6.23,
+        "Ratih Widiyanti": 20.46
+      }
+    },
+    {
+      "date": "2026-10-25",
+      "sales": {
+        "Kumoro Darumoyo": 10.9,
+        "Annisa Putri Handita": 22.35,
+        "Arsy Syam Brillian": 6.23,
+        "Ratih Widiyanti": 20.46
+      }
+    },
+    {
+      "date": "2026-10-30",
+      "sales": {
+        "Kumoro Darumoyo": 10.91,
+        "Yustinus Pancasila Prayitno": 6.73,
+        "Annisa Putri Handita": 22.35,
+        "Adyas Surya Hakim": 0.57,
+        "Arsy Syam Brillian": 6.23,
+        "Ratih Widiyanti": 20.49
+      }
+    },
+    {
+      "date": "2026-10-31",
+      "sales": {
+        "Kumoro Darumoyo": 10.91,
+        "Annisa Putri Handita": 22.35,
+        "Ratih Widiyanti": 20.49,
+        "Arsy Syam Brillian": 6.23
+      }
+    },
+    {
+      "date": "2026-11-01",
+      "sales": {
+        "Kumoro Darumoyo": 10.91,
+        "Annisa Putri Handita": 22.35,
+        "Ratih Widiyanti": 20.49,
+        "Arsy Syam Brillian": 6.23
+      }
+    },
+    {
+      "date": "2026-11-07",
+      "sales": {
+        "Kumoro Darumoyo": 10.94,
+        "Annisa Putri Handita": 22.35,
+        "Arsy Syam Brillian": 6.58,
+        "Ratih Widiyanti": 20.49
+      }
+    }
+  ],
+  "Reg Kalimantan": [
+    {
+      "date": "2026-08-14",
+      "sales": {
+        "Ibnu Malik": 12.3,
+        "Juan Audia Sengkey": 15.3,
+        "Ridha Herian Rifani": 0.0
+      }
+    }
+  ],
+  "Reg Sulawesi": [
+    {
+      "date": "2026-08-14",
+      "sales": {
+        "Ibnu Malik": 4.7,
+        "Hasan Sadikin SH": 10.7
+      }
+    }
+  ],
+  "Reg Sulawesi & Reg Kalimantan": [
+    {
+      "date": "2026-08-21",
+      "sales": {
+        "Ibnu Malik": 8.5,
+        "Hasan Sadikin SH": 10.69,
+        "Juan Audia Sengkey": 15.27,
+        "Ridha Herian Rifani": 0.0
+      }
+    },
+    {
+      "date": "2026-08-28",
+      "sales": {
+        "Ibnu Malik": 9.21,
+        "Hasan Sadikin SH": 10.69,
+        "Juan Audia Sengkey": 15.27,
+        "Ridha Herian Rifani": 0.0
+      }
+    },
+    {
+      "date": "2026-09-27",
+      "sales": {
+        "Hasan Sadikin SH": 11.7,
+        "Juan Audia Sengkey": 15.27,
+        "Ridha Herian Rifani": 0.0
+      }
+    },
+    {
+      "date": "2026-10-03",
+      "sales": {
+        "Hasan Sadikin SH": 11.7,
+        "Juan Audia Sengkey": 31.74,
+        "Ridha Herian Rifani": 0.0
+      }
+    },
+    {
+      "date": "2026-10-04",
+      "sales": {
+        "Hasan Sadikin SH": 11.7,
+        "Juan Audia Sengkey": 31.74,
+        "Ridha Herian Rifani": 0.0
+      }
+    },
+    {
+      "date": "2026-10-09",
+      "sales": {
+        "Hasan Sadikin SH": 11.7,
+        "Juan Audia Sengkey": 31.74,
+        "Ridha Herian Rifani": 0.0
+      }
+    },
+    {
+      "date": "2026-10-11",
+      "sales": {
+        "Hasan Sadikin SH": 11.7,
+        "Juan Audia Sengkey": 31.74,
+        "Ridha Herian Rifani": 0.0
+      }
+    },
+    {
+      "date": "2026-10-16",
+      "sales": {
+        "Ibnu Malik - S": 5.13,
+        "Hasan Sadikin SH": 11.7,
+        "Mochammad Fadly Faldy": 0.28,
+        "Ibnu Malik - K": 23.29,
+        "Anggy Ari Aprianto": 3.19,
+        "Juan Audia Sengkey": 31.74,
+        "Ridha Herian Rifani": 0
+      }
+    },
+    {
+      "date": "2026-10-18",
+      "sales": {
+        "Hasan Sadikin SH": 11.7,
+        "Juan Audia Sengkey": 31.74
+      }
+    },
+    {
+      "date": "2026-10-24",
+      "sales": {
+        "Hasan Sadikin SH": 12.78,
+        "Juan Audia Sengkey": 31.74
+      }
+    },
+    {
+      "date": "2026-10-25",
+      "sales": {
+        "Hasan Sadikin SH": 12.78,
+        "Juan Audia Sengkey": 31.74
+      }
+    },
+    {
+      "date": "2026-10-31",
+      "sales": {
+        "Juan Audia Sengkey": 31.74,
+        "Hasan Sadikin SH": 12.78
+      }
+    },
+    {
+      "date": "2026-11-01",
+      "sales": {
+        "Hasan Sadikin SH": 12.78,
+        "Juan Audia Sengkey": 31.74
+      }
+    },
+    {
+      "date": "2026-11-07",
+      "sales": {
+        "Hasan Sadikin SH": 12.78,
+        "Juan Audia Sengkey": 31.74
+      }
+    }
+  ],
+  "Reg Sumatera": [
+    {
+      "date": "2026-08-28",
+      "sales": {
+        "Nugroho Adi Saputra": 8.6,
+        "Rio Vanero": 14.4,
+        "Noppri Shein Damanik": 14.9,
+        "Feri Ardiansya": 15.6
+      }
+    },
+    {
+      "date": "2026-09-06",
+      "sales": {
+        "Nugroho Adi Saputra": 12.31,
+        "Noppri Shein Damanik": 32.0,
+        "Feri Ardiansya": 15.58,
+        "Devi Oktavia": 0.0
+      }
+    },
+    {
+      "date": "2026-09-13",
+      "sales": {
+        "Nugroho Adi Saputra": 12.54,
+        "Noppri Shein Damanik": 33.07,
+        "Feri Ardiansya": 15.58,
+        "Devi Oktavia": 0.0
+      }
+    },
+    {
+      "date": "2026-09-20",
+      "sales": {
+        "Nugroho Adi Saputra": 12.54,
+        "Noppri Shein Damanik": 33.07,
+        "Feri Ardiansya": 15.58,
+        "Devi Oktavia": 0.0
+      }
+    },
+    {
+      "date": "2026-10-03",
+      "sales": {
+        "Nugroho Adi Saputra": 12.69,
+        "Noppri Shein Damanik": 33.07,
+        "Feri Ardiansya": 17.91,
+        "Devi Oktavia": 2.56
+      }
+    },
+    {
+      "date": "2026-10-04",
+      "sales": {
+        "Nugroho Adi Saputra": 12.69,
+        "Noppri Shein Damanik": 33.07,
+        "Feri Ardiansya": 17.91,
+        "Devi Oktavia": 2.56
+      }
+    },
+    {
+      "date": "2026-10-09",
+      "sales": {
+        "Nugroho Adi Saputra": 12.69,
+        "Noppri Shein Damanik": 33.07,
+        "Feri Ardiansya": 17.91,
+        "Devi Oktavia": 2.56
+      }
+    },
+    {
+      "date": "2026-10-11",
+      "sales": {
+        "Nugroho Adi Saputra": 12.69,
+        "Noppri Shein Damanik": 33.07,
+        "Feri Ardiansya": 17.91,
+        "Devi Oktavia": 2.56
+      }
+    },
+    {
+      "date": "2026-10-16",
+      "sales": {
+        "Nugroho Adi Saputra": 13.76,
+        "Rio Vanero": 14.36,
+        "Noppri Shein Damanik": 33.1,
+        "Desfirlia Iqlima": 0.71,
+        "Feri Ardiansya": 26.72,
+        "Devi Oktavia": 27.47
+      }
+    },
+    {
+      "date": "2026-10-18",
+      "sales": {
+        "Nugroho Adi Saputra": 13.76,
+        "Noppri Shein Damanik": 33.1,
+        "Feri Ardiansya": 26.72,
+        "Devi Oktavia": 27.47
+      }
+    },
+    {
+      "date": "2026-10-24",
+      "sales": {
+        "Nugroho Adi Saputra": 13.76,
+        "Noppri Shein Damanik": 33.1,
+        "Feri Ardiansya": 26.72,
+        "Devi Oktavia": 27.47
+      }
+    },
+    {
+      "date": "2026-10-25",
+      "sales": {
+        "Nugroho Adi Saputra": 13.76,
+        "Noppri Shein Damanik": 33.1,
+        "Feri Ardiansya": 26.72,
+        "Devi Oktavia": 27.47
+      }
+    },
+    {
+      "date": "2026-10-31",
+      "sales": {
+        "Nugroho Adi Saputra": 14.36,
+        "Noppri Shein Damanik": 33.1,
+        "Feri Ardiansya": 26.72,
+        "Devi Oktavia": 45.35
+      }
+    },
+    {
+      "date": "2026-11-01",
+      "sales": {
+        "Nugroho Adi Saputra": 14.36,
+        "Noppri Shein Damanik": 33.1,
+        "Feri Ardiansya": 26.72,
+        "Devi Oktavia": 45.35
+      }
+    },
+    {
+      "date": "2026-11-07",
+      "sales": {
+        "Nugroho Adi Saputra": 14.36,
+        "Noppri Shein Damanik": 33.1,
+        "Feri Ardiansya": 26.72,
+        "Devi Oktavia": 45.35
+      }
+    }
+  ],
+  "Reg West Java": [
+    {
+      "date": "2026-08-14",
+      "sales": {
+        "Nur'aida Hasya": 51.2,
+        "Dio Kharisma Pratiwi": 34.3,
+        "Nopriyadi": 14.5,
+        "Wibi Cempaka Husna": 94.9,
+        "Derajat Setiawan": 20.6,
+        "Risky Nur Octaviani": 11.2
+      }
+    },
+    {
+      "date": "2026-08-21",
+      "sales": {
+        "Nur'aida Hasya": 51.9,
+        "Dio Kharisma Pratiwi": 34.3,
+        "Nopriyadi": 14.5,
+        "Wibi Cempaka Husna": 95.3,
+        "Derajat Setiawan": 20.6,
+        "Risky Nur Octaviani": 13.9
+      }
+    },
+    {
+      "date": "2026-08-28",
+      "sales": {
+        "Nur'aida Hasya": 52.8,
+        "Dio Kharisma Pratiwi": 36.7,
+        "Nopriyadi": 15.1,
+        "Wibi Cempaka Husna": 95.3,
+        "Derajat Setiawan": 20.6,
+        "Risky Nur Octaviani": 14.2
+      }
+    },
+    {
+      "date": "2026-09-01",
+      "sales": {
+        "Nur'aida Hasya": 58.9,
+        "Dio Kharisma Pratiwi": 36.7,
+        "Nopriyadi": 15.1,
+        "Wibi Cempaka Husna": 114.9,
+        "Derajat Setiawan": 20.6,
+        "Risky Nur Octaviani": 14.2
+      }
+    },
+    {
+      "date": "2026-09-03",
+      "sales": {
+        "Nur'aida Hasya": 58.9,
+        "Dio Kharisma Pratiwi": 36.7,
+        "Nopriyadi": 15.1,
+        "Wibi Cempaka Husna": 114.9,
+        "Derajat Setiawan": 20.6,
+        "Risky Nur Octaviani": 14.2
+      }
+    },
+    {
+      "date": "2026-09-06",
+      "sales": {
+        "Nur'aida Hasya": 58.9,
+        "Dio Kharisma Pratiwi": 36.7,
+        "Nopriyadi": 15.1,
+        "Wibi Cempaka Husna": 114.9,
+        "Derajat Setiawan": 20.6,
+        "Risky Nur Octaviani": 14.2
+      }
+    },
+    {
+      "date": "2026-09-13",
+      "sales": {
+        "Nur'aida Hasya": 59.2,
+        "Dio Kharisma Pratiwi": 37.0,
+        "Nopriyadi": 15.1,
+        "Wibi Cempaka Husna": 115.5,
+        "Derajat Setiawan": 20.6,
+        "Risky Nur Octaviani": 14.2
+      }
+    },
+    {
+      "date": "2026-09-15",
+      "sales": {
+        "Nur'aida Hasya": 59.23,
+        "Dio Kharisma Pratiwi": 37.05,
+        "Nopriyadi": 15.05,
+        "Wibi Cempaka Husna": 115.47,
+        "Derajat Setiawan": 20.57,
+        "Risky Nur Octaviani": 14.2
+      }
+    },
+    {
+      "date": "2026-09-19",
+      "sales": {
+        "Nur'aida Hasya": 59.27,
+        "Dio Kharisma Pratiwi": 37.18,
+        "Nopriyadi": 15.05,
+        "Wibi Cempaka Husna": 115.47,
+        "Derajat Setiawan": 20.57,
+        "Risky Nur Octaviani": 14.2
+      }
+    },
+    {
+      "date": "2026-09-20",
+      "sales": {
+        "Nur'aida Hasya": 59.27,
+        "Dio Kharisma Pratiwi": 37.18,
+        "Nopriyadi": 15.05,
+        "Wibi Cempaka Husna": 115.47,
+        "Derajat Setiawan": 20.57,
+        "Risky Nur Octaviani": 14.2
+      }
+    },
+    {
+      "date": "2026-10-03",
+      "sales": {
+        "Nur'aida Hasya": 60.35,
+        "Dio Kharisma Pratiwi": 40.12,
+        "Nopriyadi": 15.05,
+        "Wibi Cempaka Husna": 115.47,
+        "Derajat Setiawan": 21.08,
+        "Risky Nur Octaviani": 14.41
+      }
+    },
+    {
+      "date": "2026-10-04",
+      "sales": {
+        "Nur'aida Hasya": 60.35,
+        "Dio Kharisma Pratiwi": 40.12,
+        "Nopriyadi": 15.05,
+        "Wibi Cempaka Husna": 115.47,
+        "Derajat Setiawan": 21.08,
+        "Risky Nur Octaviani": 14.41
+      }
+    },
+    {
+      "date": "2026-10-09",
+      "sales": {
+        "Nur'aida Hasya": 60.69,
+        "Dio Kharisma Pratiwi": 40.12,
+        "Nopriyadi": 15.05,
+        "Wibi Cempaka Husna": 115.87,
+        "Derajat Setiawan": 21.4,
+        "Risky Nur Octaviani": 15.07
+      }
+    },
+    {
+      "date": "2026-10-11",
+      "sales": {
+        "Nur'aida Hasya": 60.69,
+        "Dio Kharisma Pratiwi": 40.12,
+        "Nopriyadi": 15.05,
+        "Wibi Cempaka Husna": 115.87,
+        "Derajat Setiawan": 21.4,
+        "Risky Nur Octaviani": 15.07
+      }
+    },
+    {
+      "date": "2026-10-16",
+      "sales": {
+        "Nur'aida Hasya": 60.83,
+        "Dio Kharisma Pratiwi": 40.14,
+        "Nopriyadi": 15.05,
+        "Wibi Cempaka Husna": 115.87,
+        "Derajat Setiawan": 21.4,
+        "Risky Nur Octaviani": 15.81
+      }
+    },
+    {
+      "date": "2026-10-18",
+      "sales": {
+        "Nur'aida Hasya": 60.83,
+        "Dio Kharisma Pratiwi": 40.14,
+        "Nopriyadi": 15.05,
+        "Wibi Cempaka Husna": 115.87,
+        "Derajat Setiawan": 21.4,
+        "Risky Nur Octaviani": 15.81
+      }
+    },
+    {
+      "date": "2026-10-23",
+      "sales": {
+        "Nur'aida Hasya": 62.97,
+        "Dio Kharisma Pratiwi": 40.14,
+        "Nopriyadi": 15.35,
+        "Wibi Cempaka Husna": 122.47,
+        "Derajat Setiawan": 21.4,
+        "Risky Nur Octaviani": 15.81
+      }
+    },
+    {
+      "date": "2026-10-25",
+      "sales": {
+        "Nur'aida Hasya": 62.97,
+        "Dio Kharisma Pratiwi": 40.14,
+        "Nopriyadi": 15.35,
+        "Wibi Cempaka Husna": 122.47,
+        "Derajat Setiawan": 21.4,
+        "Risky Nur Octaviani": 15.81
+      }
+    },
+    {
+      "date": "2026-10-31",
+      "sales": {
+        "Nur'aida Hasya": 63.06,
+        "Dio Kharisma Pratiwi": 40.39,
+        "Wibi Cempaka Husna": 122.47,
+        "Derajat Setiawan": 21.4,
+        "Risky Nur Octaviani": 15.87
+      }
+    },
+    {
+      "date": "2026-11-01",
+      "sales": {
+        "Nur'aida Hasya": 63.06,
+        "Dio Kharisma Pratiwi": 40.39,
+        "Wibi Cempaka Husna": 122.47,
+        "Derajat Setiawan": 21.4,
+        "Risky Nur Octaviani": 15.87
+      }
+    },
+    {
+      "date": "2026-11-02",
+      "sales": {
+        "Nur'aida Hasya": 63.06,
+        "Wibi Cempaka Husna": 122.47,
+        "Dio Kharisma Pratiwi": 40.4,
+        "Derajat Setiawan": 21.4,
+        "Risky Nur Octaviani": 15.87
+      }
+    },
+    {
+      "date": "2026-11-07",
+      "sales": {
+        "Nur'aida Hasya": 63.06,
+        "Dio Kharisma Pratiwi": 40.4,
+        "Wibi Cempaka Husna": 122.47,
+        "Derajat Setiawan": 21.69,
+        "Risky Nur Octaviani": 15.87
+      }
+    },
+    {
+      "timestamp": "2026-11-14T09:46:01",
+      "section_1": [
+        {
+          "name": "Nuraida Hasya",
+          "role": "head",
+          "ach_rp": 5044.7,
+          "ach_pct": 63.06,
+          "gap_rp": -2955.3,
+          "leads_rp": 1560.0,
+          "vs_gap_pct": 52.79,
+          "cr_pct": 25.6
+        },
+        {
+          "name": "Dio Kharisma",
+          "ach_rp": 1010.1,
+          "ach_pct": 40.4,
+          "gap_rp": -1489.9,
+          "leads_rp": 117.6,
+          "vs_gap_pct": 7.9,
+          "cr_pct": 28.6
+        },
+        {
+          "name": "Wibi Cempaka",
+          "ach_rp": 3061.7,
+          "ach_pct": 122.47,
+          "gap_rp": 561.7,
+          "leads_rp": 703.4,
+          "vs_gap_pct": 225.21,
+          "cr_pct": 42.4
+        },
+        {
+          "name": "Derajat Setiawan",
+          "ach_rp": 433.8,
+          "ach_pct": 21.69,
+          "gap_rp": -1566.2,
+          "leads_rp": 485.9,
+          "vs_gap_pct": 31.02,
+          "cr_pct": 22.2
+        },
+        {
+          "name": "Risky Nur",
+          "ach_rp": 238.0,
+          "ach_pct": 15.87,
+          "gap_rp": -1262.0,
+          "leads_rp": 80.9,
+          "vs_gap_pct": 6.41,
+          "cr_pct": 16.1
+        }
+      ],
+      "pipeline_2026": {
+        "otc": 11005.8,
+        "mrc": 424.0,
+        "blank": 0,
+        "total": 11429.8,
+        "committed": 1050.1,
+        "best_case": 5805.5,
+        "hot_lead": 4574.3
+      },
+      "pipeline_2027": {
+        "total": 12229.2,
+        "by_month": {
+          "JAN": 12229.2
+        }
+      },
+      "date": "2026-11-14",
+      "sales": {
+        "Nuraida Hasya": 63.06,
+        "Dio Kharisma": 40.4,
+        "Wibi Cempaka": 122.47,
+        "Derajat Setiawan": 21.69,
+        "Risky Nur": 15.87
+      }
+    }
+  ],
+  "Regional": [
+    {
+      "date": "2026-10-06",
+      "sales": {
+        "Nur'aida Hasya": 60.5,
+        "Ibnu Malik": 17.78,
+        "Kumoro Darumoyo": 10.9,
+        "Nugroho Adi Saputra": 12.69,
+        "Ibnu Malik - K": 23.29,
+        "Fahmi Ainun Nadjib": 8.97,
+        "Ibnu Malik - S": 5.13
+      }
+    }
+  ],
+  "Retail": [
+    {
+      "date": "2026-08-14",
+      "sales": {
+        "Harry Nugroho": 35.9,
+        "Putri Annisa": 45.1
+      }
+    },
+    {
+      "date": "2026-08-28",
+      "sales": {
+        "Harry Nugroho": 38.14,
+        "Putri Annisa": 46.97
+      }
+    },
+    {
+      "date": "2026-08-31",
+      "sales": {
+        "Harry Nugroho": 37.95,
+        "Putri Annisa": 46.97
+      }
+    },
+    {
+      "date": "2026-09-01",
+      "sales": {
+        "Harry Nugroho": 38.31,
+        "Putri Annisa": 46.98
+      }
+    },
+    {
+      "date": "2026-09-11",
+      "sales": {
+        "Putri Annisa": 48.27
+      }
+    },
+    {
+      "date": "2026-09-18",
+      "sales": {
+        "Harry Nugroho": 40.37,
+        "Putri Annisa": 48.97
+      }
+    },
+    {
+      "date": "2026-10-03",
+      "sales": {
+        "Harry Nugroho": 42.49,
+        "Putri Annisa": 50.39
+      }
+    },
+    {
+      "date": "2026-10-04",
+      "sales": {
+        "Putri Annisa": 50.39
+      }
+    },
+    {
+      "date": "2026-10-09",
+      "sales": {
+        "Harry Nugroho": 44.03,
+        "Putri Annisa": 52.19
+      }
+    },
+    {
+      "date": "2026-10-11",
+      "sales": {
+        "Harry Nugroho": 44.03,
+        "Putri Annisa": 52.19
+      }
+    },
+    {
+      "date": "2026-10-12",
+      "sales": {
+        "Harry Nugroho": 44.09,
+        "Putri Annisa": 52.19
+      }
+    },
+    {
+      "date": "2026-10-16",
+      "sales": {
+        "Harry Nugroho": 45.61,
+        "Putri Annisa": 52.68
+      }
+    },
+    {
+      "date": "2026-10-23",
+      "sales": {
+        "Harry Nugroho": 47.05,
+        "Putri Annisa": 52.68
+      }
+    },
+    {
+      "date": "2026-10-30",
+      "sales": {
+        "Harry Nugroho": 47.49,
+        "Putri Annisa": 53.37
+      }
+    },
+    {
+      "date": "2026-10-31",
+      "sales": {
+        "Harry Nugroho": 47.49,
+        "Putri Annisa": 53.37
+      }
+    },
+    {
+      "date": "2026-11-06",
+      "sales": {
+        "Harry Nugroho": 48.22,
+        "Putri Annisa": 53.41
+      }
+    },
+    {
+      "date": "2026-11-07",
+      "sales": {
+        "Harry Nugroho": 48.22,
+        "Putri Annisa": 53.41
+      }
+    },
+    {
+      "date": "2026-11-13",
+      "sales": {
+        "Harry Nugroho": 48.58
+      }
+    },
+    {
+      "date": "2026-11-14",
+      "sales": {
+        "Harry Nugroho": 48.58,
+        "Putri Annisa": 53.15
+      }
+    },
+    {
+      "date": "2026-11-16",
+      "sales": {
+        "Harry Nugroho": 48.6
+      }
+    },
+    {
+      "date": "2026-11-17",
+      "sales": {
+        "Harry Nugroho": 49.48
+      }
+    }
+  ],
+  "Retail & SMB": [
+    {
+      "date": "2026-08-21",
+      "sales": {
+        "Harry Nugroho": 37.24,
+        "Thalita Dyandra Larasati": 20.53,
+        "Andris Rismana": 41.01,
+        "Ananda Vidya Puspita": 35.77,
+        "Andika Sefri Mulya": 37.08
+      }
+    },
+    {
+      "date": "2026-09-06",
+      "sales": {
+        "Harry Nugroho": 39.12,
+        "Putri Annisa": 48.16,
+        "Thalita Dyandra Larasati": 21.21,
+        "Andris Rismana": 43.07,
+        "Ananda Vidya Puspita": 39.0,
+        "Andika Sefri Mulya": 37.79
+      }
+    }
+  ],
+  "SMB": [
+    {
+      "date": "2026-08-28",
+      "sales": {
+        "Thalita Dyandra Larasati": 20.86,
+        "Andris Rismana": 43.12,
+        "Ananda Vidya Puspita": 35.99,
+        "Andika Sefri Mulya": 37.61
+      }
+    },
+    {
+      "date": "2026-09-27",
+      "sales": {
+        "Thalita Dyandra Larasati": 24.15,
+        "Andris Rismana": 47.42,
+        "Ananda Vidya Puspita": 40.89,
+        "Andika Sefri Mulya": 40.52
+      }
+    },
+    {
+      "date": "2026-09-30",
+      "sales": {
+        "Thalita Dyandra Larasati": 24.15,
+        "Andris Rismana": 47.97,
+        "Ananda Vidya Puspita": 41.12,
+        "Andika Sefri Mulya": 40.77
+      }
+    },
+    {
+      "date": "2026-10-03",
+      "sales": {
+        "Thalita Dyandra Larasati": 25.38,
+        "Andris Rismana": 48.54,
+        "Ananda Vidya Puspita": 41.13,
+        "Andika Sefri Mulya": 41.17
+      }
+    },
+    {
+      "date": "2026-10-06",
+      "sales": {
+        "Andris Rismana": 48.54,
+        "Andika Sefri Mulya": 41.17,
+        "Ananda Vidya Puspita": 41.13,
+        "Thalita Dyandra Larasati": 26.92
+      }
+    },
+    {
+      "date": "2026-10-09",
+      "sales": {
+        "Andris Rismana": 50.49,
+        "Andika Sefri Mulya": 41.54,
+        "Ananda Vidya Puspita": 42.11,
+        "Thalita Dyandra Larasati": 28.38
+      }
+    },
+    {
+      "date": "2026-10-11",
+      "sales": {
+        "Andris Rismana": 50.74,
+        "Andika Sefri Mulya": 41.64,
+        "Ananda Vidya Puspita": 42.11,
+        "Thalita Dyandra Larasati": 28.38
+      }
+    },
+    {
+      "date": "2026-10-12",
+      "sales": {
+        "Andris Rismana": 50.74,
+        "Andika Sefri Mulya": 41.64,
+        "Ananda Vidya Puspita": 42.11,
+        "Thalita Dyandra Larasati": 28.38
+      }
+    },
+    {
+      "date": "2026-10-18",
+      "sales": {
+        "Andris Rismana": 50.96,
+        "Andika Sefri Mulya": 45.99,
+        "Ananda Vidya Puspita": 43.12,
+        "Thalita Dyandra Larasati": 30.18
+      }
+    },
+    {
+      "date": "2026-10-23",
+      "sales": {
+        "Andris Rismana": 52.18,
+        "Andika Sefri Mulya": 47.33,
+        "Ananda Vidya Puspita": 44.07,
+        "Thalita Dyandra Larasati": 35.29
+      }
+    },
+    {
+      "date": "2026-10-25",
+      "sales": {
+        "Andris Rismana": 52.18,
+        "Andika Sefri Mulya": 47.33,
+        "Ananda Vidya Puspita": 44.07,
+        "Thalita Dyandra Larasati": 35.29
+      }
+    },
+    {
+      "date": "2026-10-31",
+      "sales": {
+        "Andris Rismana": 52.67,
+        "Andika Sefri Mulya": 47.71,
+        "Ananda Vidya Puspita": 44.19,
+        "Thalita Dyandra Larasati": 35.76
+      }
+    },
+    {
+      "date": "2026-11-01",
+      "sales": {
+        "Andris Rismana": 52.67,
+        "Andika Sefri Mulya": 47.71,
+        "Ananda Vidya Puspita": 44.19,
+        "Thalita Dyandra Larasati": 35.76
+      }
+    },
+    {
+      "date": "2026-11-07",
+      "sales": {
+        "Andris Rismana": 53.65,
+        "Andika Sefri Mulya": 49.89,
+        "Ananda Vidya Puspita": 44.19,
+        "Thalita Dyandra Larasati": 36.32
+      }
+    },
+    {
+      "date": "2026-11-14",
+      "sales": {
+        "Andris Rismana": 54.14,
+        "Andika Sefri Mulya": 50.29,
+        "Ananda Vidya Puspita": 44.78,
+        "Thalita Dyandra Larasati": 37.21
+      },
+      "cr_all": 36.8,
+      "pipeline_2026_total": 9194.7,
+      "pipeline_2027_total": 282.1
+    },
+    {
+      "timestamp": "2026-11-16T08:26:18",
+      "section_1": [
+        {
+          "name": "Andris Rismana",
+          "territory": "Barat",
+          "ach_pct": 54.14,
+          "ach_rp": 1353.6,
+          "gap": -1146.4,
+          "lop": 461.4,
+          "vs_gap": 40.2,
+          "cr": 45.3,
+          "total_po": 478
+        },
+        {
+          "name": "Andika Sefri Mulya",
+          "territory": "Selatan",
+          "ach_pct": 50.29,
+          "ach_rp": 1257.3,
+          "gap": -1242.7,
+          "lop": 276.2,
+          "vs_gap": 22.2,
+          "cr": 40.0,
+          "total_po": 247
+        },
+        {
+          "name": "Ananda Vidya Puspita",
+          "territory": "Timur",
+          "ach_pct": 44.78,
+          "ach_rp": 1119.4,
+          "gap": -1380.6,
+          "lop": 631.6,
+          "vs_gap": 45.7,
+          "cr": 36.4,
+          "total_po": 210
+        },
+        {
+          "name": "Thalita Dyandra Larasati",
+          "territory": "Utara",
+          "ach_pct": 37.21,
+          "ach_rp": 656.0,
+          "gap": -1106.8,
+          "lop": 282.4,
+          "vs_gap": 25.5,
+          "cr": 45.9,
+          "total_po": 98
+        }
+      ],
+      "cr_all": 41.5,
+      "pipeline_2026": 5175.5,
+      "pipeline_2027": 0,
+      "date": "2026-11-16",
+      "sales": {
+        "Andris Rismana": 54.14,
+        "Andika Sefri Mulya": 50.29,
+        "Ananda Vidya Puspita": 44.78,
+        "Thalita Dyandra Larasati": 37.21
+      }
+    }
+  ],
+  "SMB Bag Barat": [
+    {
+      "date": "2026-09-06",
+      "sales": {
+        "Andris Rismana": 43.07,
+        "Zul Fahmi Effendy": 32.85,
+        "Margaret Purnamasari": 23.6,
+        "Muhammad Farhan": 21.39,
+        "Muhammad Farras Yogantara": 20.9,
+        "Nurhayah": 0.0
+      }
+    },
+    {
+      "date": "2026-09-13",
+      "sales": {
+        "Andris Rismana": 44.8,
+        "Zul Fahmi Effendy": 36.12,
+        "Margaret Purnamasari": 23.82,
+        "Muhammad Farhan": 21.39,
+        "Muhammad Farras Yogantara": 21.38,
+        "Nurhayah": 2.75
+      }
+    },
+    {
+      "date": "2026-09-18",
+      "sales": {
+        "Andris Rismana": 45.17
+      }
+    },
+    {
+      "date": "2026-09-20",
+      "sales": {
+        "Andris Rismana": 45.34,
+        "Zul Fahmi Effendy": 36.12,
+        "Margaret Purnamasari": 25.04,
+        "Muhammad Farhan": 21.99,
+        "Muhammad Farras Yogantara": 21.38,
+        "Nurhayah": 3.48
+      }
+    },
+    {
+      "date": "2026-09-27",
+      "sales": {
+        "Andris Rismana": 47.42,
+        "Zul Fahmi Effendy": 36.12,
+        "Margaret Purnamasari": 25.04,
+        "Muhammad Farhan": 25.34,
+        "Muhammad Farras Yogantara": 21.38,
+        "Nurhayah": 35.28
+      }
+    },
+    {
+      "date": "2026-10-04",
+      "sales": {
+        "Andris Rismana": 48.54,
+        "Zul Fahmi Effendy": 36.12,
+        "Margaret Purnamasari": 25.04,
+        "Muhammad Farhan": 27.37,
+        "Muhammad Farras Yogantara": 23.34,
+        "Nurhayah": 35.28
+      }
+    },
+    {
+      "date": "2026-10-11",
+      "sales": {
+        "Andris Rismana": 50.49,
+        "Zul Fahmi Effendy": 40.33,
+        "Margaret Purnamasari": 25.41,
+        "Muhammad Farhan": 27.37,
+        "Muhammad Farras Yogantara": 23.34
+      }
+    },
+    {
+      "date": "2026-10-18",
+      "sales": {
+        "Andris Rismana": 50.96,
+        "Zul Fahmi Effendy": 40.33,
+        "Margaret Purnamasari": 30.29,
+        "Muhammad Farhan": 27.37,
+        "Muhammad Farras Yogantara": 24.64
+      }
+    },
+    {
+      "date": "2026-10-25",
+      "sales": {
+        "Andris Rismana": 52.18,
+        "Zul Fahmi Effendy": 40.59,
+        "Margaret Purnamasari": 33.27,
+        "Muhammad Farhan": 27.37,
+        "Muhammad Farras Yogantara": 25.47,
+        "Jessica Christyanti": 2.07
+      }
+    },
+    {
+      "date": "2026-11-01",
+      "sales": {
+        "Andris Rismana": 52.67,
+        "Zul Fahmi Effendy": 40.59,
+        "Margaret Purnamasari": 34.7,
+        "Muhammad Farhan": 27.37,
+        "Muhammad Farras Yogantara": 25.78,
+        "Jessica Christyanti": 2.07
+      }
+    },
+    {
+      "date": "2026-11-08",
+      "sales": {
+        "Andris Rismana": 53.65,
+        "Zul Fahmi Effendy": 40.59,
+        "Margaret Purnamasari": 35.53,
+        "Muhammad Farhan": 27.68,
+        "Muhammad Farras Yogantara": 26.17,
+        "Jessica Christyanti": 27.72
+      }
+    }
+  ],
+  "SMB Bag Selatan": [
+    {
+      "date": "2026-09-02",
+      "sales": {
+        "Andika Sefri Mulya": 37.79,
+        "Dwi Octa Auliani": 68.28,
+        "Reza Pahlepi": 28.08,
+        "Tri Fitriani": 22.36
+      }
+    },
+    {
+      "date": "2026-09-03",
+      "sales": {
+        "Andika Sefri Mulya": 37.69,
+        "Dwi Octa Auliani": 68.28,
+        "Reza Pahlepi": 28.08,
+        "Tri Fitriani": 21.71,
+        "Enif Mayora Kasim": 1.42,
+        "Afrizal Iman Syaefullah": 0.0
+      }
+    },
+    {
+      "date": "2026-09-06",
+      "sales": {
+        "Andika Sefri Mulya": 37.79,
+        "Dwi Octa Auliani": 68.5,
+        "Reza Pahlepi": 28.08,
+        "Tri Fitriani": 21.71,
+        "Enif Mayora Kasim": 2.13,
+        "Afrizal Iman Syaefullah": 0.0
+      }
+    },
+    {
+      "date": "2026-09-13",
+      "sales": {
+        "Andika Sefri Mulya": 39.37,
+        "Dwi Octa Auliani": 70.44,
+        "Reza Pahlepi": 28.53,
+        "Tri Fitriani": 22.08,
+        "Enif Mayora Kasim": 15.71,
+        "Afrizal Iman Syaefullah": 2.08
+      }
+    },
+    {
+      "date": "2026-09-18",
+      "sales": {
+        "Andika Sefri Mulya": 40.05
+      }
+    },
+    {
+      "date": "2026-09-20",
+      "sales": {
+        "Andika Sefri Mulya": 40.23,
+        "Dwi Octa Auliani": 70.44,
+        "Reza Pahlepi": 30.51,
+        "Tri Fitriani": 22.74,
+        "Enif Mayora Kasim": 17.1,
+        "Afrizal Iman Syaefullah": 3.56
+      }
+    },
+    {
+      "date": "2026-09-27",
+      "sales": {
+        "Andika Sefri Mulya": 40.52,
+        "Dwi Octa Auliani": 70.44,
+        "Reza Pahlepi": 30.71,
+        "Tri Fitriani": 23.2,
+        "Enif Mayora Kasim": 18.09,
+        "Afrizal Iman Syaefullah": 5.05
+      }
+    },
+    {
+      "date": "2026-09-28",
+      "sales": {
+        "Andika Sefri Mulya": 40.52,
+        "Dwi Octa Auliani": 70.44,
+        "Reza Pahlepi": 30.71,
+        "Tri Fitriani": 23.2,
+        "Enif Mayora Kasim": 18.09,
+        "Afrizal Iman Syaefullah": 5.05
+      }
+    },
+    {
+      "date": "2026-09-30",
+      "sales": {
+        "Andika Sefri Mulya": 41.17,
+        "Dwi Octa Auliani": 70.71,
+        "Reza Pahlepi": 31.0,
+        "Tri Fitriani": 24.61,
+        "Enif Mayora Kasim": 18.48,
+        "Afrizal Iman Syaefullah": 7.05
+      }
+    },
+    {
+      "date": "2026-10-04",
+      "sales": {
+        "Andika Sefri Mulya": 41.17,
+        "Dwi Octa Auliani": 70.71,
+        "Reza Pahlepi": 31.0,
+        "Tri Fitriani": 24.61,
+        "Enif Mayora Kasim": 18.48,
+        "Afrizal Iman Syaefullah": 7.05
+      }
+    },
+    {
+      "date": "2026-10-11",
+      "sales": {
+        "Andika Sefri Mulya": 41.54,
+        "Dwi Octa Auliani": 70.95,
+        "Reza Pahlepi": 31.25,
+        "Tri Fitriani": 24.89,
+        "Enif Mayora Kasim": 20.39,
+        "Afrizal Iman Syaefullah": 8.63
+      }
+    },
+    {
+      "date": "2026-10-16",
+      "sales": {
+        "Andika Sefri Mulya": 45.99,
+        "Dwi Octa Auliani": 84.96,
+        "Reza Pahlepi": 31.66,
+        "Tri Fitriani": 25.01,
+        "Enif Mayora Kasim": 21.59,
+        "Afrizal Iman Syaefullah": 17.28
+      }
+    },
+    {
+      "date": "2026-10-18",
+      "sales": {
+        "Andika Sefri Mulya": 45.99,
+        "Dwi Octa Auliani": 84.96,
+        "Reza Pahlepi": 31.66,
+        "Tri Fitriani": 25.01,
+        "Enif Mayora Kasim": 21.59,
+        "Afrizal Iman Syaefullah": 17.28
+      }
+    },
+    {
+      "date": "2026-10-25",
+      "sales": {
+        "Andika Sefri Mulya": 47.33,
+        "Dwi Octa Auliani": 84.96,
+        "Reza Pahlepi": 35.64,
+        "Tri Fitriani": 25.01,
+        "Enif Mayora Kasim": 23.14,
+        "Afrizal Iman Syaefullah": 21.33
+      }
+    },
+    {
+      "date": "2026-11-08",
+      "members": {
+        "Andika Sefri Mulya": {
+          "ach_pct": 49.9,
+          "ach_rp": 1247.29,
+          "role": "head"
+        },
+        "Dwi Octa Auliani": {
+          "ach_pct": 87.4,
+          "ach_rp": 611.48
+        },
+        "Reza Pahlepi": {
+          "ach_pct": 37.6,
+          "ach_rp": 262.94
+        },
+        "Tri Fitriani": {
+          "ach_pct": 26.6,
+          "ach_rp": 186.0
+        },
+        "Enif Mayora Kasim": {
+          "ach_pct": 37.3,
+          "ach_rp": 50.2
+        },
+        "Afrizal Iman Syaefullah": {
+          "ach_pct": 25.5,
+          "ach_rp": 22.9
+        }
+      },
+      "sales": {
+        "Andika Sefri Mulya": 49.9,
+        "Dwi Octa Auliani": 87.4,
+        "Reza Pahlepi": 37.6,
+        "Tri Fitriani": 26.6,
+        "Enif Mayora Kasim": 37.3,
+        "Afrizal Iman Syaefullah": 25.5
+      }
+    },
+    {
+      "date": "2026-11-16",
+      "members": {
+        "Andika Sefri Mulya": {
+          "ach_pct": 50.3,
+          "ach_rp": 1257.3,
+          "role": "head"
+        },
+        "Dwi Octa Auliani": {
+          "ach_pct": 87.4,
+          "ach_rp": 611.5
+        },
+        "Reza Pahlepi": {
+          "ach_pct": 37.6,
+          "ach_rp": 262.9
+        },
+        "Tri Fitriani": {
+          "ach_pct": 27.1,
+          "ach_rp": 189.6
+        },
+        "Enif Mayora Kasim": {
+          "ach_pct": 42.0,
+          "ach_rp": 56.5
+        },
+        "Afrizal Iman Syaefullah": {
+          "ach_pct": 25.5,
+          "ach_rp": 22.9
+        }
+      },
+      "sales": {
+        "Andika Sefri Mulya": 50.3,
+        "Dwi Octa Auliani": 87.4,
+        "Reza Pahlepi": 37.6,
+        "Tri Fitriani": 27.1,
+        "Enif Mayora Kasim": 42.0,
+        "Afrizal Iman Syaefullah": 25.5
+      }
+    }
+  ],
+  "SMB Bag Timur": [
+    {
+      "date": "2026-08-14",
+      "sales": {
+        "Carissa Isaura": 21.6,
+        "Rahmania Yulia Fatmawati": 9.0,
+        "Rahel Anggun Pramita": 79.5,
+        "Maliki Naufal Rabbani": 0.0
+      }
+    },
+    {
+      "date": "2026-09-01",
+      "sales": {
+        "Ananda Vidya Puspita": 37.89,
+        "Carissa Isaura": 22.59,
+        "Rahmania Yulia Fatmawati": 10.12,
+        "Rahel Anggun Pramita": 85.15,
+        "Maliki Naufal Rabbani": 0.0
+      }
+    },
+    {
+      "date": "2026-09-06",
+      "sales": {
+        "Ananda Vidya Puspita": 39.0,
+        "Carissa Isaura": 22.59,
+        "Rahmania Yulia Fatmawati": 10.12,
+        "Rahel Anggun Pramita": 85.58,
+        "Maliki Naufal Rabbani": 1.05,
+        "Ridho Ardiansyah": 17.37
+      }
+    },
+    {
+      "date": "2026-09-13",
+      "sales": {
+        "Ananda Vidya Puspita": 39.38,
+        "Carissa Isaura": 22.59,
+        "Rahmania Yulia Fatmawati": 10.27,
+        "Rahel Anggun Pramita": 86.77,
+        "Maliki Naufal Rabbani": 1.05,
+        "Ridho Ardiansyah": 17.37
+      }
+    },
+    {
+      "date": "2026-09-18",
+      "sales": {
+        "Ananda Vidya Puspita": 39.44
+      }
+    },
+    {
+      "date": "2026-09-20",
+      "sales": {
+        "Ananda Vidya Puspita": 39.79,
+        "Carissa Isaura": 23.0,
+        "Rahmania Yulia Fatmawati": 10.5,
+        "Rahel Anggun Pramita": 87.49,
+        "Maliki Naufal Rabbani": 1.05,
+        "Ridho Ardiansyah": 17.37
+      }
+    },
+    {
+      "date": "2026-09-27",
+      "sales": {
+        "Ananda Vidya Puspita": 40.89,
+        "Carissa Isaura": 23.35,
+        "Rahmania Yulia Fatmawati": 10.89,
+        "Rahel Anggun Pramita": 87.49,
+        "Maliki Naufal Rabbani": 13.05,
+        "Ridho Ardiansyah": 21.5
+      }
+    },
+    {
+      "date": "2026-10-04",
+      "sales": {
+        "Ananda Vidya Puspita": 41.13,
+        "Carissa Isaura": 23.38,
+        "Rahmania Yulia Fatmawati": 10.89,
+        "Rahel Anggun Pramita": 87.73,
+        "Maliki Naufal Rabbani": 14.53,
+        "Ridho Ardiansyah": 23.02
+      }
+    },
+    {
+      "date": "2026-10-11",
+      "sales": {
+        "Ananda Vidya Puspita": 42.11,
+        "Carissa Isaura": 23.38,
+        "Rahmania Yulia Fatmawati": 10.89,
+        "Rahel Anggun Pramita": 87.61,
+        "Maliki Naufal Rabbani": 14.53,
+        "Ridho Ardiansyah": 41.72
+      }
+    },
+    {
+      "date": "2026-10-18",
+      "sales": {
+        "Ananda Vidya Puspita": 43.12,
+        "Rahel Anggun Pramita": 91.22,
+        "Carissa Isaura": 23.38,
+        "Rahmania Yulia Fatmawati": 10.89,
+        "Ridho Ardiansyah": 41.72,
+        "Maliki Naufal Rabbani": 14.53
+      }
+    },
+    {
+      "date": "2026-10-25",
+      "sales": {
+        "Ananda Vidya Puspita": 44.07,
+        "Rahel Anggun Pramita": 92.11,
+        "Carissa Isaura": 24.09,
+        "Rahmania Yulia Fatmawati": 10.91,
+        "Ridho Ardiansyah": 41.72,
+        "Maliki Naufal Rabbani": 22.79
+      }
+    },
+    {
+      "date": "2026-11-01",
+      "sales": {
+        "Ananda Vidya Puspita": 44.19,
+        "Rahel Anggun Pramita": 92.11,
+        "Carissa Isaura": 24.06,
+        "Rahmania Yulia Fatmawati": 11.36,
+        "Ridho Ardiansyah": 41.72,
+        "Maliki Naufal Rabbani": 22.79
+      }
+    }
+  ],
+  "SMB Bag Utara": [
+    {
+      "date": "2026-08-14",
+      "sales": {
+        "Harry Nugroho": 35.9,
+        "Alamsyah Pangestu": 18.1,
+        "Rivai Al Fatih": 21.8,
+        "Sonia Febrianti": 2.1
+      }
+    },
+    {
+      "date": "2026-08-27",
+      "sales": {
+        "Thalita Dyandra Larasati": 20.7,
+        "Alamsyah Pangestu": 19.1,
+        "Rivai Al Fatih": 22.8,
+        "Sonia Febrianti": 3.3
+      }
+    },
+    {
+      "date": "2026-09-02",
+      "sales": {
+        "Thalita Dyandra Larasati": 20.86,
+        "Alamsyah Pangestu": 19.1,
+        "Rivai Al Fatih": 23.16,
+        "Sonia Febrianti": 3.26,
+        "Nuri Rahmadani": 0.0,
+        "Setyo Aji Pamungkas": 0.0
+      }
+    },
+    {
+      "date": "2026-09-03",
+      "sales": {
+        "Thalita Dyandra Larasati": 21.21,
+        "Alamsyah Pangestu": 20.0,
+        "Rivai Al Fatih": 23.16,
+        "Sonia Febrianti": 3.26,
+        "Nuri Rahmadani": 0.0,
+        "Setyo Aji Pamungkas": 0.0
+      }
+    },
+    {
+      "date": "2026-09-06",
+      "sales": {
+        "Thalita Dyandra Larasati": 21.21,
+        "Alamsyah Pangestu": 20.0,
+        "Rivai Al Fatih": 23.16,
+        "Sonia Febrianti": 3.26,
+        "Nuri Rahmadani": 0.0,
+        "Setyo Aji Pamungkas": 0.0
+      }
+    },
+    {
+      "date": "2026-09-18",
+      "sales": {
+        "Thalita Dyandra Larasati": 21.78
+      }
+    },
+    {
+      "date": "2026-09-20",
+      "sales": {
+        "Thalita Dyandra Larasati": 21.78,
+        "Alamsyah Pangestu": 21.3,
+        "Rivai Al Fatih": 23.16,
+        "Sonia Febrianti": 3.64,
+        "Nuri Rahmadani": 0.0,
+        "Setyo Aji Pamungkas": 0.0
+      }
+    },
+    {
+      "date": "2026-10-04",
+      "sales": {
+        "Thalita Dyandra Larasati": 25.38,
+        "Alamsyah Pangestu": 25.72,
+        "Rivai Al Fatih": 26.24,
+        "Sonia Febrianti": 7.94,
+        "Nuri Rahmadani": 0.17,
+        "Setyo Aji Pamungkas": 0.08
+      }
+    },
+    {
+      "date": "2026-10-11",
+      "sales": {
+        "Thalita Dyandra Larasati": 28.38,
+        "Alamsyah Pangestu": 32.88,
+        "Rivai Al Fatih": 26.24,
+        "Sonia Febrianti": 9.08,
+        "Nuri Rahmadani": 0.17,
+        "Setyo Aji Pamungkas": 0.08
+      }
+    },
+    {
+      "date": "2026-10-18",
+      "sales": {
+        "Thalita Dyandra Larasati": 30.18,
+        "Alamsyah Pangestu": 32.88,
+        "Rivai Al Fatih": 26.24,
+        "Sonia Febrianti": 21.71,
+        "Nuri Rahmadani": 0.17,
+        "Setyo Aji Pamungkas": 1.69
+      }
+    },
+    {
+      "date": "2026-10-25",
+      "sales": {
+        "Thalita Dyandra Larasati": 35.29,
+        "Alamsyah Pangestu": 45.74,
+        "Rivai Al Fatih": 26.24,
+        "Sonia Febrianti": 21.71,
+        "Nuri Rahmadani": 0.17,
+        "Setyo Aji Pamungkas": 1.69
+      }
+    },
+    {
+      "date": "2026-11-01",
+      "sales": {
+        "Thalita Dyandra Larasati": 37.15,
+        "Alamsyah Pangestu": 46.91,
+        "Rivai Al Fatih": 28.48,
+        "Sonia Febrianti": 21.71,
+        "Nuri Rahmadani": 0.17,
+        "Setyo Aji Pamungkas": 1.69
+      }
+    },
+    {
+      "date": "2026-11-08",
+      "sales": {
+        "Thalita Dyandra Larasati": 36.32,
+        "Alamsyah Pangestu": 46.34,
+        "Rivai Al Fatih": 27.42,
+        "Sonia Febrianti": 24.0,
+        "Setyo Aji Pamungkas": 9.77,
+        "Nuri Rahmadani": 2.35
+      }
+    }
+  ],
+  "Telco, Media, & Technology": [
+    {
+      "date": "2026-08-14",
+      "sales": {
+        "Robert Simatupang": 30.8,
+        "Haris Skuarino": 80.0,
+        "Marjan": 33.0,
+        "Meilyana Rusli": 0.3
+      }
+    },
+    {
+      "date": "2026-08-15",
+      "sales": {
+        "Robert Simatupang": 30.8,
+        "Haris Skuarino": 80.0,
+        "Marjan": 33.0,
+        "Meilyana Rusli": 0.3
+      }
+    },
+    {
+      "date": "2026-08-21",
+      "sales": {
+        "Robert Simatupang": 31.3,
+        "Haris Skuarino": 80.0,
+        "Marjan": 34.9,
+        "Meilyana Rusli": 1.3
+      }
+    },
+    {
+      "date": "2026-08-28",
+      "sales": {
+        "Robert Simatupang": 31.3,
+        "Haris Skuarino": 80.05,
+        "Marjan": 34.92,
+        "Revita Mustika Chandra": 8.19,
+        "Meilyana Rusli": 1.27
+      }
+    },
+    {
+      "date": "2026-09-03",
+      "sales": {
+        "Robert Simatupang": 34.57,
+        "Haris Skuarino": 80.05,
+        "Marjan": 49.63,
+        "Meilyana Rusli": 1.27
+      }
+    },
+    {
+      "date": "2026-09-06",
+      "sales": {
+        "Robert Simatupang": 34.57,
+        "Haris Skuarino": 80.05,
+        "Marjan": 49.63,
+        "Meilyana Rusli": 1.27
+      }
+    },
+    {
+      "date": "2026-09-11",
+      "sales": {
+        "Robert Simatupang": 34.74,
+        "Haris Skuarino": 80.05,
+        "Marjan": 50.42,
+        "Meilyana Rusli": 1.27
+      }
+    },
+    {
+      "date": "2026-09-18",
+      "sales": {
+        "Robert Simatupang": 34.79,
+        "Haris Skuarino": 80.23,
+        "Marjan": 50.42,
+        "Meilyana Rusli": 1.27
+      }
+    },
+    {
+      "date": "2026-09-20",
+      "sales": {
+        "Robert Simatupang": 34.79,
+        "Haris Skuarino": 80.23,
+        "Marjan": 50.42,
+        "Meilyana Rusli": 1.27
+      }
+    },
+    {
+      "date": "2026-09-25",
+      "sales": {
+        "Robert Simatupang": 35.57,
+        "Haris Skuarino": 80.23,
+        "Marjan": 50.42,
+        "Meilyana Rusli": 7.34
+      }
+    },
+    {
+      "date": "2026-09-27",
+      "sales": {
+        "Robert Simatupang": 35.57,
+        "Haris Skuarino": 80.23,
+        "Marjan": 50.42,
+        "Meilyana Rusli": 7.34
+      }
+    },
+    {
+      "date": "2026-10-03",
+      "sales": {
+        "Robert Simatupang": 35.59,
+        "Haris Skuarino": 80.3,
+        "Marjan": 50.42,
+        "Meilyana Rusli": 7.34
+      }
+    },
+    {
+      "date": "2026-10-04",
+      "sales": {
+        "Robert Simatupang": 35.59,
+        "Haris Skuarino": 80.3,
+        "Marjan": 50.42,
+        "Meilyana Rusli": 7.34
+      }
+    },
+    {
+      "date": "2026-10-09",
+      "sales": {
+        "Robert Simatupang": 42.96,
+        "Haris Skuarino": 88.15,
+        "Marjan": 61.4,
+        "Meilyana Rusli": 28.87
+      }
+    },
+    {
+      "date": "2026-10-11",
+      "sales": {
+        "Robert Simatupang": 42.96,
+        "Haris Skuarino": 88.15,
+        "Marjan": 61.4,
+        "Meilyana Rusli": 28.87
+      }
+    },
+    {
+      "date": "2026-10-16",
+      "sales": {
+        "Robert Simatupang": 42.96,
+        "Haris Skuarino": 88.15,
+        "Marjan": 61.4,
+        "Meilyana Rusli": 28.91
+      }
+    },
+    {
+      "date": "2026-10-18",
+      "sales": {
+        "Robert Simatupang": 42.96,
+        "Haris Skuarino": 88.15,
+        "Marjan": 61.4,
+        "Meilyana Rusli": 28.91
+      }
+    },
+    {
+      "date": "2026-10-23",
+      "sales": {
+        "Robert Simatupang": 45.29,
+        "Haris Skuarino": 96.37,
+        "Marjan": 61.57,
+        "Meilyana Rusli": 28.95
+      }
+    },
+    {
+      "date": "2026-10-25",
+      "sales": {
+        "Robert Simatupang": 45.29,
+        "Haris Skuarino": 96.37,
+        "Marjan": 61.57,
+        "Meilyana Rusli": 28.95
+      }
+    },
+    {
+      "date": "2026-10-30",
+      "sales": {
+        "Robert Simatupang": 46.62,
+        "Haris Skuarino": 96.37,
+        "Marjan": 64.59,
+        "Meilyana Rusli": 34.14
+      }
+    },
+    {
+      "date": "2026-10-31",
+      "sales": {
+        "Robert Simatupang": 46.62,
+        "Haris Skuarino": 96.37,
+        "Marjan": 64.59,
+        "Meilyana Rusli": 34.14
+      }
+    },
+    {
+      "date": "2026-11-01",
+      "sales": {
+        "Robert Simatupang": 46.62,
+        "Haris Skuarino": 96.37,
+        "Marjan": 64.59,
+        "Meilyana Rusli": 34.14
+      }
+    },
+    {
+      "date": "2026-11-06",
+      "sales": {
+        "Robert Simatupang": 46.83,
+        "Haris Skuarino": 96.37,
+        "Marjan": 64.59,
+        "Meilyana Rusli": 35.77
+      }
+    },
+    {
+      "date": "2026-11-07",
+      "sales": {
+        "Robert Simatupang": 46.83,
+        "Haris Skuarino": 96.37,
+        "Marjan": 64.59,
+        "Meilyana Rusli": 35.77
+      }
+    },
+    {
+      "date": "2026-11-13",
+      "sales": {
+        "Robert Simatupang": 46.83
+      }
+    },
+    {
+      "date": "2026-11-14",
+      "sales": {
+        "Robert Simatupang": 46.83,
+        "Haris Skuarino": 96.37,
+        "Marjan": 64.59,
+        "Meilyana Rusli": 35.77
+      }
+    },
+    {
+      "date": "2026-11-16",
+      "sales": {
+        "Robert Simatupang": 46.83,
+        "Haris Skuarino": 96.37,
+        "Marjan": 64.59,
+        "Meilyana Rusli": 35.77
+      }
+    },
+    {
+      "date": "2026-11-17",
+      "sales": {
+        "Robert Simatupang": 46.83
+      }
+    }
+  ],
+  "SMB All": [
+    {
+      "date": "2026-11-17",
+      "sales": {
+        "Harry Nugroho": 49.48,
+        "Thalita Dyandra Larasati": 37.21,
+        "Andris Rismana": 53.94,
+        "Ananda Vidya Puspita": 45.51,
+        "Andika Sefri Mulya": 50.61
+      }
+    },
+    {
+      "date": "2026-11-18",
+      "sales": {
+        "Harry Nugroho": 49.48,
+        "Thalita Dyandra Larasati": 37.21,
+        "Andris Rismana": 53.94,
+        "Ananda Vidya Puspita": 45.51,
+        "Andika Sefri Mulya": 50.61
+      }
+    }
+  ],
+  "All Team": [
+    {
+      "date": "2026-11-17",
+      "sales": {
+        "Roy Wahana": 18.44,
+        "Robert Simatupang": 46.83,
+        "Hilmadriasti": 119.08,
+        "Dwi Permadi": 28.37,
+        "Harry Nugroho": 49.48,
+        "Thalita Dyandra Larasati": 37.21,
+        "Andris Rismana": 53.94,
+        "Ananda Vidya Puspita": 45.51,
+        "Andika Sefri Mulya": 50.61,
+        "Lazarus Bona Simarmata": 0.0,
+        "Bagas Dirgantara": 0.0
+      }
+    }
+  ],
+  "IT Professional Solution": [
+    {
+      "date": "2026-11-17",
+      "sales": {
+        "Bagas Dirgantara": 0.0
+      }
+    }
+  ],
+  "SMB Utara": [
+    {
+      "date": "2026-11-17",
+      "sales": {
+        "Thalita Dyandra Larasati": 37.21
+      }
+    }
+  ],
+  "SMB Barat": [
+    {
+      "date": "2026-11-17",
+      "sales": {
+        "Andris Rismana": 53.94
+      }
+    }
+  ],
+  "SMB Timur": [
+    {
+      "date": "2026-11-17",
+      "sales": {
+        "Ananda Vidya Puspita": 45.51
+      }
+    }
+  ],
+  "SMB Selatan": [
+    {
+      "date": "2026-11-17",
+      "sales": {
+        "Andika Sefri Mulya": 50.61
+      }
+    }
+  ]
+}

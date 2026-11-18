@@ -1,0 +1,140 @@
+@page{size:1600px 900px;margin:0}
+*{box-sizing:border-box;margin:0;padding:0}
+
+/* ======================================================================
+   THEME TOKENS — this is the one place to edit to reskin the report.
+   - Only change VALUES here. Do not rename, remove, or add keys without
+     also checking scripts/build_report.py: it parses this exact block
+     (function _load_theme()) to color the donut charts, the legend
+     swatches and the little hexagon logo, so they always match the CSS.
+   - After any edit: rebuild every file in assets/example_*.json and
+     confirm each still prints "OK: rendered" with the same WARNING
+     lines as before (see SKILL.md > "Menyesuaikan tampilan (tema)").
+   ====================================================================== */
+:root{
+  /* brand accents (the "neon green dashboard" look) */
+  --brand:#00B84A;          /* "TEAM X" headline text, HYPERNET wordmark */
+  --accent:#00A651;         /* primary green: card border, bullets, OTC donut slice */
+  --accent-bright:#39FF14;  /* neon green: gradients, underlines, MRC donut slice */
+  --accent-deep:#064E23;    /* deep green: Hot Lead chip, HL donut slice */
+  --on-accent:#04210f;      /* text color placed on a bright green background (badge, bar27) */
+  --donut-blank:#B0B0B0;    /* "Blank/kosong" slice on donuts + legend */
+
+  /* ink & neutrals */
+  --ink:#111;               /* base body text */
+  --ink-strong:#0b0b0b;     /* black header bars, numbered badge background */
+  --header-ink:#fff;        /* text sitting on the black header bars */
+  --header-sub:#9dffa0;     /* small light-green text inside a header bar (e.g. a total) */
+  --muted:#555;             /* role/caption subtext */
+  --muted-dark:#444;        /* secondary body text (project line, foot notes) */
+  --muted-2:#777;           /* tertiary text / pause icon */
+  --muted-strong:#333;      /* donut center totals */
+  --table-border:#dde7dd;   /* row separator lines in tables */
+  --page-bg:#fff;
+
+  /* status colors */
+  --danger:#D9111A;         /* negative Gap, red warnings */
+  --success:#009A3E;        /* positive Gap */
+  --row-highlight:#EDFFE6;  /* Head Sales row background (compact section1) */
+  --row-total:#F1FFEC;      /* TOTAL row background in tables */
+  --note-bg:#F3FFF0;        /* dashed note box background */
+  --note-border:#00A651;    /* dashed note box border */
+
+  /* lead-status chips (keep in sync with DONUT_COLORS in build_report.py) */
+  --chip-cm-bg:#00873A; --chip-cm-ink:#fff;              /* Committed */
+  --chip-bc-bg:#8CF26B; --chip-bc-ink:#06330f;            /* Best Case */
+  --chip-hl-bg:var(--accent-deep); --chip-hl-ink:#fff;    /* Hot Lead */
+  --chip-pro-bg:#E3FFD9; --chip-pro-ink:#0a4d22; --chip-pro-border:var(--accent); /* Proposal */
+  --chip-neg-bg:#FFF1A8; --chip-neg-ink:#4a3b00; --chip-neg-border:#D9B400;       /* Negotiation */
+
+  /* type */
+  --font-display:"DejaVu Sans Condensed","Liberation Sans",sans-serif; /* headline/logo face */
+  --font-body:"Liberation Sans",Arial,sans-serif;                      /* everything else */
+
+  /* shape */
+  --card-radius:12px;
+}
+
+html,body{width:1600px;height:900px;overflow:hidden;background:var(--page-bg)}
+body{font-family:var(--font-body);color:var(--ink);padding:10px 16px 10px;display:flex;flex-direction:column;gap:8px}
+.head{display:flex;justify-content:space-between;align-items:center;height:60px;flex:none}
+.h1{font-family:var(--font-display);font-weight:800;font-size:31px;letter-spacing:.3px;line-height:1}
+.h1 .g{color:var(--brand)}
+.sub{margin-top:4px;font-size:13px} .sub b{font-size:14px} .sub span{font-size:10.5px;margin-left:6px;color:var(--muted-dark)}
+.logo{display:flex;align-items:center;gap:8px;font-family:var(--font-display);font-weight:800;font-size:27px;color:var(--brand);letter-spacing:1px}
+.lico{width:36px;height:36px}
+.row{display:grid;gap:10px;min-height:0}
+.r1{grid-template-columns:55fr 45fr;height:224px}
+.r2{grid-template-columns:36.5fr 33fr 30.5fr;height:282px}
+.r3{grid-template-columns:1fr 175px;flex:1}
+.card{position:relative;border:2px solid transparent;border-radius:var(--card-radius);background:linear-gradient(var(--page-bg),var(--page-bg)) padding-box,linear-gradient(135deg,var(--accent-bright),var(--accent)) border-box;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
+.hd{display:flex;align-items:center;margin:6px 8px 4px 6px;background:var(--ink-strong);border-radius:7px;height:22px;flex:none}
+.badge{width:22px;height:22px;border-radius:50%;background:linear-gradient(135deg,var(--accent-bright),var(--accent));color:var(--on-accent);font-weight:800;font-size:13px;display:flex;align-items:center;justify-content:center;flex:none;margin-left:-1px}
+.tt{color:var(--header-ink);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:.4px;margin-left:8px;white-space:nowrap}
+.tt small{font-weight:400;font-size:9px;text-transform:none;color:var(--header-sub);margin-left:5px;letter-spacing:0}
+.bd{padding:0 8px 6px;flex:1;min-height:0;overflow:hidden}
+table.t{width:100%;border-collapse:collapse;font-size:8.6px;table-layout:auto}
+.t th{background:var(--ink-strong);color:var(--header-ink);font-weight:700;padding:3px 3px;text-align:center;font-size:8.2px;line-height:1.15}
+.t th:first-child{border-radius:5px 0 0 5px} .t th:last-child{border-radius:0 5px 5px 0}
+.t td{padding:2.5px 3px;text-align:center;border-bottom:1px solid var(--table-border);vertical-align:middle;line-height:1.2}
+.t .l{text-align:left} .t .r{text-align:right;padding-right:8px}
+.t1{font-size:10.5px} .t1 th{font-size:9.4px} .t1 td{padding:5px 4px}
+.role{font-size:8px;color:var(--muted)}
+.proj{color:var(--muted-dark);font-size:.93em}
+.t2,.t3,.t4{font-size:9.8px} .t2 th,.t3 th,.t4 th{font-size:9px} .t2 td,.t3 td,.t4 td{padding:5px 3px}
+.b{font-weight:700} .sm{font-size:.85em;font-weight:400} .nw{white-space:nowrap}
+.red{color:var(--danger)} .grn{color:var(--success)} .gry{color:var(--muted-2)} .mut{color:var(--muted-2)}
+.chip{display:inline-block;padding:1px 6px;border-radius:8px;font-weight:700;font-size:8px;min-width:24px;text-align:center}
+.chip.cm{background:var(--chip-cm-bg);color:var(--chip-cm-ink)} .chip.bc{background:var(--chip-bc-bg);color:var(--chip-bc-ink)} .chip.hl{background:var(--chip-hl-bg);color:var(--chip-hl-ink)}
+.chip.pro{background:var(--chip-pro-bg);color:var(--chip-pro-ink);border:1px solid var(--chip-pro-border)} .chip.neg{background:var(--chip-neg-bg);color:var(--chip-neg-ink);border:1px solid var(--chip-neg-border)}
+.warn{width:11px;height:10px;vertical-align:-1px}
+.pause{display:inline-flex;gap:1.5px;vertical-align:-1px} .pause i{display:block;width:2.2px;height:8px;background:var(--muted-2)}
+.foot{margin-top:6px;font-size:9px;color:var(--muted-dark);background:var(--note-bg);border:1px dashed var(--note-border);border-radius:5px;padding:3px 6px;line-height:1.25}
+.dgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.dt{font-weight:700;font-size:9.5px;text-align:center;line-height:1.2} .dt span{font-weight:400;color:var(--muted);font-size:8.5px}
+.dwrap{display:flex;align-items:center;gap:6px;justify-content:center;margin-top:2px}
+.donut{width:112px;height:112px;flex:none}
+.dv{font-size:9.5px;font-weight:800;fill:var(--ink)} .dl{font-size:6px;fill:var(--muted)}
+.legs{display:flex;flex-direction:column;gap:4px;font-size:9.3px;line-height:1.2}
+.lg{display:flex;gap:4px;align-items:flex-start} .lg i{width:8px;height:8px;border-radius:2px;margin-top:2px;flex:none}
+.tot{text-align:center;font-size:8.5px;font-weight:700;margin-top:1px;color:var(--muted-strong)}
+.bar27{margin-top:6px;display:flex;justify-content:space-between;align-items:center;background:linear-gradient(90deg,var(--accent),var(--accent-bright));color:var(--on-accent);font-weight:700;border-radius:7px;padding:5px 12px;font-size:11.5px}
+.bar27 b{font-size:13px}
+.bd6{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.acol ul{list-style:none}
+.ah{display:flex;align-items:center;gap:5px;font-weight:700;font-size:12.5px;color:var(--chip-cm-bg);border-bottom:1.5px solid var(--accent-bright);padding-bottom:2px;margin-bottom:3px}
+.num{display:inline-flex;width:15px;height:15px;border-radius:50%;background:var(--ink-strong);color:var(--accent-bright);align-items:center;justify-content:center;font-size:9.5px}
+.acol li{position:relative;padding-left:9px;font-size:10.8px;line-height:1.28;margin-bottom:5px}
+.acol li::before{content:"";position:absolute;left:1px;top:4.5px;width:4px;height:4px;border-radius:50%;background:var(--accent)}
+.legend{height:100%}
+.lcard .bd{display:flex;flex-direction:column;gap:5px;padding-top:6px}
+.lh{font-weight:700;font-size:11.5px;text-align:center;border-bottom:1.5px solid var(--accent-bright);padding-bottom:2px}
+.li{display:flex;align-items:center;gap:6px;font-size:10.5px;margin-top:3px} .li .chip{min-width:30px}
+
+.logoimg{height:54px;width:auto;display:block}
+
+.s1p{display:flex;gap:8px}
+.s1p .t{flex:1;min-width:0}
+.t1c{font-size:7.7px}
+.t1c th{font-size:7px;padding:2px 2px;line-height:1.1}
+.t1c td{padding:1.4px 2px;line-height:1.15}
+.t1c td.l{white-space:nowrap;text-align:left}
+.t1c .role{font-size:6.6px;color:var(--muted);margin-left:3px;font-weight:400}
+.t1c .warn{width:8px;height:7px}
+tr.hrow td{background:var(--row-highlight);font-weight:600}
+.t tr.trow td{font-weight:700;background:var(--row-total)}
+.foot + .foot{margin-top:2px}
+.t1c td,.t1c th{white-space:nowrap}
+
+/* opsional Section 5: rincian 2027 (tampil hanya bila data memberi months_2027 / top3_2027) */
+.m27{display:flex;gap:4px;margin-top:5px;flex-wrap:wrap}
+.m27 .mc{flex:1 1 0;min-width:54px;border:1px solid var(--accent);border-radius:5px;padding:2px 3px;text-align:center;font-size:9px;line-height:1.25}
+.m27 .mc b{display:block;font-size:9px}.m27 .mc i{color:#666;font-style:normal}
+.t27{width:100%;border-collapse:collapse;margin-top:5px;font-size:8.5px}
+.t27 th{background:#111;color:#fff;padding:2px 3px;font-weight:700}
+.t27 td{border-bottom:1px solid #e6e6e6;padding:2px 3px;text-align:center}
+.t27 td.l,.t27 th.l{text-align:left}.t27 small{color:#666;font-size:7.5px}
+.s5x .donut{width:74px;height:74px}.s5x .tot{display:none}.s5x .legs{gap:1px;font-size:8.6px}.s5x .dwrap{margin-top:0}.s5x .bar27{padding:3px 10px;margin-top:3px}
+
+.spk{width:40px;height:12px;vertical-align:-2px;margin-left:4px}
+.t1c .spk{display:none}
