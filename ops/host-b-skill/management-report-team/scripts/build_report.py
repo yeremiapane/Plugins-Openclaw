@@ -279,7 +279,8 @@ def s5_grid(items):
         pct = esc(it.get("pct"))
         line = f'{val} ({pct})' if pct != DASH else val
         cells += f'<div class="s5cell"><b>{esc(it.get("label"))}</b>{line}</div>'
-    return f'<div class="s5grid">{cells}</div>' if cells else ""
+    ncol = 6 if len(items) > 8 else 4
+    return f'<div class="s5grid" style="grid-template-columns:repeat({ncol},1fr)">{cells}</div>' if cells else ""
 
 
 def sec5_extra(d, n1=None):
@@ -304,7 +305,8 @@ def sec5(d, n1=None):
     bar = (f'<div class="{bar_cls}"><span>{esc(d.get("title_2027", "Total Revenue Pipeline 2027"))}</span>'
            f'<b>{("Rp " + esc(d.get("pipeline_2027")) + " jt") if d.get("pipeline_2027") else DASH}</b></div>')
     lists = s5_list(d.get("by_type", {})) + s5_list(d.get("by_status", {}))
-    return (f'<div class="s5top"><div class="s5lists">{lists}</div><div class="s5right">{bar}{x}</div></div>')
+    dense = " s5d" if ("t27" in x and "s5grid" in x and len(d.get("by_month") or d.get("months_2027") or []) > 8) else ""
+    return (f'<div class="s5top{dense}"><div class="s5lists">{lists}</div><div class="s5right">{bar}{x}</div></div>')
 
 
 def sec6(d):

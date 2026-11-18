@@ -143,3 +143,6 @@ tr.hrow td{background:var(--row-highlight);font-weight:600}
 
 .spk{width:40px;height:12px;vertical-align:-2px;margin-left:4px}
 .t1c .spk{display:none}
+
+/* Section 5 padat (12 bulan + top-3): perkecil agar muat */
+.s5d .s5cell{font-size:8px;padding:1.5px 1px;line-height:1.25}.s5d .s5cell b{font-size:8.6px}.s5d .t27{font-size:7.8px;margin-top:3px}.s5d .t27 td,.s5d .t27 th{padding:1px 2px}.s5d .t27 small{font-size:6.8px}.s5d .s5col li{margin-top:2px}
