@@ -185,3 +185,8 @@ Layout v4 (dari super user) adalah titik awal, bukan format tetap. Prompt/lapora
 - Section 5 tanpa donut: daftar teks + swatch warna. Grid bulanan: `nilai (pct)` tanpa pemisah `·`.
 - Padding & font tabel Section 1-4, bullet Section 6, dan Legenda dinaikkan; kolom Section 6 otomatis melebar bila hanya 2 topik.
 - Tabel compact (>8 orang): kolom Nama/Role wrap ke bawah, tidak dipotong.
+
+## Pencocokan nama pemilik deal CRM ↔ Excel (CR Head, filter anggota tim)
+- `collect_data.py` mencocokkan `sales_owner_name` CRM ke nama anggota Excel lewat `names_cover()`: nama depan harus sama; token lain boleh berupa inisial (`Afrilian T` = Afrilian Taufik Ramadhan), typo kecil (`Adellla` = Adella, kemiripan ≥ 0,88), atau subset nama (`Asti Hilmadriasti` = Hilmadriasti). Dipakai hanya bila tepat SATU territory kandidat.
+- Nama yang tetap tidak cocok (tidak ada di Excel / sudah resign) TIDAK dihitung ke CR Head mana pun dan dicetak di log: `[INFO] CR: N nama pemilik deal tidak cocok dengan Excel`. Laporkan daftar itu ke user (Sales Ops perlu menambahkan ke Excel atau mengonfirmasi resign); jangan menebak Head-nya.
+- Batas teks lead: nama project 9 kata, next step 24 kata (`svc5()` / `ap10()` di `collect_data.py`); lebih dari itu dipotong "...".

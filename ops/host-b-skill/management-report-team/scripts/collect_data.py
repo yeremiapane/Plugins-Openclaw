@@ -435,11 +435,11 @@ def team_filter(deals):
     if not PROFILE["owner_filter"]:
         return deals
     if _MEMBER_IDX is None:
-        _MEMBER_IDX = [set(_norm(nm).split()) for nm, _ in read_members()]
+        _MEMBER_IDX = [_norm(nm).split() for nm, _ in read_members()]
     out = []
     for d in deals:
         ot = set(_norm(d.get("sales_owner_name") or "").split())
-        if ot and any(ot <= m or m <= ot for m in _MEMBER_IDX):
+        if ot and any(ot <= set(m) or set(m) <= ot or names_cover(_norm(d.get("sales_owner_name") or "").split(), m) for m in _MEMBER_IDX):
             out.append(d)
     print(f"[INFO] filter anggota tim: {len(deals)} -> {len(out)} deals")
     if deals and not out:
@@ -544,6 +544,29 @@ def build_cr_map(all_stage_deals):
     return cr_map
 
 
+def _tok_eq(a, b):
+    """Dua token nama dianggap sama: identik, salah satu awalan/inisial dari yang lain (T = Taufik), atau mirip (typo kecil)."""
+    if a == b:
+        return True
+    if min(len(a), len(b)) <= 2 and (a.startswith(b) or b.startswith(a)):
+        return True            # inisial
+    if min(len(a), len(b)) >= 4:
+        import difflib
+        return difflib.SequenceMatcher(None, a, b).ratio() >= 0.88
+    return False
+
+
+def names_cover(x, y):
+    """x, y = daftar token nama. True bila semua token nama yang lebih pendek cocok ke token nama lain (urutan bebas),
+    dan token pertama keduanya cocok (nama depan harus sama) - mencegah salah-tempel antar orang."""
+    if not x or not y:
+        return False
+    a, b = (x, y) if len(x) <= len(y) else (y, x)
+    if not _tok_eq(x[0], y[0]):
+        return False
+    return all(any(_tok_eq(t, u) for u in b) for t in a)
+
+
 def read_members():
     """Semua baris Excel di territory tim (status apa pun, kecuali resigned): [(nama, territory)]."""
     import openpyxl
@@ -576,7 +599,8 @@ def build_cr_map_team(all_stage_deals, members, head_rows):
         terr = owner_terr.get(norm(owner)) or owner_terr.get(norm(name2(owner)))
         if not terr and owner:   # fallback: token nama saling mencakup, hanya bila tepat satu kandidat
             ot = set(norm(owner).split())
-            cand = {t for nm, t in members if ot and (ot <= set(norm(nm).split()) or set(norm(nm).split()) <= ot)}
+            cand = {t for nm, t in members if ot and (ot <= set(norm(nm).split()) or set(norm(nm).split()) <= ot
+                                                       or names_cover(norm(owner).split(), norm(nm).split()))}
             if len(cand) == 1:
                 terr = cand.pop()
         if not terr:
