@@ -137,7 +137,7 @@ Pemakaian terbesar adalah output model (±48 ribu token/run) dari menulis ulang 
    - Jika file ini **belum ada**: tulis SEKALI (gabungkan logika yang diperlukan, jangan eksplorasi berulang), simpan di `scripts/`, lalu pakai.
    - Jika **sudah ada**: JANGAN menulis ulang logikanya. Cukup jalankan. Ubah file ini hanya bila prompt super user mengubah definisi/format (lihat bagian 2), dan ubah bagian yang berubah saja (edit kecil, bukan tulis ulang seluruh file).
 2. **Jangan cetak data mentah ke konteks.** Simpan respons API ke file (`curl ... -o /tmp/x.json`), proses dengan skrip, dan cetak hanya ringkasan (hitungan, total, WARNING). Jangan `print` seluruh JSON, dan jangan memuat ulang `SKILL.md`, `data_schema.md`, atau kode skrip yang sudah pernah dibaca di run yang sama.
-3. **Section 6 (Analisa):** tulis 3 poin saja, singkat, langsung ke `section6.columns` di JSON (sesuai instruksi super user: compact, tegas, tajam). Jangan menulis draft panjang dulu.
+3. **Section 6 (Analisa):** otomatis dibuat `collect_data.py::build_section6` sebagai REKOMENDASI ke depan (3 kolom: Prioritas Closing, Celah yang Harus Ditutup, Strategi 2027; maks 4 bullet/kolom, nama sales/deal spesifik). DILARANG membacakan ulang data Section 1-5. Jangan menulis ulang analisa kecuali super user meminta.
 4. **Render PDF maksimal 2 kali:** sekali normal, sekali setelah memperbaiki `OVERFLOW`. Perbaiki OVERFLOW dengan memperpendek teks (bullet/Action Plan), bukan dengan mengubah CSS/kode builder berulang kali. Ubah CSS/builder hanya jika format baru dari super user memang tidak muat, dan lakukan sekaligus dalam satu edit.
 5. **Jangan instal ulang** `playwright`/Chromium bila sudah terpasang: cek dulu (`python3 -c "import playwright"` dan `ls ~/.cache/ms-playwright`).
 6. **Tidak ada penjelajahan.** Jika sebuah langkah gagal, baca pesan errornya dan perbaiki satu kali. Jangan `find /`, jangan membaca konfigurasi/kode plugin, jangan mencoba banyak path. Untuk lampiran, pakai persis aturan di bagian 1. Jika gagal setelah 2 percobaan, hentikan dan laporkan error-nya apa adanya.
@@ -193,3 +193,6 @@ Layout v4 (dari super user) adalah titik awal, bukan format tetap. Prompt/lapora
 
 ## Head yang disembunyikan saat capaian 0
 - `HIDE_WHEN_ZERO` di `collect_data.py` (saat ini Lazarus Bona, Bagas Dirgantara): baris Section 1 disembunyikan HANYA bila Ach YTD (Rp) = 0; begitu ada capaian otomatis tampil. Snapshot history tetap menyimpan semuanya. Tambah nama di set itu untuk head lain.
+
+
+- 19/11/2026: Section 5 tabel "Top 3 Leads 2027" kini SELALU tampil (sebelumnya hilang bila Section 1 berisi <6 baris); Section 1 diberi tinggi minimal agar muat. Section 6 ditulis ulang menjadi rekomendasi ke depan (bukan ringkasan data).

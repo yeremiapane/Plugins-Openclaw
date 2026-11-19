@@ -6,7 +6,7 @@ Writes: reports/data_enterprise.json
 """
 
 import sys
-import argparse, json, subprocess, sys, os
+import argparse, json, re, subprocess, sys, os
 from datetime import datetime, date, timedelta
 from pathlib import Path
 from collections import defaultdict
@@ -961,54 +961,89 @@ def build_section1(excel_rows, cr_map, trend_map, cutoff_date):
 # STEP 10: BUILD SECTION 6 ANALYSIS
 # ---------------------------------------------------------------------------
 
-def build_section6(section1_rows, section2, section3, section5):
-    low_names = [r["name"] for r in section1_rows if r.get("low_coverage")]
-    low_str = ", ".join(low_names) if low_names else "tidak ada"
+def build_section6(section1_rows, section2, section3, section5, cutoff_date=None):
+    """Analisa = REKOMENDASI ke depan (siapa/deal mana yang harus digerakkan & bagaimana), bukan membacakan
+    ulang angka yang sudah tampil di Section 1-5. Semua bullet disusun dari data (nama/deal/nominal spesifik)."""
+    def num(s):
+        try:
+            return float(str(s).replace("⚠", "").replace("%", "").replace(".", "").replace(",", ".").strip() or 0)
+        except ValueError:
+            return 0.0
 
-    total_pipeline = section5["by_type"]["total"]
-    total_cm = next((i["value"] for i in section5["by_status"]["items"] if i["label"] == "CM"), "-")
-    total_2027 = section5.get("pipeline_2027", "-")
+    def noplan(r):
+        ns = (r.get("next_step") or "").strip()
+        return ns in ("", "-", "⚠", "⚠️")
 
-    col1 = [
-        f"Pipeline 2026 on-progress: Rp {total_pipeline} jt; Committed: Rp {total_cm} jt.",
-        "Proyeksi 100% Dec bergantung realisasi Committed + sebagian Best Case sebelum Des.",
-        f"Pipeline 2027 Rp {total_2027} jt perlu dikonfirmasi bukan migrasi deal yang seharusnya close 2026.",
-        "CR head sales mencerminkan kemampuan konversi tim — prioritaskan deal di stage Negotiation.",
-    ]
-    col2 = [
-        f"Pipeline 2027 Rp {total_2027} jt — verifikasi tidak ada salah-ketik tahun dari deal lama.",
-        f"Top 5 OTC Rp {section2['total']} jt & MRC Rp {section3['total']} jt penentu Ach Nov–Des.",
-        "Deal expired est won date harus diescalate atau di-revisi segera.",
-        "Deal mundur berulang berisiko slip ke Des — butuh komitmen explisit dari customer.",
-    ]
-    ups, downs, flats, cmp_d, cmp_list = [], [], [], "", []
-    for r in section1_rows:
-        d = r.get("delta")
-        if not d:
-            continue
-        cmp_list.append(d.get("from") or "")
-        (ups if d["dir"] == "up" else downs if d["dir"] == "down" else flats).append((r["name"], d["value"], d.get("from") or ""))
-    trend_line = []
-    cmp_list = [c for c in cmp_list if c]
-    if cmp_list:
-        from collections import Counter
-        main_d = Counter(cmp_list).most_common(1)[0][0]
-        fm = lambda t: f"{t[0]} {t[1]}" + (f" (vs {t[2]})" if t[2] != main_d else "")
-        parts = []
-        if ups: parts.append("naik: " + ", ".join(fm(t) for t in ups[:4]))
-        if downs: parts.append("turun: " + ", ".join(fm(t) for t in downs[:4]))
-        if flats: parts.append("stagnan: " + ", ".join(fm(t) for t in flats[:3]))
-        trend_line = [f"Tren Ach YTD berjalan 2 bulan (vs {main_d}) — " + "; ".join(parts) + "."]
-    col3 = trend_line + [
-        f"VS Gap <100% (pipeline coverage rendah): {low_str}.",
-        f"{len(section2['rows'])} leads OTC & {len(section3['rows'])} leads MRC berpotensi close bulan ini/depan.",
-        "Leads mundur ≥2x di section 2/3 perlu eskalasi management langsung.",
-    ]
+    def short(a):
+        t = " ".join(str(a).title().split()[:3])
+        return re.sub(r"\bPt\b\.?", "PT", t).replace(" Ep", " EP")
+
+    def parse_d(s):
+        try:
+            return datetime.strptime(s, "%d/%m/%Y").date()
+        except (ValueError, TypeError):
+            return None
+
+    deals = [r for r in (section2.get("rows", []) + section3.get("rows", []))]
+    today = cutoff_date or date.today()
+
+    # ① Prioritas closing
+    col1 = []
+    firm = sorted([r for r in deals if r.get("status") in ("Committed", "Best Case")], key=lambda r: -num(r.get("value")))
+    for r in firm[:2]:
+        col1.append(f"{short(r['account'])} Rp {r['value']} jt ({r.get('pic','-')}): pasang sponsor eksekutif dan "
+                    f"cek progres tiap 2 hari sampai closing {r.get('est_close','-')} — satu deal ini menggeser Ach.")
+    fragile = [r for r in deals if r.get("status") == "Committed" and str(r.get("mundur", "0x")) not in ("0x", "0", "")]
+    if fragile:
+        col1.append("Committed yang sudah pernah mundur (" + ", ".join(short(r["account"]) for r in fragile[:3]) +
+                    "): minta tanggal PO/SPK tertulis dari customer, bukan estimasi lisan; tanpa itu turunkan ke Best Case.")
+    short_heads = sorted([r for r in section1_rows if num(r.get("gap")) < 0], key=lambda r: num(r.get("gap")))[:2]
+    if short_heads:
+        col1.append("Alihkan dukungan presales & pimpinan ke " + " dan ".join(short(r["name"]) for r in short_heads) +
+                    " (kekurangan target terbesar), bukan ke yang sudah melampaui target.")
+
+    # ② Celah kinerja
+    col2 = []
+    low = [r["name"] for r in section1_rows if r.get("low_coverage")]
+    if low:
+        col2.append(", ".join(short(n) for n in low) + ": pipeline belum menutup gap. Wajib tambah leads baru dan percepat "
+                    "leads tahap awal ke Proposal/Negotiation agar coverage ≥100% sebelum akhir bulan.")
+    repeat = [r for r in deals if str(r.get("mundur", "0x")).rstrip("x").isdigit() and int(str(r.get("mundur")).rstrip("x")) >= 2]
+    if repeat:
+        col2.append("Mundur ≥2x (" + ", ".join(short(r["account"]) for r in repeat[:3]) + "): eskalasi ke management, "
+                    "minta komitmen tanggal customer atau jujur turunkan kategorinya.")
+    noact = [r for r in deals if noplan(r)] + [r for r in (section5.get("top3_2027") or []) if noplan(r)]
+    if noact:
+        col2.append(f"{len(noact)} lead besar tanpa Action Plan ({', '.join(short(r['account']) for r in noact[:3])}): "
+                    "isi minggu ini; lead tanpa next step tidak dihitung sebagai peluang nyata.")
+    expired = [r for r in deals if (parse_d(r.get("est_close")) or today) < today]
+    if expired:
+        col2.append("Est won date sudah lewat (" + ", ".join(short(r["account"]) for r in expired[:3]) + "): revisi tanggal realistis hari ini.")
+    blank = next((i for i in section5["by_type"]["items"] if i["label"] == "Blank"), None)
+    if blank and num(blank["pct"]) >= 10:
+        col2.append("Lead tanpa kategori OTC/MRC masih besar: wajibkan sales melengkapinya agar forecast bisa dipercaya.")
+
+    # ③ Strategi 2027
+    col3 = []
+    months = section5.get("months_2027") or []
+    peak = max(months, key=lambda m: num(m["pct"]), default=None)
+    if peak and num(peak["pct"]) >= 40:
+        col3.append(f"Pipeline 2027 menumpuk di {peak['label']} ({peak['pct']}): amankan lewat LOI/kontrak dan siapkan resource "
+                    "dari Q4 supaya tidak slip; sebarkan target closing ke bulan lain.")
+    for r in (section5.get("top3_2027") or [])[:2]:
+        col3.append(f"{short(r['account'])} Rp {r['value']} jt ({r.get('est_close','-')}, {r.get('pic','-')}): mulai pre-sales/PoC dan "
+                    "petakan decision maker sekarang, jangan menunggu tahun berjalan.")
+    if section5.get("top3_2027") and all(r.get("status") == "Hot Lead" for r in section5["top3_2027"]):
+        col3.append("Seluruh top lead 2027 masih Hot Lead: terapkan qualification gate (budget, timeline, decision maker) "
+                    "sebelum dihitung sebagai forecast.")
+
+    def pad(c, fb):
+        return (c or [fb])[:4]
 
     return [
-        {"title": "Proyeksi Final Dec 2026", "bullets": col1[:4]},
-        {"title": "Pipeline 2026 vs 2027", "bullets": col2[:4]},
-        {"title": "Konsentrasi Risiko & Action Plan", "bullets": col3[:4]},
+        {"title": "Prioritas Closing Nov–Des", "bullets": pad(col1, "Tidak ada deal Committed/Best Case yang perlu dikawal khusus.")},
+        {"title": "Celah yang Harus Ditutup", "bullets": pad(col2, "Tidak ada celah menonjol; pertahankan disiplin update Action Plan mingguan.")},
+        {"title": "Strategi 2027", "bullets": pad(col3, "Belum ada lead 2027 yang cukup besar untuk strategi khusus.")},
     ]
 
 
@@ -1076,7 +1111,7 @@ def main():
         print(f"[INFO] Section 1: {len(head_rows_raw) - len(s1_src)} head disembunyikan (capaian 0): "
               f"{[r['name'] for r in head_rows_raw if r not in s1_src]}")
     section1_rows = build_section1(s1_src, cr_map, trend_map, cutoff_date)
-    section6_cols = build_section6(section1_rows, section2, section3, section5)
+    section6_cols = build_section6(section1_rows, section2, section3, section5, cutoff_date)
 
     # Skema v4 (assets/example_enterprise_weekly.json): tanpa section4;
     # section5 = Pipeline 2026 {title, by_type, by_status, pipeline_2027 = total saja}

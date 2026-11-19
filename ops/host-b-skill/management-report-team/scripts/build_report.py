@@ -293,7 +293,7 @@ def s5_months(d):
 def s5_top3(d, n1=None):
     """Tabel Top 3 Leads 2027: satu baris penuh di BAWAH daftar pipeline + grid 2027."""
     t3 = d.get("top3_2027") or (d.get("leads") or {}).get("rows") or []
-    if not t3 or not (n1 is None or 6 <= n1 <= 8):   # hanya bila kartu cukup tinggi (Section 1 6-8 baris)
+    if not t3 or (n1 is not None and n1 > 8):   # mode compact (Section 1 >8 baris) tidak punya ruang; selain itu SELALU tampil
         return ""
     rows = "".join(
         f'<tr><td class="l"><b>{esc(r.get("account"))}</b><br><small>{esc(r.get("project"))}</small></td><td>{esc(r.get("type"))}</td>'
@@ -417,6 +417,8 @@ def build_html(data):
         r2h = 248
     else:
         r1h = 224 + max(0, len(rows1) - 4) * 30
+        if data.get("section5", {}).get("top3_2027"):
+            r1h = max(r1h, 284)   # ruang untuk tabel Top 3 Leads 2027 di bawah grid pipeline (setara Section 1 = 6 baris)
         r2h = 282
     s2, s3, s4 = data.get("section2", {}), data.get("section3", {}), data.get("section4", {})
     if not s3.get("rows") and s3.get("table"):
