@@ -45,7 +45,7 @@ Jika `build_report.py` gagal meluncurkan Chromium, jalankan perintah di atas lal
    python3 scripts/build_report.py reports/data.json --out reports/Management_Report_Team_FSI.pdf --png reports/preview.png
    ```
    Ganti `FSI` dengan nama tim. Skrip mencetak `WARNING:` untuk ketidakkonsistenan di data dan `OVERFLOW:` bila ada kotak yang meluap (exit code 2).
-6. **Periksa visual.** Lihat `preview.png` (jika Anda bisa melihat gambar) untuk mencari teks terpotong atau tumpang tindih. Jika `OVERFLOW`, perpendek bullet Section 6, bukan angkanya. Teks tabel yang berasal langsung dari laporan jangan diubah kecuali memang terpotong; jika harus dipersingkat, beri tahu user. Jika Anda tidak bisa melihat gambar, andalkan laporan `OVERFLOW` dan pastikan exit code 0.
+6. **Periksa visual.** Lihat `preview.png` (jika Anda bisa melihat gambar) untuk mencari teks terpotong atau tumpang tindih. Section 6 (Analisa) otomatis dikecilkan fontnya agar muat; JANGAN memotong teks dengan "..." atau memendekkan kalimat Analisa hanya karena overflow kecil. Jika `OVERFLOW` pada Section 6 masih tersisa setelah auto-fit, laporkan, jangan dipotong. Teks tabel yang berasal langsung dari laporan jangan diubah kecuali memang terpotong; jika harus dipersingkat, beri tahu user. Jika Anda tidak bisa melihat gambar, andalkan laporan `OVERFLOW` dan pastikan exit code 0.
 7. **Kirim PDF** ke user lewat kanal percakapan yang sedang dipakai, sebagai lampiran file. Jika kanal tidak mendukung lampiran, sebutkan lokasi file di workspace. Tutup dengan teks singkat berisi ketidakkonsistenan data (lihat di bawah).
 
 ## Aturan data
@@ -196,3 +196,5 @@ Layout v4 (dari super user) adalah titik awal, bukan format tetap. Prompt/lapora
 
 
 - 19/11/2026: Section 5 tabel "Top 3 Leads 2027" kini SELALU tampil (sebelumnya hilang bila Section 1 berisi <6 baris); Section 1 diberi tinggi minimal agar muat. Section 6 ditulis ulang menjadi rekomendasi ke depan (bukan ringkasan data).
+- 25/11/2026: tim **Regional** (BEDA dari SMB): sumber Excel = sheet `Regional` (bukan `Commercial`), CRM endpoint `regional` (`deals_of_team` = nama territory). Pakai `--teams "Enterprise dan Regional"` (Enterprise hal. 1, Regional hal. 2). Boleh hanya sebagian territory: satu halaman per tim, atau gabung dalam satu halaman dengan `/` (mis. `Regional Jabar/Jatim`); alias: Jabar/West Java, Jateng/Central Java, Jatim/East Java, Bali, Sulawesi, Kalimantan, Sumatera, Jakarta (tambah di `REGIONAL_ALIASES`). Sub-territory tanpa anggota di Excel (mis. Jakarta) tetap dibuat, Section 1 kosong. Nama Head kembar (3x "Ibnu Malik") otomatis diberi wilayah, peran = `Head Sales · <wilayah>`.
+- 27/11/2026: `build_report.py` auto-fit Section 6 (font 12px turun bertahap sampai muat). Sebelumnya agen memotong bullet Analisa dengan "..." saat overflow 6px (halaman Enterprise di laporan gabungan 25/11).

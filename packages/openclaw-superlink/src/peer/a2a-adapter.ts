@@ -55,6 +55,18 @@ export class A2aAdapterError extends Error {
 const DEFAULT_TIMEOUT_MS = 130_000;
 const SUBMIT_TIMEOUT_MS = 30_000;
 const DEFAULT_POLL_INTERVAL_MS = 5_000;
+/**
+ * Some A2A servers (e.g. Hermes) ignore returnImmediately and hold the
+ * SendMessage connection open until the agent finishes. Bound the submit by
+ * the remaining reply budget instead of a fixed 30s so those answers survive.
+ */
+const MIN_SUBMIT_TIMEOUT_MS = 1_000;
+/** Hermes reports model/provider failures as a COMPLETED task with this text. */
+const AGENT_ERROR_ANSWER_PATTERNS = [/Your request was not processed\./, /hermes doctor/];
+
+function submitTimeout(deadline: number): number {
+  return Math.max(MIN_SUBMIT_TIMEOUT_MS, Math.max(SUBMIT_TIMEOUT_MS, deadline - Date.now()));
+}
 const NON_TERMINAL_STATES = new Set(["TASK_STATE_SUBMITTED", "TASK_STATE_WORKING"]);
 
 interface A2aTaskStatusMessage {
@@ -157,13 +169,13 @@ export class A2aNativeAdapter implements NativeAdapter {
 
     const deadline = Date.now() + this.timeoutMs;
     const priorContextId = this.contextStore.get(conversationId);
-    const attempt1 = await this.sendMessage(text, priorContextId);
+    const attempt1 = await this.sendMessage(text, priorContextId, deadline);
 
     let submitted: A2aTask;
     if (isSendError(attempt1)) {
       if (priorContextId === null) throw toAdapterError(attempt1);
       // Retry without context rather than merge an invalid session.
-      const attempt2 = await this.sendMessage(text, null);
+      const attempt2 = await this.sendMessage(text, null, deadline);
       if (isSendError(attempt2)) throw toAdapterError(attempt2);
       submitted = attempt2.task;
     } else {
@@ -186,7 +198,7 @@ export class A2aNativeAdapter implements NativeAdapter {
         throw new A2aAdapterError("A2A gateway returned a task without an id to poll");
       }
       await sleep(this.pollIntervalMs);
-      const polled = await this.getTask(current.id);
+      const polled = await this.getTask(current.id, deadline);
       if (isSendError(polled)) throw toAdapterError(polled);
       current = polled.task;
     }
@@ -209,7 +221,7 @@ export class A2aNativeAdapter implements NativeAdapter {
     }
   }
 
-  private async sendMessage(text: string, contextId: string | null): Promise<SendResult> {
+  private async sendMessage(text: string, contextId: string | null, deadline: number): Promise<SendResult> {
     const message: Record<string, unknown> = {
       messageId: this.newId(),
       role: "ROLE_USER",
@@ -230,7 +242,7 @@ export class A2aNativeAdapter implements NativeAdapter {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${bearer}` },
         body,
-        signal: AbortSignal.timeout(SUBMIT_TIMEOUT_MS),
+        signal: AbortSignal.timeout(submitTimeout(deadline)),
       });
     } catch {
       return { ok: false, kind: "transport_error" };
@@ -250,7 +262,7 @@ export class A2aNativeAdapter implements NativeAdapter {
     return { ok: true, task: parsed.task };
   }
 
-  private async getTask(taskId: string): Promise<SendResult> {
+  private async getTask(taskId: string, deadline: number): Promise<SendResult> {
     const body = JSON.stringify({
       jsonrpc: "2.0",
       id: this.newId(),
@@ -265,7 +277,7 @@ export class A2aNativeAdapter implements NativeAdapter {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${bearer}` },
         body,
-        signal: AbortSignal.timeout(SUBMIT_TIMEOUT_MS),
+        signal: AbortSignal.timeout(submitTimeout(deadline)),
       });
     } catch {
       return { ok: false, kind: "transport_error" };
@@ -298,6 +310,10 @@ export class A2aNativeAdapter implements NativeAdapter {
     if (state === "TASK_STATE_COMPLETED") {
       const answer =
         firstPartText(task.artifacts?.[0]?.parts) ?? firstPartText(task.status.message?.parts) ?? "";
+      if (AGENT_ERROR_ANSWER_PATTERNS.some((re) => re.test(answer))) {
+        // The agent could not run its model; do not relay this as a real answer.
+        throw new A2aAdapterError("A2A task failed: the remote agent reported an internal error");
+      }
       const payload: Record<string, unknown> = { text: answer };
       const out: NativeOutput = { kind: "answer", conversationId, payload };
       if (inbound.messageId) out.replyTo = inbound.messageId;

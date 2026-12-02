@@ -57,12 +57,60 @@ ENT_HIST = ["Public Sector", "Telco, Media, & Technology", "Financial Services I
             "Manufacture, Logistic, & Healthcare", "Retail", "Retail & SMB", "Ai & Cloud Solution", "IT Professional Solution"]
 SMB_HIST = ["SMB Bag Utara", "SMB Bag Barat", "SMB Bag Timur", "SMB Bag Selatan", "Retail & SMB", "SMB"]
 
+# Tim Regional = sheet Excel "Regional" (bukan "Commercial"), CRM endpoint "regional"; deals_of_team di CRM = nama territory.
+# Boleh seluruh Regional, atau hanya sebagian territory (mis. "Regional Jabar/Jatim", "Jakarta"). Tambah alias di sini.
+REGIONAL_ALIASES = {
+    "Reg West Java": ["west java", "jawa barat", "jabar", "jabar west java"],
+    "Reg Central Java": ["central java", "jawa tengah", "jateng", "yogyakarta", "diy"],
+    "Reg East Java": ["east java", "jawa timur", "jatim"],
+    "Reg Bali": ["bali", "nusra", "bali nusra"],
+    "Reg Sulawesi": ["sulawesi", "sulsel", "makassar"],
+    "Reg Kalimantan": ["kalimantan", "kalbar", "kaltim", "kalsel"],
+    "Reg Sumatera": ["sumatera", "sumatra", "sumbagut", "sumbagsel", "sumut"],
+    "Reg Jakarta": ["jakarta", "dki", "dki jakarta", "jabodetabek"],
+}
+REGIONAL_ALL = ("regional", "regional all", "all regional", "regional semua", "semua regional", "seluruh regional",
+                "regional all teams", "reg all", "regionals")
+REGIONAL_HIST = ["Regional"]
+
+
+def _regional_territories(team):
+    """'Regional' -> semua; 'Regional Jabar/Jatim', 'Jakarta', 'Reg West Java & Reg Bali' -> subset. Selain itu None."""
+    import re as _re
+    raw = str(team).strip().lower()
+    k = _nk(raw)
+    if k in REGIONAL_ALL:
+        return list(REGIONAL_ALIASES)
+    body = _re.sub(r"^(regional|region|reg)[\s:\-]+", "", raw)
+    parts = [_nk(x) for x in _re.split(r"\s*(?:/|,|&|\+|;|\bdan\b|\band\b)\s*", body) if _nk(x)]
+    found = []
+    for part in parts:
+        part = _re.sub(r"^(regional|region|reg)\s+", "", part)
+        hit = None
+        for terr, al in REGIONAL_ALIASES.items():
+            if part == _nk(terr) or part == _nk(terr[4:]) or part in [_nk(a) for a in al]:
+                hit = terr
+                break
+        if not hit:
+            return None
+        if hit not in found:
+            found.append(hit)
+    return found or None
+
 
 def team_profile(team):
     p = _team_profile(team)
     # history_key = kunci tempat snapshot disimpan; history_keys = sumber pembanding (urutan rendah -> tinggi, kunci sendiri terakhir)
     lab = p["label"]
-    if lab == "Enterprise":
+    p.setdefault("sheet", "Commercial")
+    p.setdefault("deal_teams", None)
+    if p.get("regional"):
+        if lab == "Regional":
+            p["history_key"], p["history_keys"] = "Regional", REGIONAL_HIST + sorted(p["territories"]) + ["Regional"]
+        else:
+            p["history_key"] = lab
+            p["history_keys"] = REGIONAL_HIST + sorted(p["territories"]) + [lab]
+    elif lab == "Enterprise":
         p["history_key"], p["history_keys"] = "Enterprise", ENT_HIST + ["Enterprise"]
     elif lab == "SMB All":
         p["history_key"], p["history_keys"] = "SMB All", SMB_HIST + ["SMB All"]
@@ -85,6 +133,13 @@ def _team_profile(team):
     if k in ("all", "semua", "semua tim", "all team", "all teams", "commercial", "seluruh tim"):
         return {"label": "All Team", "territories": set(ENTERPRISE_TERRITORIES) | SMB_TERRITORIES, "api": ["enterprise", "smb"],
                 "owner_filter": False, "heads": set()}
+    reg = _regional_territories(team)
+    if reg:
+        allreg = len(reg) == len(REGIONAL_ALIASES)
+        short = [t[4:] for t in reg]
+        return {"label": "Regional" if allreg else "Regional " + " + ".join(short), "territories": set(reg),
+                "api": ["regional"], "owner_filter": False, "heads": set(), "sheet": "Regional",
+                "deal_teams": None if allreg else set(reg), "regional": True}
     for terr, aliases in TERRITORY_ALIASES.items():
         if k == _nk(terr) or k in [_nk(a) for a in aliases]:
             terrs = {terr}
@@ -92,7 +147,7 @@ def _team_profile(team):
                 terrs.add("Retail & SMB")
             return {"label": terr.replace("Bag ", ""), "territories": terrs,
                     "api": ["smb"] if terr.startswith("SMB") else ["enterprise"], "owner_filter": True, "heads": set()}
-    sup = ["Enterprise", "SMB All", "All Team"] + list(TERRITORY_ALIASES)
+    sup = ["Enterprise", "SMB All", "All Team", "Regional (atau sebagian: Regional Jabar/Jatim, Jakarta, ...)"] + list(TERRITORY_ALIASES)
     sys.exit(f"ERROR: tim '{team}' belum didukung di collect_data.py. Didukung: {', '.join(sup)}. "
              f"Tambahkan di team_profile()/TERRITORY_ALIASES, jangan memakai data tim lain.")
 
@@ -240,7 +295,7 @@ def stage_short(raw):
 def read_excel_enterprise():
     import openpyxl
     wb = openpyxl.load_workbook(EXCEL_PATH, read_only=True, data_only=True)
-    ws = wb['Commercial']
+    ws = wb[PROFILE.get('sheet', 'Commercial')]
 
     rows = []
     for row in ws.iter_rows(min_row=3, values_only=True):
@@ -432,6 +487,11 @@ def _norm(n): return " ".join(str(n).lower().split())
 def team_filter(deals):
     """Untuk tim satu-territory: hanya deal milik anggota tim (nama pemilik cocok dengan Excel)."""
     global _MEMBER_IDX
+    if PROFILE.get("deal_teams"):
+        want = {_nk(t) for t in PROFILE["deal_teams"]}
+        out = [d for d in deals if _nk(d.get("deals_of_team") or "") in want]
+        print(f"[INFO] filter territory Regional {sorted(PROFILE['deal_teams'])}: {len(deals)} -> {len(out)} deals")
+        return out
     if not PROFILE["owner_filter"]:
         return deals
     if _MEMBER_IDX is None:
@@ -571,7 +631,7 @@ def read_members():
     """Semua baris Excel di territory tim (status apa pun, kecuali resigned): [(nama, territory)]."""
     import openpyxl
     wb = openpyxl.load_workbook(EXCEL_PATH, read_only=True, data_only=True)
-    ws = wb['Commercial']
+    ws = wb[PROFILE.get('sheet', 'Commercial')]
     out = []
     for row in ws.iter_rows(min_row=3, values_only=True):
         if len(row) <= COL_TERR or not row[COL_NAME]:
@@ -875,6 +935,8 @@ HIDE_WHEN_ZERO = {"lazarus bona", "bagas dirgantara"}   # tampil lagi otomatis s
 
 def build_section1(excel_rows, cr_map, trend_map, cutoff_date):
     rows = []
+    _n2 = [name2(x["name"]) for x in excel_rows if x["is_head"]]
+    dup_names = {n for n in _n2 if _n2.count(n) > 1}   # mis. 3 Head Regional bernama "Ibnu Malik"
     for r in excel_rows:
         if not r["is_head"]:
             continue
@@ -935,7 +997,8 @@ def build_section1(excel_rows, cr_map, trend_map, cutoff_date):
             delta["series"] = list(ti.get("series", [])) + [round(ytd_pct_val, 2)]
 
         rows.append({
-            "name": name2(name), "role": "Head Sales",
+            "name": (name2(name) + " (" + r["territory"].replace("Reg ", "") + ")") if (PROFILE.get("regional") and name2(name) in dup_names) else name2(name),
+            "role": ("Head Sales · " + r["territory"].replace("Reg ", "")) if PROFILE.get("regional") else "Head Sales",
             "join_date": join_fmt,
             "ach_rp": ach_rp, "ach_pct": ach_pct,
             "delta": delta, "compare_date": compare_date,
@@ -1078,7 +1141,9 @@ def main():
     excel_rows = read_excel_enterprise()
     head_rows_raw = [r for r in excel_rows if r["is_head"]]
     print(f"[INFO] Active {team} rows: {len(excel_rows)}, Head Sales: {len(head_rows_raw)} -> {[r['name'] for r in head_rows_raw]}")
-    if not head_rows_raw:
+    if not head_rows_raw and PROFILE.get("regional"):
+        print(f"WARNING: tidak ada Head Sales/anggota {team} di sheet Regional; Section 1 kosong, Section 2-6 tetap dari deal CRM territory ini.")
+    elif not head_rows_raw:
         sys.exit(f"ERROR: tidak ada Head Sales untuk tim {team} di Excel; berhenti (jangan memakai data tim lain).")
 
     # Trend

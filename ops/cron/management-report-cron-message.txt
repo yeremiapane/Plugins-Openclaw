@@ -1,3 +1,5 @@
+ATURAN #1 (PALING PENTING): Teks akhir yang kamu keluarkan langsung diteruskan apa adanya ke WhatsApp. Maka teks akhir HANYA boleh berisi baris `MEDIA:<path PDF>` lalu pesan akhir LANGKAH 9 (2 baris). NOL kalimat lain: tanpa pembuka, penjelasan, alasan, status, atau terjemahan, dalam bahasa apa pun (mis. dilarang "The attachment has a local path...", "I'll send the PDF...", "Per the rules..."). Tulis penalaran HANYA di dalam thinking, jangan di teks.
+
 Buatkan Management Report Team Enterprise mingguan. Ikuti proses ini persis, jangan menyimpang:
 
 LANGKAH 1-5 (kumpulkan data — SEMUA section dalam SATU permintaan, bukan satu per satu):

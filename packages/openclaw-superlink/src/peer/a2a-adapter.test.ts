@@ -673,6 +673,28 @@ test("submit always asks the Gateway to return immediately, since the server-sid
   );
 });
 
+test("a COMPLETED task whose text is an agent model-failure notice is rejected, not relayed as an answer", async () => {
+  const notice =
+    "xAI rejected this request as malformed.\n\nProvider said: HTTP 400\n\nYour request was not processed. Send it again if you still want me to carry it out.";
+  const { fetch } = scriptedFetch([{ status: 200, body: completedTask({ contextId: "ctx-1", answer: notice }) }]);
+  const store = new InMemoryA2aContextStore();
+  const adapter = new A2aNativeAdapter({
+    baseUrl: BASE,
+    bearer: staticBearer(BEARER),
+    contextStore: store,
+    fetch,
+    newId: counterNewId("id"),
+  });
+
+  await assert.rejects(
+    () => adapter.handle(inboundQuestion("conv-1", "what is the answer?")),
+    (err: unknown) =>
+      err instanceof A2aAdapterError &&
+      /remote agent reported an internal error/.test(err.message) &&
+      !err.message.includes("Provider said"),
+  );
+});
+
 test("a submit that comes back WORKING is polled via GetTask until it reaches a terminal state", async () => {
   const { fetch, seen } = scriptedFetch([
     workingTask("t-1"),

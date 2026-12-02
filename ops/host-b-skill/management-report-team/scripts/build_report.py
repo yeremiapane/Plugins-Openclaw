@@ -486,6 +486,12 @@ def main():
         b = p.chromium.launch()
         pg = b.new_page(viewport={"width": 1600, "height": 900})
         pg.goto("file://" + os.path.abspath(hp))
+        # Auto-fit Section 6 (Analisa): kecilkan font bertahap sampai muat; JANGAN memotong teks dengan "..."
+        pg.evaluate("""()=>{document.querySelectorAll(".bd6").forEach(b=>{
+            const bd=b.closest(".bd"); let f=12;
+            while(bd.scrollHeight>bd.clientHeight+1 && f>8.5){f-=0.25;
+                b.querySelectorAll("li").forEach(li=>li.style.fontSize=f+"px");
+                b.querySelectorAll(".ah").forEach(h=>h.style.fontSize=Math.min(12.5,f+0.5)+"px");}})}""")
         over = pg.evaluate("""()=>[...document.querySelectorAll(%s)]
             .filter(e=>e.scrollHeight>e.clientHeight+1||e.scrollWidth>e.clientWidth+1)
             .map(e=>((e.closest('.pg')||{}).id||'')+' '+((e.closest('.card').querySelector('.tt')||{}).textContent||'?')+' ['+e.className+'] '+e.scrollHeight+'>'+e.clientHeight)""" % sel)
