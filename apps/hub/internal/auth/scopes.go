@@ -5,20 +5,28 @@ package auth
 type Scope string
 
 const (
-	ScopePeerInvite          Scope = "peer.invite"
-	ScopePeerList            Scope = "peer.list"
-	ScopePeerRevoke          Scope = "peer.revoke"
-	ScopeConversationInit    Scope = "conversation.initiate"
-	ScopeConversationAsk     Scope = "conversation.ask"
-	ScopeClarificationAnswer Scope = "clarification.answer"
-	ScopePairingApprove      Scope = "pairing.approve"
-	ScopePairingReject       Scope = "pairing.reject"
-	ScopePairingRead         Scope = "pairing.read"
-	ScopeAttachmentUpload    Scope = "attachment.upload"
-	ScopeAttachmentRead      Scope = "attachment.read"
-	ScopeMessageRead             Scope = "message.read"
-	ScopePeerDescribe            Scope = "peer.describe"
-	ScopeConversationSubscribe   Scope = "conversation.subscribe"
+	ScopePeerInvite            Scope = "peer.invite"
+	ScopePeerList              Scope = "peer.list"
+	ScopePeerRevoke            Scope = "peer.revoke"
+	ScopeConversationInit      Scope = "conversation.initiate"
+	ScopeConversationAsk       Scope = "conversation.ask"
+	ScopeClarificationAnswer   Scope = "clarification.answer"
+	ScopePairingApprove        Scope = "pairing.approve"
+	ScopePairingReject         Scope = "pairing.reject"
+	ScopePairingRead           Scope = "pairing.read"
+	ScopeAttachmentUpload      Scope = "attachment.upload"
+	ScopeAttachmentRead        Scope = "attachment.read"
+	ScopeMessageRead           Scope = "message.read"
+	ScopePeerDescribe          Scope = "peer.describe"
+	ScopeConversationSubscribe Scope = "conversation.subscribe"
+
+	// Read-only admin scopes. They gate routes that exist ONLY on the private
+	// admin listener and never mutate state.
+	ScopeInviteRead       Scope = "invite.read"
+	ScopeConversationRead Scope = "conversation.read"
+	ScopeDeliveryRead     Scope = "delivery.read"
+	ScopeAuditRead        Scope = "audit.read"
+	ScopeConfigRead       Scope = "config.read"
 )
 
 // allOwnerScopes is the current single-owner capability set.
@@ -30,6 +38,8 @@ var allOwnerScopes = []Scope{
 	ScopeMessageRead,
 	ScopePeerDescribe,
 	ScopeConversationSubscribe,
+	ScopeInviteRead, ScopeConversationRead, ScopeDeliveryRead,
+	ScopeAuditRead, ScopeConfigRead,
 }
 
 // ScopeSet is a membership set of granted scopes with O(1) lookup.

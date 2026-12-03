@@ -31,6 +31,8 @@ const (
 	actionClarifyAnswer    = "clarification.answer"
 	actionAttachmentUpload = "attachment.upload"
 	actionPeerDescribe     = "peer.describe"
+	actionPeerRename       = "peer.rename"
+	actionPeerTag          = "peer.tag"
 )
 
 const (
@@ -40,6 +42,9 @@ const (
 	maxAttachmentMimeLen = 255
 	maxAttachmentNameLen = 255
 	maxDescriptionLen    = 512
+	maxDisplayNameLen    = 64
+	maxTags              = 10
+	maxTagLen            = 32
 )
 
 // Raw attachment uploads carry metadata and proofs in headers.
@@ -50,6 +55,23 @@ const (
 	headerAttachmentSHA256         = "X-SuperLink-Attachment-Sha256" // lowercase hex
 	headerLiveGuardProof           = "X-SuperLink-Live-Guard"        // opaque auth.EncodeGuardToken string
 )
+
+// tagPattern: lowercase, digits and . _ : - ; must start with a letter/digit.
+var tagPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._:-]*$`)
+
+func validTags(tags []string) bool {
+	if len(tags) > maxTags {
+		return false
+	}
+	seen := make(map[string]bool, len(tags))
+	for _, t := range tags {
+		if len(t) == 0 || len(t) > maxTagLen || !tagPattern.MatchString(t) || seen[t] {
+			return false
+		}
+		seen[t] = true
+	}
+	return true
+}
 
 var idPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
@@ -64,7 +86,7 @@ func validOperatorField(s string, max int, allowEmpty bool) bool {
 		return false
 	}
 	for _, r := range s {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
 			return false
 		}
 	}
@@ -381,6 +403,8 @@ type peerView struct {
 	Label       string            `json:"label"`
 	Status      domain.PeerStatus `json:"status"`
 	Description string            `json:"description,omitempty"`
+	DisplayName string            `json:"displayName,omitempty"`
+	Tags        []string          `json:"tags,omitempty"`
 	LastSeenAt  *time.Time        `json:"lastSeenAt,omitempty"`
 	RevokedAt   *time.Time        `json:"revokedAt,omitempty"`
 	CreatedAt   time.Time         `json:"createdAt"`
@@ -398,6 +422,10 @@ func toPeerView(p domain.Peer) peerView {
 	if p.Description != nil {
 		v.Description = *p.Description
 	}
+	if p.DisplayName != nil {
+		v.DisplayName = *p.DisplayName
+	}
+	v.Tags = p.Tags
 	return v
 }
 
@@ -485,6 +513,84 @@ func (rt *Router) handleUpdatePeerDescription(w http.ResponseWriter, r *http.Req
 		return
 	}
 	updated, err := rt.enroll.UpdatePeerDescription(r.Context(), peerID, req.Description)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toPeerView(updated))
+}
+
+type renamePeerRequest struct {
+	DisplayName string          `json:"displayName"`
+	LiveGuard   auth.GuardProof `json:"liveGuard"`
+}
+
+type tagPeerRequest struct {
+	Tags      []string        `json:"tags"`
+	LiveGuard auth.GuardProof `json:"liveGuard"`
+}
+
+// ownedPeerGuarded loads the peer, enforces ownership (404 for foreign peers)
+// and verifies the fresh live-guard proof bound to action+peer. It writes the
+// error response itself and returns ok=false when the request must stop.
+func (rt *Router) ownedPeerGuarded(w http.ResponseWriter, r *http.Request, peerID, action string, proof auth.GuardProof) bool {
+	peer, err := rt.peers.GetPeer(r.Context(), peerID)
+	if err != nil {
+		writeError(w, err)
+		return false
+	}
+	owner := sessionOwner(r)
+	if peer.OwnerID != owner {
+		writeProblem(w, http.StatusNotFound)
+		return false
+	}
+	token := auth.EncodeGuardToken(proof)
+	if !rt.guard.VerifyLiveGuard(r.Context(), owner, token, enrollment.GuardBinding{Action: action, PairingID: peerID}) {
+		writeProblem(w, http.StatusForbidden)
+		return false
+	}
+	return true
+}
+
+// An empty display name clears it.
+func (rt *Router) handleUpdatePeerDisplayName(w http.ResponseWriter, r *http.Request) {
+	var req renamePeerRequest
+	if err := rt.decodeJSON(w, r, &req); err != nil {
+		writeError(w, err)
+		return
+	}
+	peerID := r.PathValue("peer_id")
+	if !validID(peerID) || !validOperatorField(req.DisplayName, maxDisplayNameLen, true) {
+		writeProblem(w, http.StatusBadRequest)
+		return
+	}
+	if !rt.ownedPeerGuarded(w, r, peerID, actionPeerRename, req.LiveGuard) {
+		return
+	}
+	updated, err := rt.enroll.UpdatePeerDisplayName(r.Context(), peerID, req.DisplayName)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toPeerView(updated))
+}
+
+// An empty tag list clears the tags.
+func (rt *Router) handleUpdatePeerTags(w http.ResponseWriter, r *http.Request) {
+	var req tagPeerRequest
+	if err := rt.decodeJSON(w, r, &req); err != nil {
+		writeError(w, err)
+		return
+	}
+	peerID := r.PathValue("peer_id")
+	if !validID(peerID) || !validTags(req.Tags) {
+		writeProblem(w, http.StatusBadRequest)
+		return
+	}
+	if !rt.ownedPeerGuarded(w, r, peerID, actionPeerTag, req.LiveGuard) {
+		return
+	}
+	updated, err := rt.enroll.UpdatePeerTags(r.Context(), peerID, req.Tags)
 	if err != nil {
 		writeError(w, err)
 		return

@@ -314,19 +314,19 @@ func (s *Store) RevokeInvite(ctx context.Context, id string, now time.Time) erro
 
 // --- PeerRepo ---
 
-const peerCols = `id, owner_id, label, public_key, status, description, revoked_at, last_seen_at, created_at`
+const peerCols = `id, owner_id, label, public_key, status, description, display_name, tags, revoked_at, last_seen_at, created_at`
 
 func scanPeer(row pgx.Row) (domain.Peer, error) {
 	var p domain.Peer
 	err := row.Scan(&p.ID, &p.OwnerID, &p.Label, &p.PublicKey, &p.Status, &p.Description,
-		&p.RevokedAt, &p.LastSeenAt, &p.CreatedAt)
+		&p.DisplayName, &p.Tags, &p.RevokedAt, &p.LastSeenAt, &p.CreatedAt)
 	return p, err
 }
 
 func (s *Store) CreatePeer(ctx context.Context, p domain.Peer) (domain.Peer, error) {
 	_, err := s.q.Exec(ctx,
-		`INSERT INTO peers (`+peerCols+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-		p.ID, p.OwnerID, p.Label, p.PublicKey, p.Status, p.Description, p.RevokedAt, p.LastSeenAt, p.CreatedAt)
+		`INSERT INTO peers (`+peerCols+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+		p.ID, p.OwnerID, p.Label, p.PublicKey, p.Status, p.Description, p.DisplayName, p.Tags, p.RevokedAt, p.LastSeenAt, p.CreatedAt)
 	if err != nil {
 		return domain.Peer{}, mapErr(err)
 	}
@@ -389,6 +389,17 @@ func (s *Store) RevokePeer(ctx context.Context, id string, at time.Time) error {
 
 func (s *Store) UpdatePeerDescription(ctx context.Context, id string, description *string) error {
 	return s.execAffect(ctx, id, `UPDATE peers SET description=$2 WHERE id=$1`, id, description)
+}
+
+func (s *Store) UpdatePeerDisplayName(ctx context.Context, id string, name *string) error {
+	return s.execAffect(ctx, id, `UPDATE peers SET display_name=$2 WHERE id=$1`, id, name)
+}
+
+func (s *Store) UpdatePeerTags(ctx context.Context, id string, tags []string) error {
+	if len(tags) == 0 {
+		tags = nil // stored as NULL
+	}
+	return s.execAffect(ctx, id, `UPDATE peers SET tags=$2 WHERE id=$1`, id, tags)
 }
 
 // --- PairingRepo ---

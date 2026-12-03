@@ -61,6 +61,9 @@ func (f *fakePeerRepo) UpdatePeerDescription(_ context.Context, _ string, _ *str
 	return nil
 }
 
+func (f *fakePeerRepo) UpdatePeerDisplayName(context.Context, string, *string) error { return nil }
+func (f *fakePeerRepo) UpdatePeerTags(context.Context, string, []string) error       { return nil }
+
 var _ domain.PeerRepo = (*fakePeerRepo)(nil)
 
 type peerAuthFixture struct {

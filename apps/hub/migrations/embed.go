@@ -16,4 +16,7 @@ var Files = []string{
 	"0004_guard_nonces.sql",
 	"0005_attachments.sql",
 	"0006_peer_description.sql",
+	"0007_admin_read_indexes.sql",
+	"0008_peer_profile.sql",
+	"0009_audit_target_index.sql",
 }

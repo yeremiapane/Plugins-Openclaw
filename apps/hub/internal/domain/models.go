@@ -68,7 +68,11 @@ type Peer struct {
 	// the owner's agent to route a topic to the right peer without the owner
 	// having to say the peer's exact label. nil means unset; the peer itself
 	// never writes this field (see enrollment.Service.UpdatePeerDescription).
-	Description *string    `json:"description,omitempty"`
+	Description *string `json:"description,omitempty"`
+	// DisplayName and Tags are owner-authored too (the peer's own Label is
+	// self-asserted). nil/empty means unset.
+	DisplayName *string    `json:"displayName,omitempty"`
+	Tags        []string   `json:"tags,omitempty"`
 	RevokedAt   *time.Time `json:"revokedAt,omitempty"`
 	LastSeenAt  *time.Time `json:"lastSeenAt,omitempty"`
 	CreatedAt   time.Time  `json:"createdAt"`

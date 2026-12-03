@@ -50,10 +50,28 @@ services:
       HUB_METRICS_PATH: ${HUB_METRICS_PATH:-/metrics}
       HUB_METRICS_TOKEN: ${HUB_METRICS_TOKEN:-}
       HUB_ATTACHMENT_STORAGE_DIR: ${HUB_ATTACHMENT_STORAGE_DIR:-/data/attachments}
+      # Private admin listener (dashboard/BFF). Empty = disabled. NEVER point
+      # ngrok at it; see runbooks/admin-listener.md.
+      HUB_ADMIN_BIND_ADDR: ${HUB_ADMIN_BIND_ADDR:-}
+      HUB_ADMIN_TLS_CERT_FILE: ${HUB_ADMIN_TLS_CERT_FILE:-}
+      HUB_ADMIN_TLS_KEY_FILE: ${HUB_ADMIN_TLS_KEY_FILE:-}
+      HUB_ADMIN_TLS_CLIENT_CA_FILE: ${HUB_ADMIN_TLS_CLIENT_CA_FILE:-}
+      HUB_ADMIN_ALLOW_PLAINTEXT: ${HUB_ADMIN_ALLOW_PLAINTEXT:-false}
+      # Public half of the dashboard's own signing key (empty = dashboard stays read-only).
+      HUB_DASHBOARD_PUBLIC_KEY: ${HUB_DASHBOARD_PUBLIC_KEY:-}
+      HUB_ADMIN_ALLOWED_CIDRS: ${HUB_ADMIN_ALLOWED_CIDRS:-127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7}
+      HUB_PUBLIC_OWNER_ROUTES: ${HUB_PUBLIC_OWNER_ROUTES:-true}
+      HUB_METRICS_PUBLIC: ${HUB_METRICS_PUBLIC:-false}
     ports:
       - "127.0.0.1:${HUB_HOST_PORT:-8080}:8080"
+      # The admin port (9443) is intentionally NOT published here: the dashboard
+      # reaches it on the internal network, and a taken host port must never stop
+      # the default stack. For host access use compose.admin-port.yaml.
     volumes:
       - superlink_attachments:/data/attachments
+      # Admin TLS material for the Hub only: ca.pem, server.pem, server.key
+      # (generate with admin-tls/gen-certs.sh; ca.key is never mounted).
+      - ./admin-tls/hub:/run/admin-tls:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -97,10 +115,49 @@ services:
     depends_on: [hub]
     networks: [superlink_internal]
 
+  # Admin dashboard BFF (opt-in: `docker compose --profile dashboard up -d`).
+  # Holds the owner token and the Hub mTLS client key; the browser only gets a
+  # session cookie. Published on host loopback only; reach it over an SSH tunnel.
+  # See runbooks/dashboard.md.
+  dashboard:
+    profiles: [dashboard]
+    build:
+      context: ..
+      dockerfile: apps/dashboard/Dockerfile
+    restart: unless-stopped
+    environment:
+      DASH_BIND_ADDR: 0.0.0.0:8088
+      DASH_ALLOWED_HOSTS: ${DASH_ALLOWED_HOSTS:-localhost:8088,127.0.0.1:8088}
+      DASH_TLS_CERT_FILE: /run/dash-tls/server.pem
+      DASH_TLS_KEY_FILE: /run/dash-tls/server.key
+      DASH_HUB_URL: https://hub:9443
+      DASH_HUB_CA_FILE: /run/admin-tls/ca.pem
+      DASH_HUB_CLIENT_CERT_FILE: /run/admin-tls/client.pem
+      DASH_HUB_CLIENT_KEY_FILE: /run/admin-tls/client.key
+      DASH_HUB_TOKEN: ${DASH_HUB_TOKEN:-}
+      DASH_PASSWORD_HASH: ${DASH_PASSWORD_HASH:-}
+      # Set to /run/dash-key/sign.key to enable write actions; empty = read-only.
+      DASH_SIGN_KEY_FILE: ${DASH_SIGN_KEY_FILE:-}
+      # Multi-user logins. DASH_PASSWORD_HASH only seeds the first admin (DASH_ADMIN_USER);
+      # after that the users file in the dashboard-data volume is authoritative.
+      DASH_USERS_FILE: /data/users.json
+      DASH_ADMIN_USER: ${DASH_ADMIN_USER:-admin}
+    ports:
+      - "127.0.0.1:${DASH_HOST_PORT:-8088}:8088"
+    volumes:
+      # Only the BFF's own directory (ca.pem, client.pem, client.key): never the Hub's server.key or ca.key.
+      - ./admin-tls/dashboard:/run/admin-tls:ro
+      - ./dashboard-tls:/run/dash-tls:ro
+      - ./dashboard-keys:/run/dash-key:ro
+      - dashboard-data:/data
+    depends_on: [hub]
+    networks: [superlink_internal]
+
 networks:
   superlink_internal:
     driver: bridge
 
 volumes:
+  dashboard-data:
   superlink_pgdata:
   superlink_attachments:

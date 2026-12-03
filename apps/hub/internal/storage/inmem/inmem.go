@@ -336,6 +336,30 @@ func (s *Store) UpdatePeerDescription(_ context.Context, id string, description 
 	return nil
 }
 
+func (s *Store) UpdatePeerDisplayName(_ context.Context, id string, name *string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.peers[id]
+	if !ok {
+		return fmt.Errorf("peer %s: %w", id, domain.ErrNotFound)
+	}
+	p.DisplayName = name
+	s.peers[id] = p
+	return nil
+}
+
+func (s *Store) UpdatePeerTags(_ context.Context, id string, tags []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.peers[id]
+	if !ok {
+		return fmt.Errorf("peer %s: %w", id, domain.ErrNotFound)
+	}
+	p.Tags = append([]string(nil), tags...)
+	s.peers[id] = p
+	return nil
+}
+
 // --- PairingRepo ---
 
 func (s *Store) CreatePairing(_ context.Context, p domain.Pairing) (domain.Pairing, error) {

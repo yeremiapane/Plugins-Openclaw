@@ -53,6 +53,10 @@ type mockEnroller struct {
 	describePeerID      string
 	describeDescription string
 	describeCalled      bool
+	nameCalled          bool
+	nameValue           string
+	tagsCalled          bool
+	tagsValue           []string
 }
 
 func (m *mockEnroller) MintInvite(_ context.Context, ownerID, _ string) (string, domain.Invite, error) {
@@ -83,6 +87,17 @@ func (m *mockEnroller) UpdatePeerDescription(_ context.Context, peerID, descript
 	m.describePeerID = peerID
 	m.describeDescription = description
 	return m.describeRes, m.describeErr
+}
+
+func (m *mockEnroller) UpdatePeerDisplayName(_ context.Context, peerID, name string) (domain.Peer, error) {
+	m.nameCalled = true
+	m.nameValue = name
+	return domain.Peer{ID: peerID, OwnerID: "owner_1", DisplayName: &name}, nil
+}
+func (m *mockEnroller) UpdatePeerTags(_ context.Context, peerID string, tags []string) (domain.Peer, error) {
+	m.tagsCalled = true
+	m.tagsValue = tags
+	return domain.Peer{ID: peerID, OwnerID: "owner_1", Tags: tags}, nil
 }
 
 type mockConversationer struct {
@@ -687,6 +702,46 @@ func TestHappyPaths(t *testing.T) {
 		}
 		if h.enroll.revokePeer != "peer_1" {
 			t.Fatalf("revoke peer id from path, got %q", h.enroll.revokePeer)
+		}
+	})
+
+	t.Run("rename and tag", func(t *testing.T) {
+		w := h.do(http.MethodPost, "/v1/peers/peer_1/display-name", testOwnerToken, renamePeerRequest{
+			DisplayName: "Kantor Jakarta", LiveGuard: h.liveGuardProof(actionPeerRename, "peer_1"),
+		})
+		if w.Code != http.StatusOK || !h.enroll.nameCalled || h.enroll.nameValue != "Kantor Jakarta" {
+			t.Fatalf("rename: %d %s", w.Code, w.Body.String())
+		}
+		w = h.do(http.MethodPost, "/v1/peers/peer_1/tags", testOwnerToken, tagPeerRequest{
+			Tags: []string{"finance", "region:id"}, LiveGuard: h.liveGuardProof(actionPeerTag, "peer_1"),
+		})
+		if w.Code != http.StatusOK || len(h.enroll.tagsValue) != 2 {
+			t.Fatalf("tags: %d %s", w.Code, w.Body.String())
+		}
+		// a proof for one action/peer must not authorise another
+		h.enroll.tagsCalled = false
+		w = h.do(http.MethodPost, "/v1/peers/peer_1/tags", testOwnerToken, tagPeerRequest{
+			Tags: []string{"x"}, LiveGuard: h.liveGuardProof(actionPeerRename, "peer_1"),
+		})
+		if w.Code != http.StatusForbidden || h.enroll.tagsCalled {
+			t.Fatalf("wrong-action proof: %d", w.Code)
+		}
+		for name, bad := range map[string][]string{
+			"uppercase": {"Finance"}, "space": {"a b"}, "dup": {"a", "a"}, "empty": {""},
+			"too long": {strings.Repeat("a", 33)}, "too many": {"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"},
+		} {
+			w = h.do(http.MethodPost, "/v1/peers/peer_1/tags", testOwnerToken, tagPeerRequest{
+				Tags: bad, LiveGuard: h.liveGuardProof(actionPeerTag, "peer_1"),
+			})
+			if w.Code != http.StatusBadRequest {
+				t.Fatalf("%s tags = %d, want 400", name, w.Code)
+			}
+		}
+		w = h.do(http.MethodPost, "/v1/peers/peer_other/display-name", testOwnerToken, renamePeerRequest{
+			DisplayName: "x", LiveGuard: h.liveGuardProof(actionPeerRename, "peer_other"),
+		})
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("foreign peer rename = %d, want 404", w.Code)
 		}
 	})
 

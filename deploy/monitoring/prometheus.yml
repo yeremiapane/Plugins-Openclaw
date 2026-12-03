@@ -14,5 +14,8 @@ scrape_configs:
     static_configs:
       # Target for Prometheus on superlink_internal:
       - targets: ["hub:8080"]
+      # With HUB_ADMIN_BIND_ADDR set, metrics move to the admin listener
+      # (unless HUB_METRICS_PUBLIC=true) and this job goes quiet: use
+      # prometheus-admin.yml (mTLS scrape of https://hub:9443) instead.
       # Host-local alternative (replace the target above):
       # - targets: ["127.0.0.1:8080"]

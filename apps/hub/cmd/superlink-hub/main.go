@@ -10,9 +10,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
+	"github.com/openclaw/superlink/hub/internal/adminguard"
 	"github.com/openclaw/superlink/hub/internal/api"
 	"github.com/openclaw/superlink/hub/internal/attachment"
 	"github.com/openclaw/superlink/hub/internal/auth"
@@ -87,7 +89,7 @@ func serveDegraded(rootCtx context.Context, cfg config.Config, log *slog.Logger)
 	}
 
 	srv := &http.Server{Addr: cfg.BindAddr, Handler: metrics.InstrumentMux(mux), ReadHeaderTimeout: cfg.HTTPReadHeaderTimeout, IdleTimeout: cfg.HTTPIdleTimeout, MaxHeaderBytes: cfg.HTTPMaxHeaderBytes}
-	return serve(rootCtx, cfg, log, srv, nil)
+	return serve(rootCtx, cfg, log, srv, nil, nil)
 }
 
 // serveFull wires and runs the complete control plane.
@@ -152,7 +154,7 @@ func serveFull(rootCtx context.Context, cfg config.Config, log *slog.Logger, sto
 		return err
 	}
 
-	apiMux, err := api.NewRouter(api.Deps{
+	apiDeps := api.Deps{
 		Auth:            authr,
 		Guard:           guard, // SAME instance as enrollSvc's guard
 		Enrollment:      enrollSvc,
@@ -168,13 +170,25 @@ func serveFull(rootCtx context.Context, cfg config.Config, log *slog.Logger, sto
 		PeerAuth:           peerAuth,
 		Conversations:      store.Conversations(),
 		AttachmentMaxBytes: cfg.AttachmentMaxBytes,
-	})
+	}
+	// With the admin listener on, owner routes may be withdrawn from the
+	// public (tunnelled) listener; they stay on the private one.
+	publicDeps := apiDeps
+	publicDeps.DisableOwnerRoutes = cfg.AdminEnabled() && !cfg.PublicOwnerRoutes
+	apiMux, err := api.NewRouter(publicDeps)
 	if err != nil {
 		return err
 	}
-	if cfg.MetricsEnabled {
+	if cfg.MetricsOnPublic() {
 		// Metrics use an independent optional token on the existing listener.
 		apiMux.Handle("GET "+cfg.MetricsPath, metrics.Handler(cfg.MetricsToken))
+	}
+	if cfg.AdminEnabled() && cfg.PublicOwnerRoutes {
+		if cfg.DashboardKeyEnabled() {
+			log.Warn("owner routes stay on the public listener: the owner key is not accepted on the admin listener while the dashboard key is set")
+		} else {
+			log.Warn("owner routes are still reachable on the public listener; set HUB_PUBLIC_OWNER_ROUTES=false once the owner uses the admin listener")
+		}
 	}
 
 	wssHandler, err := router.New(rootCtx, router.Dependencies{
@@ -207,7 +221,35 @@ func serveFull(rootCtx context.Context, cfg config.Config, log *slog.Logger, sto
 		PingInterval: cfg.WSSPingInterval,
 		MaxWait:      cfg.TurnTimeout + time.Minute,
 	})
-	apiMux.Handle("GET /v1/conversations/{id}/subscribe", ownerSubHandler)
+	if !publicDeps.DisableOwnerRoutes {
+		apiMux.Handle("GET /v1/conversations/{id}/subscribe", ownerSubHandler)
+	}
+
+	var adminSrv *http.Server
+	if cfg.AdminEnabled() {
+		adminDeps := apiDeps
+		if cfg.DashboardKeyEnabled() {
+			// Dashboard writes are verified against the dashboard's own key, never
+			// the owner's, on the same durable nonce store.
+			dpub, derr := base64.RawURLEncoding.DecodeString(strings.TrimSpace(cfg.DashboardPublicKey))
+			if derr != nil {
+				return errors.New("dashboard public key is not valid base64url")
+			}
+			dkeys := fixedKeyring{owner: cfg.OwnerID, key: dpub}
+			dguard := actionAllowlistGuard{inner: auth.NewLiveGuard(dkeys, verifier, clock, cfg.OwnerLiveGuardTTL, store.GuardNonces())}
+			adminDeps.Guard = dguard
+			// Pairing approval on the admin listener is verified against the
+			// dashboard key too (guard AND approval signature), never the owner key.
+			adminEnroll := enrollSvc.WithOwnerAuth(dguard, dkeys)
+			adminEnroll.SetConnectionCloser(reg)
+			adminDeps.Enrollment = adminEnroll
+			log.Info("dashboard live-guard key active on the admin listener")
+		}
+		adminSrv, err = buildAdminServer(cfg, log, adminDeps, store, ownerSubHandler)
+		if err != nil {
+			return err
+		}
+	}
 
 	// Instrument REST before mounting so metrics retain specific route labels.
 	root := http.NewServeMux()
@@ -232,7 +274,7 @@ func serveFull(rootCtx context.Context, cfg config.Config, log *slog.Logger, sto
 	// Reclaim abandoned uploads and expired blobs with their metadata.
 	go runAttachmentExpirySweep(rootCtx, attachSvc, cfg.AttachmentExpireInterval, log)
 
-	return serve(rootCtx, cfg, log, srv, reg)
+	return serve(rootCtx, cfg, log, srv, reg, adminSrv)
 }
 
 // runConversationExpirySweep retries periodic cleanup until cancellation.
@@ -278,8 +320,22 @@ func runAttachmentExpirySweep(ctx context.Context, att *attachment.Service, inte
 }
 
 // serve stops HTTP admission before draining live WSS connections.
-func serve(ctx context.Context, cfg config.Config, log *slog.Logger, srv *http.Server, reg *registry.Registry) error {
-	serverErr := make(chan error, 1)
+func serve(ctx context.Context, cfg config.Config, log *slog.Logger, srv *http.Server, reg *registry.Registry, admin *http.Server) error {
+	serverErr := make(chan error, 2)
+	if admin != nil {
+		go func() {
+			log.Info("admin listening", "addr", admin.Addr, "tls", admin.TLSConfig != nil)
+			var err error
+			if admin.TLSConfig != nil {
+				err = admin.ListenAndServeTLS("", "") // certificates live in TLSConfig
+			} else {
+				err = admin.ListenAndServe()
+			}
+			if err != nil && !errors.Is(err, http.ErrServerClosed) {
+				serverErr <- err
+			}
+		}()
+	}
 	go func() {
 		log.Info("hub listening", "addr", cfg.BindAddr, "public_url", cfg.PublicURL, "degraded", reg == nil)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -298,6 +354,11 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, srv *http.S
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer cancel()
+	if admin != nil {
+		if err := admin.Shutdown(shutdownCtx); err != nil {
+			log.Warn("admin listener shutdown", "error", err)
+		}
+	}
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		return err
 	}
@@ -351,4 +412,76 @@ func seedOwnerKey(ctx context.Context, store domain.Store, cfg config.Config, cl
 	}
 	log.Info("owner live-guard key seeded", "owner_id", cfg.OwnerID)
 	return nil
+}
+
+// buildAdminServer assembles the private admin listener: owner routes plus the
+// read-only admin routes behind the network guard, optionally over TLS 1.3
+// (and mutual TLS). It is never reachable through the public tunnel because it
+// binds a different address and the guard refuses relayed requests.
+func buildAdminServer(cfg config.Config, log *slog.Logger, deps api.Deps, store domain.Store, ownerSub http.Handler) (*http.Server, error) {
+	nets, err := cfg.AdminNets()
+	if err != nil {
+		return nil, err
+	}
+	mux, err := api.NewAdminRouter(deps, api.AdminDeps{
+		Invites:       store.Invites(),
+		Conversations: store.Conversations(),
+		Deliveries:    store.Deliveries(),
+		Audit:         store.Audit(),
+		ConfigView:    cfg.AdminView,
+	})
+	if err != nil {
+		return nil, err
+	}
+	mux.Handle("GET /v1/conversations/{id}/subscribe", ownerSub)
+	if cfg.MetricsOnAdmin() {
+		mux.Handle("GET "+cfg.MetricsPath, metrics.Handler(cfg.MetricsToken))
+	}
+
+	srv := &http.Server{
+		Addr:              cfg.AdminBindAddr,
+		Handler:           adminguard.Guard(nets, mux),
+		ReadHeaderTimeout: cfg.HTTPReadHeaderTimeout,
+		IdleTimeout:       cfg.HTTPIdleTimeout,
+		MaxHeaderBytes:    cfg.HTTPMaxHeaderBytes,
+	}
+	if cfg.AdminTLSEnabled() {
+		tlsCfg, err := adminguard.TLSConfig(cfg.AdminTLSCertFile, cfg.AdminTLSKeyFile, cfg.AdminTLSClientCAFile)
+		if err != nil {
+			return nil, err
+		}
+		srv.TLSConfig = tlsCfg
+	} else {
+		log.Warn("admin listener is running WITHOUT TLS (loopback development only)")
+	}
+	return srv, nil
+}
+
+// fixedKeyring resolves one owner to one fixed Ed25519 key (the dashboard's).
+type fixedKeyring struct {
+	owner string
+	key   []byte
+}
+
+func (k fixedKeyring) OwnerPublicKey(_ context.Context, ownerID string) ([]byte, bool) {
+	if ownerID != k.owner || len(k.key) == 0 {
+		return nil, false
+	}
+	return k.key, true
+}
+
+// dashboardActions are the only live-guard actions the dashboard key may
+// authorise; everything else (messaging, uploads, ...) stays owner-only.
+var dashboardActions = map[string]bool{
+	"peer.invite": true, "peer.revoke": true, "peer.describe": true, "pairing.reject": true,
+	"peer.rename": true, "peer.tag": true, "pairing.approve": true,
+}
+
+type actionAllowlistGuard struct{ inner api.LiveGuard }
+
+func (g actionAllowlistGuard) VerifyLiveGuard(ctx context.Context, ownerID, token string, b enrollment.GuardBinding) bool {
+	if !dashboardActions[b.Action] {
+		return false
+	}
+	return g.inner.VerifyLiveGuard(ctx, ownerID, token, b)
 }

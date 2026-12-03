@@ -135,6 +135,36 @@ type Config struct {
 	OwnerGrantSecret string `env:"HUB_OWNER_GRANT_SECRET" envDefault:""`
 	// OwnerPublicKey seeds live-guard verification from raw base64url Ed25519.
 	OwnerPublicKey string `env:"HUB_OWNER_PUBLIC_KEY" envDefault:""`
+	// DashboardPublicKey is the dashboard BFF's own Ed25519 live-guard key
+	// (raw base64url). When set, the admin listener verifies guard proofs against
+	// it INSTEAD of the owner key; the public listener is unaffected.
+	DashboardPublicKey string `env:"HUB_DASHBOARD_PUBLIC_KEY" envDefault:""`
+
+	// AdminBindAddr is the listen address of the private admin listener. Empty
+	// disables it. It must never be the address ngrok (or any other tunnel or
+	// public proxy) forwards to: it serves the dashboard/BFF only.
+	AdminBindAddr string `env:"HUB_ADMIN_BIND_ADDR" envDefault:""`
+	// AdminTLSCertFile/AdminTLSKeyFile enable TLS 1.3 on the admin listener.
+	AdminTLSCertFile string `env:"HUB_ADMIN_TLS_CERT_FILE" envDefault:""`
+	AdminTLSKeyFile  string `env:"HUB_ADMIN_TLS_KEY_FILE" envDefault:""`
+	// AdminTLSClientCAFile, when set, requires and verifies a client
+	// certificate signed by this CA (mutual TLS) for every admin connection.
+	AdminTLSClientCAFile string `env:"HUB_ADMIN_TLS_CLIENT_CA_FILE" envDefault:""`
+	// AdminAllowPlaintext permits serving the admin listener without TLS, and
+	// only when it is bound to loopback (development).
+	AdminAllowPlaintext bool `env:"HUB_ADMIN_ALLOW_PLAINTEXT" envDefault:"false"`
+	// AdminAllowedCIDRs lists the source networks that may reach the admin
+	// listener. The default is loopback plus RFC 1918/ULA private ranges.
+	AdminAllowedCIDRs []string `env:"HUB_ADMIN_ALLOWED_CIDRS" envSeparator:"," envDefault:"127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7"`
+	// PublicOwnerRoutes keeps the existing owner REST/subscribe routes on the
+	// public (tunnelled) listener. They stay on by default because the owner
+	// plugin currently reaches the Hub through the public URL; set false once
+	// the owner talks to the admin listener over a private path.
+	PublicOwnerRoutes bool `env:"HUB_PUBLIC_OWNER_ROUTES" envDefault:"true"`
+	// MetricsPublic additionally serves metrics on the public listener when the
+	// admin listener is enabled. With the admin listener disabled metrics stay
+	// on the public listener as before.
+	MetricsPublic bool `env:"HUB_METRICS_PUBLIC" envDefault:"false"`
 
 	// AttachmentMaxBytes caps each attachment blob.
 	AttachmentMaxBytes int `env:"HUB_ATTACHMENT_MAX_BYTES" envDefault:"26214400"`
@@ -364,6 +394,9 @@ func (c Config) Validate() error {
 	if c.AttachmentRequestTTL <= 0 {
 		errs = append(errs, "HUB_ATTACHMENT_REQUEST_TTL must be > 0")
 	}
+
+	errs = append(errs, c.validateAdmin()...)
+	errs = append(errs, c.validateDashboardKey()...)
 
 	if len(errs) > 0 {
 		return fmt.Errorf("invalid config: %s", strings.Join(errs, "; "))

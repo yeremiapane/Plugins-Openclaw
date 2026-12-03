@@ -739,6 +739,30 @@ func TestUpdatePeerDescription(t *testing.T) {
 	})
 }
 
+func TestUpdatePeerProfile(t *testing.T) {
+	f := newServiceFixture(t, testConfig())
+	ctx := context.Background()
+	peer, _ := activePeer(t, f, "peer-a")
+
+	if _, err := f.svc.UpdatePeerDisplayName(ctx, peer.ID, "Kantor Jakarta"); err != nil {
+		t.Fatalf("rename: %v", err)
+	}
+	if _, err := f.svc.UpdatePeerTags(ctx, peer.ID, []string{"finance", "id"}); err != nil {
+		t.Fatalf("tags: %v", err)
+	}
+	got, _ := f.store.Peers().GetPeer(ctx, peer.ID)
+	if got.DisplayName == nil || *got.DisplayName != "Kantor Jakarta" || len(got.Tags) != 2 {
+		t.Fatalf("stored profile = %v %v", got.DisplayName, got.Tags)
+	}
+	cleared, err := f.svc.UpdatePeerDisplayName(ctx, peer.ID, "  ")
+	if err != nil || cleared.DisplayName != nil {
+		t.Fatalf("blank must clear: %v %v", err, cleared.DisplayName)
+	}
+	if _, err := f.svc.UpdatePeerTags(ctx, "peer_does_not_exist", nil); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("unknown peer tags err = %v", err)
+	}
+}
+
 // --- IssueChallenge ---
 
 func TestIssueChallenge(t *testing.T) {
@@ -962,5 +986,32 @@ func TestStateErr(t *testing.T) {
 	}
 	if !errors.Is(stateErr(reasonPairingState), domain.ErrInvalidState) {
 		t.Fatalf("stateErr(reasonPairingState) should be ErrInvalidState")
+	}
+}
+
+// A service derived with WithOwnerAuth must share challenge/grant state with
+// its parent: a revoke through the derived (admin-listener) service has to
+// invalidate a challenge the parent (peer WSS path) already issued.
+func TestWithOwnerAuthSharesChallengeState(t *testing.T) {
+	f := newServiceFixture(t, Config{})
+	ctx := context.Background()
+	peerPub, peerPriv, res := mintAndRedeem(t, f, "shared")
+	act := approveBoth(t, f, peerPriv, res)
+	_ = peerPub
+
+	derived := f.svc.WithOwnerAuth(&fakeGuard{allow: true}, NewStoreKeyring(f.store))
+	if derived.challenges != f.svc.challenges || derived.grants != f.svc.grants {
+		t.Fatal("derived service does not share challenge/grant stores")
+	}
+	ch, err := f.svc.IssueChallenge(ctx, act.Peer.ID)
+	if err != nil {
+		t.Fatalf("issue challenge: %v", err)
+	}
+	if err := derived.RevokePeer(ctx, act.Peer.ID, domain.ActorOwnerA, "test"); err != nil {
+		t.Fatalf("revoke: %v", err)
+	}
+	sig := ed25519.Sign(peerPriv, peerAuthMessage(act.Peer.ID, ch.Nonce))
+	if err := f.svc.VerifyChallengeResponse(ctx, act.Peer.ID, ch.Nonce, sig); err == nil {
+		t.Fatal("challenge issued before the revoke still verifies")
 	}
 }

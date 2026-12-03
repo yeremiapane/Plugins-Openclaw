@@ -61,6 +61,7 @@ func TestAllOwnerScopesGrantsEveryKnownScope(t *testing.T) {
 		ScopePairingApprove, ScopePairingReject, ScopePairingRead,
 		ScopeAttachmentUpload, ScopeAttachmentRead,
 		ScopeMessageRead, ScopePeerDescribe, ScopeConversationSubscribe,
+		ScopeInviteRead, ScopeConversationRead, ScopeDeliveryRead, ScopeAuditRead, ScopeConfigRead,
 	}
 	if len(all) != len(want) {
 		t.Fatalf("AllOwnerScopes() has %d scopes, want %d", len(all), len(want))
@@ -330,4 +331,37 @@ func TestLiveGuardRejectionReasons(t *testing.T) {
 func sha256Hex(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])
+}
+
+// The dashboard BFF re-implements GuardMessage in another module; this golden
+// value must equal the one in apps/dashboard/write_test.go.
+func TestGuardMessageGoldenMatchesDashboard(t *testing.T) {
+	got := string(GuardMessage("peer.revoke", "peer_1", []byte("0123456789abcdef"), 1700000000))
+	want := "openclaw-superlink:live-guard:v1\npeer.revoke\npeer_1\nMDEyMzQ1Njc4OWFiY2RlZg\n1700000000"
+	if got != want {
+		t.Fatalf("guard message drifted:\n%q\n%q", got, want)
+	}
+}
+
+// A proof signed by the dashboard key verifies on a guard that holds that key,
+// and is refused by the owner's guard (and vice versa).
+func TestDashboardKeyIsSeparateFromOwnerKey(t *testing.T) {
+	ownerPub, ownerPriv, _ := ed25519.GenerateKey(rand.Reader)
+	dashPub, dashPriv, _ := ed25519.GenerateKey(rand.Reader)
+	clock := domain.NewManualClock(time.Now())
+	ownerGuard := NewLiveGuard(fakeKeyring{pub: ownerPub, ok: true}, enrollment.Ed25519Verifier{}, clock, 2*time.Minute)
+	dashGuard := NewLiveGuard(fakeKeyring{pub: dashPub, ok: true}, enrollment.Ed25519Verifier{}, clock, 2*time.Minute)
+	b := enrollment.GuardBinding{Action: "peer.invite"}
+
+	dashTok := mintGuardToken(t, enrollment.NewEd25519Signer(dashPriv), b.Action, "", clock.Now(), testNonce(t))
+	if ownerGuard.VerifyLiveGuard(context.Background(), "own_1", dashTok, b) {
+		t.Fatal("owner guard accepted a dashboard-signed proof")
+	}
+	if !dashGuard.VerifyLiveGuard(context.Background(), "own_1", dashTok, b) {
+		t.Fatal("dashboard guard refused its own proof")
+	}
+	ownerTok := mintGuardToken(t, enrollment.NewEd25519Signer(ownerPriv), b.Action, "", clock.Now(), testNonce(t))
+	if dashGuard.VerifyLiveGuard(context.Background(), "own_1", ownerTok, b) {
+		t.Fatal("dashboard guard accepted an owner-signed proof")
+	}
 }

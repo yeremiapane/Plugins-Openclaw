@@ -45,6 +45,9 @@ type InviteRepo interface {
 	RedeemInviteAtomic(ctx context.Context, tokenHash []byte, now time.Time) (Invite, error)
 	// RevokeInvite marks a pending invite revoked.
 	RevokeInvite(ctx context.Context, id string, now time.Time) error
+	// ListInvitesByOwner is a read-only, newest-first page of an owner's
+	// invites. Token and nonce hashes are loaded but never serialised.
+	ListInvitesByOwner(ctx context.Context, ownerID string, page Page) ([]Invite, error)
 }
 
 // PeerRepo persists enrolled peers and their status transitions.
@@ -63,6 +66,10 @@ type PeerRepo interface {
 	// it). The peer itself never calls this; it is only reachable via
 	// owner-authenticated, live-guard-proven paths (see enrollment.Service).
 	UpdatePeerDescription(ctx context.Context, id string, description *string) error
+	// UpdatePeerDisplayName sets the owner-authored display name (nil clears).
+	UpdatePeerDisplayName(ctx context.Context, id string, name *string) error
+	// UpdatePeerTags replaces the owner-authored tags (nil/empty clears).
+	UpdatePeerTags(ctx context.Context, id string, tags []string) error
 }
 
 // PairingRepo drives the mutual two-party pairing state machine.
@@ -113,6 +120,11 @@ type ConversationRepo interface {
 	ExpireIfIdle(ctx context.Context, id string, expectedStatus ConversationStatus, cutoff time.Time) (bool, error)
 	// ListExpired returns active/waiting conversations whose expires_at <= now.
 	ListExpired(ctx context.Context, now time.Time, limit int) ([]Conversation, error)
+	// ListConversationsByOwner is a read-only, newest-first page of an owner's
+	// conversations, optionally narrowed by peer and status.
+	ListConversationsByOwner(ctx context.Context, ownerID string, f ConversationFilter) ([]Conversation, error)
+	// CountConversationsByPeer tallies an owner's conversations with one peer.
+	CountConversationsByPeer(ctx context.Context, ownerID, peerID string) (ConversationCounts, error)
 }
 
 // TurnRepo persists owner turns.
@@ -187,11 +199,17 @@ type DeliveryRepo interface {
 	// DeadLetter marks a delivery permanently failed.
 	DeadLetter(ctx context.Context, id string, reason string) error
 	GetDelivery(ctx context.Context, id string) (Delivery, error)
+	// ListDeliveriesByOwner is a read-only, newest-first page of outbox rows
+	// whose target peer belongs to ownerID.
+	ListDeliveriesByOwner(ctx context.Context, ownerID string, f DeliveryFilter) ([]Delivery, error)
 }
 
 // AuditRepo appends immutable audit events.
 type AuditRepo interface {
 	Append(ctx context.Context, e AuditEvent) error
+	// List is a read-only, newest-first page of audit events. The audit trail is
+	// append-only; there is deliberately no update or delete counterpart.
+	List(ctx context.Context, f AuditFilter) ([]AuditEvent, error)
 }
 
 // GuardNonceRepo atomically consumes live-owner guard nonces. Implementations

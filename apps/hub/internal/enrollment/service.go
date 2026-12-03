@@ -98,6 +98,18 @@ func NewService(
 	}, nil
 }
 
+// WithOwnerAuth returns a Service that verifies owner-guarded actions with a
+// different guard and keyring but shares every other piece of state (store,
+// challenge and grant stores, connection closer) with s. The admin listener
+// uses it so a revoke there invalidates the same challenges the peer WSS path
+// consumes.
+func (s *Service) WithOwnerAuth(guard OwnerGuard, keyring OwnerKeyring) *Service {
+	c := *s
+	c.guard = guard
+	c.keyring = keyring
+	return &c
+}
+
 const (
 	actionInviteCreated          = "invite_created"
 	actionInviteDenied           = "invite_denied"
@@ -111,6 +123,8 @@ const (
 	actionGrantIssued            = "grant_issued"
 	actionGrantDenied            = "grant_denied"
 	actionPeerDescriptionUpdated = "peer_description_updated"
+	actionPeerDisplayNameUpdated = "peer_display_name_updated"
+	actionPeerTagsUpdated        = "peer_tags_updated"
 
 	decisionAllow = "allow"
 	decisionDeny  = "deny"
@@ -496,6 +510,40 @@ func (s *Service) UpdatePeerDescription(ctx context.Context, peerID, description
 
 	s.audit(ctx, peer.OwnerID, actionPeerDescriptionUpdated, ptr(peerID), decisionAllow, reasonOK,
 		map[string]string{"description": capLabel(description)})
+	return peer, nil
+}
+
+// UpdatePeerDisplayName sets the owner-authored display name (blank clears).
+func (s *Service) UpdatePeerDisplayName(ctx context.Context, peerID, name string) (domain.Peer, error) {
+	peer, err := s.store.Peers().GetPeer(ctx, peerID)
+	if err != nil {
+		return domain.Peer{}, fmt.Errorf("update peer display name: %w", err)
+	}
+	var v *string
+	if strings.TrimSpace(name) != "" {
+		v = &name
+	}
+	if err := s.store.Peers().UpdatePeerDisplayName(ctx, peerID, v); err != nil {
+		return domain.Peer{}, fmt.Errorf("update peer display name: %w", err)
+	}
+	peer.DisplayName = v
+	s.audit(ctx, peer.OwnerID, actionPeerDisplayNameUpdated, ptr(peerID), decisionAllow, reasonOK,
+		map[string]string{"displayName": capLabel(name)})
+	return peer, nil
+}
+
+// UpdatePeerTags replaces the owner-authored tags. The caller validates them.
+func (s *Service) UpdatePeerTags(ctx context.Context, peerID string, tags []string) (domain.Peer, error) {
+	peer, err := s.store.Peers().GetPeer(ctx, peerID)
+	if err != nil {
+		return domain.Peer{}, fmt.Errorf("update peer tags: %w", err)
+	}
+	if err := s.store.Peers().UpdatePeerTags(ctx, peerID, tags); err != nil {
+		return domain.Peer{}, fmt.Errorf("update peer tags: %w", err)
+	}
+	peer.Tags = append([]string(nil), tags...)
+	s.audit(ctx, peer.OwnerID, actionPeerTagsUpdated, ptr(peerID), decisionAllow, reasonOK,
+		map[string]string{"tags": capLabel(strings.Join(tags, ","))})
 	return peer, nil
 }
 

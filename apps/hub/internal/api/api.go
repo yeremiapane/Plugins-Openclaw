@@ -29,6 +29,8 @@ type Enroller interface {
 	RejectPairing(ctx context.Context, pairingID string, actor domain.ActorSide, reason string) error
 	RevokePeer(ctx context.Context, peerID string, actor domain.ActorSide, reason string) error
 	UpdatePeerDescription(ctx context.Context, peerID, description string) (domain.Peer, error)
+	UpdatePeerDisplayName(ctx context.Context, peerID, name string) (domain.Peer, error)
+	UpdatePeerTags(ctx context.Context, peerID string, tags []string) (domain.Peer, error)
 }
 
 // Conversationer is the conversation surface required by the API.
@@ -103,6 +105,11 @@ type Deps struct {
 	Conversations ConversationReader
 	// AttachmentMaxBytes caps raw upload bodies.
 	AttachmentMaxBytes int
+
+	// DisableOwnerRoutes omits every owner-scoped route from the mux (used for
+	// the public, tunnelled listener once the owner has moved to the private
+	// admin listener). The zero value keeps the historical behaviour.
+	DisableOwnerRoutes bool
 }
 
 // Router is the owner API HTTP handler.
@@ -120,10 +127,26 @@ type Router struct {
 	peerAuth           PeerAuthenticator
 	conversations      ConversationReader
 	attachmentMaxBytes int
+	readyzTimeout      time.Duration
 }
 
-// NewRouter fails closed when a required dependency is missing.
+// NewRouter builds the public mux: health, peer-facing routes and (unless
+// Deps.DisableOwnerRoutes) the owner routes. It fails closed when a required
+// dependency is missing.
 func NewRouter(d Deps) (*http.ServeMux, error) {
+	rt, err := newRouter(d)
+	if err != nil {
+		return nil, err
+	}
+	mux := http.NewServeMux()
+	rt.registerPublic(mux, d)
+	if !d.DisableOwnerRoutes {
+		rt.registerOwner(mux)
+	}
+	return mux, nil
+}
+
+func newRouter(d Deps) (*Router, error) {
 	switch {
 	case d.Auth == nil:
 		return nil, errors.New("api: Auth is required")
@@ -167,15 +190,26 @@ func NewRouter(d Deps) (*http.ServeMux, error) {
 		attachmentMaxBytes: attachMaxBytes,
 	}
 
-	mux := http.NewServeMux()
+	rt.readyzTimeout = readyzTimeout
+	return rt, nil
+}
 
+// registerPublic mounts health and the peer-authenticated routes.
+func (rt *Router) registerPublic(mux *http.ServeMux, d Deps) {
 	mux.Handle("GET /healthz", httpx.Healthz())
-	mux.Handle("GET /readyz", httpx.Readyz(d.Pinger, readyzTimeout))
+	mux.Handle("GET /readyz", httpx.Readyz(d.Pinger, rt.readyzTimeout))
 
 	// Joining peers authenticate with invite-bound cryptographic proof.
 	mux.HandleFunc("POST /v1/enroll/redeem", rt.handleRedeem)
 	mux.HandleFunc("POST /v1/pairings/{id}/approve-local", rt.handleApproveLocal)
 
+	// Raw peer upload and owner-or-peer download authenticate themselves.
+	mux.HandleFunc("POST /v1/peer-attachments", rt.handleUploadPeerAttachment)
+	mux.HandleFunc("GET /v1/attachments/{id}", rt.handleDownloadAttachment)
+}
+
+// registerOwner mounts every owner-scoped route.
+func (rt *Router) registerOwner(mux *http.ServeMux) {
 	// Sensitive owner mutations also verify a live-owner proof.
 	mux.HandleFunc("POST /v1/invites", rt.requireScope(auth.ScopePeerInvite, rt.handleMintInvite))
 	mux.HandleFunc("POST /v1/pairings/{id}/approve-owner", rt.requireScope(auth.ScopePairingApprove, rt.handleApproveOwner))
@@ -186,18 +220,16 @@ func NewRouter(d Deps) (*http.ServeMux, error) {
 	mux.HandleFunc("GET /v1/peers", rt.requireScope(auth.ScopePeerList, rt.handleListPeers))
 	mux.HandleFunc("POST /v1/peers/{peer_id}/revoke", rt.requireScope(auth.ScopePeerRevoke, rt.handleRevoke))
 	mux.HandleFunc("POST /v1/peers/{peer_id}/description", rt.requireScope(auth.ScopePeerDescribe, rt.handleUpdatePeerDescription))
+	mux.HandleFunc("POST /v1/peers/{peer_id}/display-name", rt.requireScope(auth.ScopePeerDescribe, rt.handleUpdatePeerDisplayName))
+	mux.HandleFunc("POST /v1/peers/{peer_id}/tags", rt.requireScope(auth.ScopePeerDescribe, rt.handleUpdatePeerTags))
 	mux.HandleFunc("POST /v1/conversations", rt.requireScope(auth.ScopeConversationInit, rt.handleInitiate))
 	mux.HandleFunc("POST /v1/conversations/{id}/turns", rt.requireScope(auth.ScopeConversationAsk, rt.handleAsk))
 	mux.HandleFunc("POST /v1/clarifications/{id}/answer", rt.requireScope(auth.ScopeClarificationAnswer, rt.handleAnswerClarification))
 	// Read-only message access requires scope but no live proof.
 	mux.HandleFunc("GET /v1/conversations/{id}/messages", rt.requireScope(auth.ScopeMessageRead, rt.handleListMessages))
 
-	// Raw attachment bodies use header metadata and owner or peer authentication.
+	// Raw attachment bodies use header metadata and owner authentication.
 	mux.HandleFunc("POST /v1/attachments", rt.requireScope(auth.ScopeAttachmentUpload, rt.handleUploadAttachment))
-	mux.HandleFunc("POST /v1/peer-attachments", rt.handleUploadPeerAttachment)
-	mux.HandleFunc("GET /v1/attachments/{id}", rt.handleDownloadAttachment)
-
-	return mux, nil
 }
 
 // NewServer applies configured limits; the caller owns graceful shutdown.

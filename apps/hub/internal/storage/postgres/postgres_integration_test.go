@@ -167,6 +167,26 @@ func TestPeerRepo_CreateGetUpdateRevoke(t *testing.T) {
 		t.Fatalf("Description after clear = %v, want nil", got.Description)
 	}
 
+	// display name + tags round-trip (NULL <-> nil).
+	name := "Kantor Jakarta"
+	if err := store.Peers().UpdatePeerDisplayName(ctx, peer.ID, &name); err != nil {
+		t.Fatalf("UpdatePeerDisplayName: %v", err)
+	}
+	if err := store.Peers().UpdatePeerTags(ctx, peer.ID, []string{"finance", "region:id"}); err != nil {
+		t.Fatalf("UpdatePeerTags: %v", err)
+	}
+	got, err = store.Peers().GetPeer(ctx, peer.ID)
+	if err != nil || got.DisplayName == nil || *got.DisplayName != name || len(got.Tags) != 2 || got.Tags[1] != "region:id" {
+		t.Fatalf("profile round trip: %v %+v", err, got)
+	}
+	if err := store.Peers().UpdatePeerTags(ctx, peer.ID, nil); err != nil {
+		t.Fatalf("clear tags: %v", err)
+	}
+	got, _ = store.Peers().GetPeer(ctx, peer.ID)
+	if len(got.Tags) != 0 {
+		t.Fatalf("tags after clear = %v", got.Tags)
+	}
+
 	if err := store.Peers().UpdatePeerStatus(ctx, peer.ID, domain.PeerActive); err != nil {
 		t.Fatalf("UpdatePeerStatus: %v", err)
 	}
