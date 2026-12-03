@@ -19,4 +19,5 @@ var Files = []string{
 	"0007_admin_read_indexes.sql",
 	"0008_peer_profile.sql",
 	"0009_audit_target_index.sql",
+	"0010_admin_settings.sql",
 }

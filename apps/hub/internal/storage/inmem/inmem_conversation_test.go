@@ -464,3 +464,36 @@ func TestInsertMessageIdempotentConcurrentOnlyOneInserted(t *testing.T) {
 		t.Fatalf("insertedCount = %d, want exactly 1", insertedCount)
 	}
 }
+
+func TestDeferExpiryOnlyMovesTheDeadlineForward(t *testing.T) {
+	st := New()
+	ctx := context.Background()
+	now := time.Now()
+	seedConversation(t, st, "conv_defer", domain.ConversationActive, now)
+	got, _ := st.Conversations().GetConversation(ctx, "conv_defer")
+	later := got.ExpiresAt.Add(time.Hour)
+	if err := st.Conversations().DeferExpiry(ctx, "conv_defer", domain.ConversationActive, later); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = st.Conversations().GetConversation(ctx, "conv_defer")
+	if !got.ExpiresAt.Equal(later) {
+		t.Fatalf("ExpiresAt = %v, want %v", got.ExpiresAt, later)
+	}
+	if err := st.Conversations().DeferExpiry(ctx, "conv_defer", domain.ConversationActive, now); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = st.Conversations().GetConversation(ctx, "conv_defer")
+	if !got.ExpiresAt.Equal(later) {
+		t.Fatalf("deadline moved backward to %v", got.ExpiresAt)
+	}
+	if err := st.Conversations().DeferExpiry(ctx, "conv_defer", domain.ConversationClosed, later.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = st.Conversations().GetConversation(ctx, "conv_defer")
+	if !got.ExpiresAt.Equal(later) {
+		t.Fatal("status mismatch still moved the deadline")
+	}
+	if err := st.Conversations().DeferExpiry(ctx, "conv_none", domain.ConversationActive, later); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("err = %v, want not found", err)
+	}
+}

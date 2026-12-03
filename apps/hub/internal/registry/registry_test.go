@@ -359,3 +359,21 @@ func TestConcurrentRegisterAndRemoveOnSamePeerIDIsRaceSafe(t *testing.T) {
 		t.Fatalf("Lookup() reported found=true with a nil connection")
 	}
 }
+
+func TestSetMaxConnsAppliesToTheNextRegistration(t *testing.T) {
+	r := New(0)
+	if _, ok := r.Register(newFakeConn("peer_a")); !ok {
+		t.Fatal("unlimited registry refused a peer")
+	}
+	r.SetMaxConns(1)
+	if _, ok := r.Register(newFakeConn("peer_b")); ok {
+		t.Fatal("a second peer was accepted after the cap dropped to 1")
+	}
+	if _, ok := r.Register(newFakeConn("peer_a")); !ok {
+		t.Fatal("a reconnect of an existing peer must not count against the cap")
+	}
+	r.SetMaxConns(2)
+	if _, ok := r.Register(newFakeConn("peer_b")); !ok {
+		t.Fatal("raising the cap did not take effect")
+	}
+}

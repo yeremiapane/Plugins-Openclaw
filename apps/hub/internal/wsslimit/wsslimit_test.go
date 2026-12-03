@@ -335,3 +335,18 @@ func TestServeHTTPDistinctIPsHaveIndependentConcurrencyCaps(t *testing.T) {
 		t.Fatalf("a distinct IP's request status = %d, want %d (must not be blocked by another IP's cap)", rec2.Code, http.StatusOK)
 	}
 }
+
+func TestSetAdmissionChangesThePerIPCapLive(t *testing.T) {
+	l := New(okHandler, Options{MaxPerIP: 1})
+	const ip = "10.0.0.9"
+	if got := l.admit(ip); got != admitted {
+		t.Fatalf("first admit = %d", got)
+	}
+	if got := l.admit(ip); got != rejectConc {
+		t.Fatalf("second admit = %d, want rejectConc", got)
+	}
+	l.SetAdmission(2, 0, 0)
+	if got := l.admit(ip); got != admitted {
+		t.Fatalf("admit after raising the cap = %d, want admitted", got)
+	}
+}

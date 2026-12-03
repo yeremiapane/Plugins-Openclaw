@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/openclaw/superlink/hub/internal/domain"
@@ -53,6 +54,14 @@ type ConnectionCloser interface {
 	CloseByPeerID(peerID, reason string) bool
 }
 
+// enrollTTL is shared by a Service and the copy returned from WithOwnerAuth.
+// The mutex lives on the heap so the copy does not duplicate it.
+type enrollTTL struct {
+	mu      sync.Mutex
+	invite  time.Duration
+	pairing time.Duration
+}
+
 // Service is the enrollment/auth business layer.
 type Service struct {
 	store      domain.Store
@@ -61,6 +70,7 @@ type Service struct {
 	guard      OwnerGuard
 	keyring    OwnerKeyring
 	cfg        Config
+	ttls       *enrollTTL
 	challenges *challengeStore
 	grants     *grantStore
 	conns      ConnectionCloser // optional; nil until SetConnectionCloser is called
@@ -93,9 +103,49 @@ func NewService(
 		guard:      guard,
 		keyring:    keyring,
 		cfg:        cfg,
+		ttls:       &enrollTTL{invite: cfg.InviteTTL, pairing: cfg.PairingTTL},
 		challenges: newChallengeStore(cfg.ChallengeTTL),
 		grants:     grants,
 	}, nil
+}
+
+// SetPolicy replaces invite, pairing, challenge, and grant lifetimes. Copies
+// from WithOwnerAuth share the stores, so one call updates both listeners.
+func (s *Service) SetPolicy(cfg Config) {
+	if s == nil {
+		return
+	}
+	cfg = cfg.withDefaults()
+	if s.ttls != nil {
+		s.ttls.mu.Lock()
+		s.ttls.invite = cfg.InviteTTL
+		s.ttls.pairing = cfg.PairingTTL
+		s.ttls.mu.Unlock()
+	}
+	if s.challenges != nil {
+		s.challenges.setTTL(cfg.ChallengeTTL)
+	}
+	if s.grants != nil {
+		s.grants.setTTL(cfg.GrantTTL)
+	}
+}
+
+func (s *Service) inviteTTL() time.Duration {
+	if s.ttls == nil {
+		return s.cfg.InviteTTL
+	}
+	s.ttls.mu.Lock()
+	defer s.ttls.mu.Unlock()
+	return s.ttls.invite
+}
+
+func (s *Service) pairingTTL() time.Duration {
+	if s.ttls == nil {
+		return s.cfg.PairingTTL
+	}
+	s.ttls.mu.Lock()
+	defer s.ttls.mu.Unlock()
+	return s.ttls.pairing
 }
 
 // WithOwnerAuth returns a Service that verifies owner-guarded actions with a
@@ -205,7 +255,7 @@ func (s *Service) MintInvite(ctx context.Context, ownerID, label string) (rawTok
 		Scope:     inviteScope,
 		TokenHash: hashToken([]byte(raw)),
 		NonceHash: hashToken(nonceBytes),
-		ExpiresAt: now.Add(s.cfg.InviteTTL),
+		ExpiresAt: now.Add(s.inviteTTL()),
 		CreatedAt: now,
 	}
 	stored, merr := s.store.Invites().MintInvite(ctx, inv)
@@ -298,7 +348,7 @@ func (s *Service) RedeemInvite(ctx context.Context, rawToken string, peerPublicK
 		OwnerAKeyFingerprint:  aFP,
 		PeerBKeyFingerprint:   bFP,
 		VerificationNonceHash: hashToken(nonce),
-		ExpiresAt:             now.Add(s.cfg.PairingTTL),
+		ExpiresAt:             now.Add(s.pairingTTL()),
 		CreatedAt:             now,
 	}
 	if _, cerr := s.store.Pairings().CreatePairing(ctx, pairing); cerr != nil {

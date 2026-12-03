@@ -108,6 +108,25 @@ func New(next http.Handler, opts Options) *Limiter {
 	}
 }
 
+// SetAdmission replaces the per-IP cap and accept rate. Idle IP state is
+// dropped so the next attempt builds a bucket with the new rate. An IP that
+// still holds a socket keeps its current bucket until it goes idle.
+func (l *Limiter) SetAdmission(maxPerIP int, qps float64, burst int) {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.maxPerIP = maxPerIP
+	l.acceptQPS = qps
+	l.acceptBurst = burst
+	for ip, st := range l.perIP {
+		if st.conns == 0 {
+			delete(l.perIP, ip)
+		}
+	}
+}
+
 // ServeHTTP enforces the per-IP concurrency cap and the per-IP accept rate
 // before delegating to the wrapped handler. The per-IP slot is released when the
 // (long-lived) handler returns, i.e. when the connection closes.

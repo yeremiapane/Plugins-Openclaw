@@ -3,9 +3,11 @@
 package logging
 
 import (
+	"context"
 	"io"
 	"log/slog"
 	"strings"
+	"sync"
 )
 
 // redactedValue replaces any sensitive attribute value.
@@ -65,6 +67,67 @@ func New(w io.Writer, opts Options) *slog.Logger {
 		h = slog.NewJSONHandler(w, handlerOpts)
 	}
 	return slog.New(h)
+}
+
+// SwapHandler is a slog.Handler whose level and format can be replaced.
+type SwapHandler struct {
+	mu sync.RWMutex
+	w  io.Writer
+	h  slog.Handler
+}
+
+// NewSwap returns a logger whose level and format follow Set.
+func NewSwap(w io.Writer, opts Options) (*slog.Logger, *SwapHandler) {
+	s := &SwapHandler{w: w}
+	s.Set(opts.Level, opts.Format)
+	return slog.New(s), s
+}
+
+// Set replaces the handler. Later records use the new level and format.
+func (s *SwapHandler) Set(level, format string) {
+	h := buildHandler(s.w, Options{Level: level, Format: format})
+	s.mu.Lock()
+	s.h = h
+	s.mu.Unlock()
+}
+
+func (s *SwapHandler) Enabled(ctx context.Context, level slog.Level) bool {
+	s.mu.RLock()
+	h := s.h
+	s.mu.RUnlock()
+	return h.Enabled(ctx, level)
+}
+
+func (s *SwapHandler) Handle(ctx context.Context, r slog.Record) error {
+	s.mu.RLock()
+	h := s.h
+	s.mu.RUnlock()
+	return h.Handle(ctx, r)
+}
+
+func (s *SwapHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	s.mu.RLock()
+	h := s.h
+	s.mu.RUnlock()
+	return h.WithAttrs(attrs)
+}
+
+func (s *SwapHandler) WithGroup(name string) slog.Handler {
+	s.mu.RLock()
+	h := s.h
+	s.mu.RUnlock()
+	return h.WithGroup(name)
+}
+
+func buildHandler(w io.Writer, opts Options) slog.Handler {
+	handlerOpts := &slog.HandlerOptions{
+		Level:       parseLevel(opts.Level),
+		ReplaceAttr: redactAttr,
+	}
+	if strings.EqualFold(opts.Format, "text") {
+		return slog.NewTextHandler(w, handlerOpts)
+	}
+	return slog.NewJSONHandler(w, handlerOpts)
 }
 
 // parseLevel maps a string level to slog.Level, defaulting to Info.

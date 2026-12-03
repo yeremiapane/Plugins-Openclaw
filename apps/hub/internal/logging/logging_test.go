@@ -176,3 +176,18 @@ func TestRedactAttrDirectly(t *testing.T) {
 		t.Fatalf("redactAttr must leave non-sensitive values untouched, got %q", a.Value.String())
 	}
 }
+
+func TestSwapHandlerAppliesANewLevelAndFormat(t *testing.T) {
+	var buf bytes.Buffer
+	logger, swap := NewSwap(&buf, Options{Level: "info", Format: "json"})
+	logger.Debug("hidden")
+	if buf.Len() != 0 {
+		t.Fatalf("debug passed at info: %q", buf.String())
+	}
+	swap.Set("debug", "text")
+	logger.Debug("shown", "k", "v")
+	out := buf.String()
+	if !strings.Contains(out, "shown") || strings.HasPrefix(strings.TrimSpace(out), "{") {
+		t.Fatalf("level or format did not change: %q", out)
+	}
+}

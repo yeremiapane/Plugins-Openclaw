@@ -121,6 +121,7 @@ type Service struct {
 	transport  Transport
 	clock      domain.Clock
 	cfg        config.Config
+	live       *config.Slot
 	log        *slog.Logger
 	jitter     JitterFunc
 	batch      int
@@ -197,7 +198,7 @@ func (s *Service) Enqueue(ctx context.Context, msg domain.Message, targetPeerID 
 		return domain.Delivery{}, fmt.Errorf("delivery: target peer id empty: %w", domain.ErrValidation)
 	}
 	// Reject rows that could only dead-letter at dispatch.
-	if max := s.cfg.MaxMessageBodyBytes; max > 0 && len(msg.BodyJSON) > max {
+	if max := s.cfgNow().MaxMessageBodyBytes; max > 0 && len(msg.BodyJSON) > max {
 		return domain.Delivery{}, fmt.Errorf("delivery: body %d bytes exceeds cap %d: %w",
 			len(msg.BodyJSON), max, domain.ErrValidation)
 	}
@@ -341,10 +342,36 @@ func (s *Service) setExecIfAbsent(id string, st ExecState) {
 func (s *Service) block(id string)   { s.mu.Lock(); s.blocked[id] = struct{}{}; s.mu.Unlock() }
 func (s *Service) unblock(id string) { s.mu.Lock(); delete(s.blocked, id); s.mu.Unlock() }
 
+// UseLive makes later reads of the operational limits follow the panel snapshot.
+func (s *Service) UseLive(slot *config.Slot) {
+	if s != nil {
+		s.live = slot
+	}
+}
+
+// ackWindow is the deadline used for the next send. A panel change applies
+// to the following attempt; a deadline already stamped stays as it was.
+func (s *Service) ackWindow() time.Duration {
+	if d := s.cfgNow().DeliveryAckTimeout; d > 0 {
+		return d
+	}
+	if s.ackTimeout > 0 {
+		return s.ackTimeout
+	}
+	return defaultAckTimeout
+}
+
+func (s *Service) cfgNow() config.Config {
+	if s.live != nil {
+		return s.live.Get()
+	}
+	return s.cfg
+}
+
 // backoff computes capped exponential delay with jitter.
 func (s *Service) backoff(attempt int) time.Duration {
-	base := s.cfg.DeliveryRetryBaseBackoff
-	max := s.cfg.DeliveryRetryMaxBackoff
+	base := s.cfgNow().DeliveryRetryBaseBackoff
+	max := s.cfgNow().DeliveryRetryMaxBackoff
 	if base <= 0 {
 		base = time.Second
 	}

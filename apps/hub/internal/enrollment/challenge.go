@@ -101,6 +101,15 @@ func newChallengeStore(ttl time.Duration) *challengeStore {
 	return &challengeStore{ttl: ttl, outstanding: map[string]challengeEntry{}}
 }
 
+func (c *challengeStore) setTTL(ttl time.Duration) {
+	if c == nil || ttl <= 0 {
+		return
+	}
+	c.mu.Lock()
+	c.ttl = ttl
+	c.mu.Unlock()
+}
+
 // sweepExpired drops nonces past their expiry. Callers MUST hold c.mu. An
 // expired nonce can never pass consume (which fails it closed on expiry), so
 // reclaiming it early changes no observable semantics; it only bounds the map
@@ -122,8 +131,8 @@ func (c *challengeStore) issue(peerID string, now time.Time) (Challenge, error) 
 	if _, err := rand.Read(nonce); err != nil {
 		return Challenge{}, err
 	}
-	exp := now.Add(c.ttl)
 	c.mu.Lock()
+	exp := now.Add(c.ttl)
 	// Opportunistic GC of abandoned (never-consumed) nonces on normal activity,
 	// so no background goroutine is needed. The fresh nonce (exp in the future)
 	// is never a sweep target.

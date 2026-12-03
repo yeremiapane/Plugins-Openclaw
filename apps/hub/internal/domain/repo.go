@@ -118,6 +118,10 @@ type ConversationRepo interface {
 	// when the conversation is still in expectedStatus and has had no activity
 	// after cutoff, closing the read/activity/update race.
 	ExpireIfIdle(ctx context.Context, id string, expectedStatus ConversationStatus, cutoff time.Time) (bool, error)
+	// DeferExpiry moves expires_at forward for a conversation the sweep found
+	// still live under a longer policy window. It never moves it backward and
+	// only applies while the conversation is still in expectedStatus.
+	DeferExpiry(ctx context.Context, id string, expectedStatus ConversationStatus, expiresAt time.Time) error
 	// ListExpired returns active/waiting conversations whose expires_at <= now.
 	ListExpired(ctx context.Context, now time.Time, limit int) ([]Conversation, error)
 	// ListConversationsByOwner is a read-only, newest-first page of an owner's

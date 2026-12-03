@@ -1,4 +1,4 @@
-# SuperLink stack. Only ngrok is public; Hub and PostgreSQL stay private.
+# SuperLink stack. The edge publishes 80/443. Hub and PostgreSQL stay private.
 #
 #   cd deploy && cp .env.example .env   # fill secrets, then: chmod 600 .env
 #   docker compose --env-file .env up -d --build
@@ -14,7 +14,16 @@ services:
       HUB_BIND_ADDR: 0.0.0.0:8080
       # Public HTTPS origin;
       HUB_PUBLIC_URL: ${NGROK_PUBLIC_URL:-}
-      NGROK_ADMIN_INTERNAL_URL: ${NGROK_ADMIN_INTERNAL_URL:-http://ngrok:4040}
+      # Hub writes the desired edge. The supervisor writes status on the other volume.
+      HUB_EDGE_DESIRED_DIR: /data/edge/in
+      HUB_EDGE_STATUS_DIR: /data/edge/out
+      # First-install seed only. A saved panel document replaces the domain.
+      # The token is copied into the desired volume once, then forgotten.
+      NGROK_RESERVED_DOMAIN: ${NGROK_RESERVED_DOMAIN:-}
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:-}
+      # Break-glass. true replaces the saved policy once and keeps the current edge.
+      # Turn it off and restart before using it again.
+      HUB_ADMIN_SETTINGS_RESET: ${HUB_ADMIN_SETTINGS_RESET:-false}
       DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable
       HUB_LOG_LEVEL: ${HUB_LOG_LEVEL:-info}
       HUB_LOG_FORMAT: ${HUB_LOG_FORMAT:-json}
@@ -69,6 +78,8 @@ services:
       # the default stack. For host access use compose.admin-port.yaml.
     volumes:
       - superlink_attachments:/data/attachments
+      - superlink_edge_in:/data/edge/in
+      - superlink_edge_out:/data/edge/out:ro
       # Admin TLS material for the Hub only: ca.pem, server.pem, server.key
       # (generate with admin-tls/gen-certs.sh; ca.key is never mounted).
       - ./admin-tls/hub:/run/admin-tls:ro
@@ -93,25 +104,39 @@ services:
       retries: 5
     networks: [superlink_internal]
 
-  ngrok:
-    image: ngrok/ngrok:latest
+  # Public edge. Ngrok is the helper mode and does not publish 80/443.
+  # Domain mode needs deploy/compose.edge-domain.yaml so Caddy can obtain a
+  # certificate. Ngrok's inspection API listens on 127.0.0.1:4040 inside this
+  # container only. Inspect it with:
+  #   docker compose exec edge curl -fsS http://127.0.0.1:4040/api/tunnels
+  edge:
+    build: ./edge
     restart: unless-stopped
     environment:
-      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:?required}
-      # Optional paid reserved domain.
-      NGROK_RESERVED_DOMAIN: ${NGROK_RESERVED_DOMAIN:-}
-    ports:
-      - "127.0.0.1:${NGROK_ADMIN_PORT:-4040}:4040"
-    entrypoint: ["sh", "-c"]
-    command:
-      - |
-        # ngrok v3 accepts web_addr only through the v2 config schema.
-        printf 'version: "2"\nweb_addr: 0.0.0.0:4040\n' > /tmp/ngrok.yml
-        if [ -n "$$NGROK_RESERVED_DOMAIN" ]; then
-          exec ngrok http --config /tmp/ngrok.yml --url="$$NGROK_RESERVED_DOMAIN" hub:8080
-        else
-          exec ngrok http --config /tmp/ngrok.yml hub:8080
-        fi
+      EDGE_DESIRED_DIR: /data/edge/in
+      EDGE_STATUS_DIR: /data/edge/out
+      EDGE_CADDY_DIR: /data/edge/caddy
+      CADDY_ACME_EMAIL: ${CADDY_ACME_EMAIL:-}
+      HOME: /tmp
+      XDG_CONFIG_HOME: /tmp
+      XDG_DATA_HOME: /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+      # The Hub writes desired.json (0640) and ngrok.token (0600) as its own
+      # uid. Without this the edge's root cannot read them under cap_drop ALL.
+      # The volume stays read-only for the edge.
+      - DAC_READ_SEARCH
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    volumes:
+      - superlink_edge_in:/data/edge/in:ro
+      - superlink_edge_out:/data/edge/out
+      - superlink_edge_caddy:/data/edge/caddy
     depends_on: [hub]
     networks: [superlink_internal]
 
@@ -161,3 +186,6 @@ volumes:
   dashboard-data:
   superlink_pgdata:
   superlink_attachments:
+  superlink_edge_in:
+  superlink_edge_out:
+  superlink_edge_caddy:

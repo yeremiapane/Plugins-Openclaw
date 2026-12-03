@@ -17,7 +17,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" \
 
 # --- runtime stage ---
 FROM alpine:3.20
-RUN apk add --no-cache ca-certificates \
+RUN apk add --no-cache ca-certificates su-exec \
     && addgroup -S superlink && adduser -S -G superlink superlink
 # Writable attachment mount for the unprivileged runtime user.
 RUN mkdir -p /data/attachments && chown -R superlink:superlink /data
@@ -25,6 +25,5 @@ COPY --from=build /out/superlink-hub /usr/local/bin/superlink-hub
 # The entrypoint uses BusyBox wget for optional ngrok discovery.
 COPY apps/hub/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
-USER superlink:superlink
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]

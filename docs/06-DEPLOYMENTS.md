@@ -446,4 +446,13 @@ ngrok http 8080 --domain=<YOUR_ASSIGNED_NGROK_DOMAIN>
 - https://ngrok.com/pricing
 - https://ngrok.com/blog/free-static-domains-ngrok-users
 
+### 14.8 Pengaturan panel admin dan pemulihan
+
+Kebijakan operasional (rate limit, TTL, timeout, level log) dan tepi publik (ngrok atau domain sendiri) diubah dari panel admin tanpa restart. Env hanya menjadi benih pada start pertama; setelah itu dokumen tersimpan di tabel `admin_settings` yang berlaku.
+
+- **Batas mekanis:** `inviteTtl`, `clarificationTimeout`, `turnTimeout` maksimum 30 hari; `pairingTtl` dan `conversationIdleTtl` maksimum 365 hari. Challenge enrollment maksimum 15 menit, grant 1 jam, live-guard 10 menit sengaja dibuat ketat.
+- **Pemulihan:** jika kebijakan tersimpan salah dan admin terkunci, set `HUB_ADMIN_SETTINGS_RESET=true` lalu restart Hub. Kebijakan diganti sekali dari env (harus lolos batas panel), tepi publik dipertahankan, dan kejadian dicatat di audit. Setelah pulih, kembalikan flag ke `false` dan restart.
+- **URL publik:** URL tersimpan dari panel menimpa `HUB_PUBLIC_URL`; Hub mencatat log saat keduanya berbeda.
+- **Volume tepi:** `superlink_edge_in` (Hub tulis, tepi baca), `superlink_edge_out` (tepi tulis, Hub baca), `superlink_edge_caddy` (kunci sertifikat, hanya tepi). Container tepi memakai `DAC_READ_SEARCH` agar root dapat membaca berkas milik Hub.
+
 > **Dokumen ini adalah blueprint:** tidak ada server Go, plugin TypeScript, atau skema database production yang otomatis dibuat hanya dari dokumen ini.

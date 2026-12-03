@@ -19,6 +19,7 @@ type peerConn struct {
 	peerID       string
 	ws           *websocket.Conn
 	writeTimeout time.Duration
+	liveWrite    func() time.Duration
 	log          *slog.Logger
 
 	writeMu   sync.Mutex
@@ -43,7 +44,13 @@ func (c *peerConn) Send(ctx context.Context, env protocol.Envelope) error {
 }
 
 func (c *peerConn) writeBytes(ctx context.Context, data []byte) error {
-	wctx, cancel := context.WithTimeout(ctx, c.writeTimeout)
+	timeout := c.writeTimeout
+	if c.liveWrite != nil {
+		if d := c.liveWrite(); d > 0 {
+			timeout = d
+		}
+	}
+	wctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()

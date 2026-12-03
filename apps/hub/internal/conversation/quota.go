@@ -80,6 +80,22 @@ func NewQuotaLimiter(qps float64, burst, maxConcurrent, dailyCap int) *QuotaLimi
 	}
 }
 
+// SetLimits replaces the quota knobs. Existing reservations stay; the next
+// acquire refills and caps against the new values.
+func (q *QuotaLimiter) SetLimits(qps float64, burst, maxConcurrent, dailyCap int) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.qps = qps
+	q.burst = float64(burst)
+	q.maxConcurrent = maxConcurrent
+	q.dailyCap = dailyCap
+	for _, pq := range q.peers {
+		if pq.tokens > q.burst {
+			pq.tokens = q.burst
+		}
+	}
+}
+
 // Acquire implements Limiter.
 func (q *QuotaLimiter) Acquire(peerID string, now time.Time) error {
 	q.mu.Lock()

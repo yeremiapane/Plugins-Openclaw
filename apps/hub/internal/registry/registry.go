@@ -63,6 +63,17 @@ func New(maxConns int) *Registry {
 	return &Registry{conns: make(map[string]Conn), maxConns: maxConns}
 }
 
+// SetMaxConns replaces the concurrent-peer cap. Connections already registered
+// stay until they close; a lower cap refuses new peer ids.
+func (r *Registry) SetMaxConns(n int) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	r.maxConns = n
+	r.mu.Unlock()
+}
+
 // Register installs c for c.PeerID(), enforcing a single live connection per
 // peer. It returns (evicted, ok):
 //   - ok=false means the registry is at capacity for a NEW peer; the caller must

@@ -94,6 +94,8 @@ type Deps struct {
 	ReadyzTimeout time.Duration
 	// MaxRequestBytes caps decoded JSON bodies.
 	MaxRequestBytes int
+	// Live, when set, supplies the panel's current max message size.
+	Live *config.Slot
 	// BodyReadTimeout bounds slow request bodies after headers have arrived.
 	BodyReadTimeout time.Duration
 
@@ -121,6 +123,7 @@ type Router struct {
 	peers           PeerLister
 	pairings        PairingReader
 	maxRequestBytes int
+	live            *config.Slot
 	bodyReadTimeout time.Duration
 
 	attachments        Attachmenter
@@ -182,6 +185,7 @@ func newRouter(d Deps) (*Router, error) {
 		peers:           d.Peers,
 		pairings:        d.Pairings,
 		maxRequestBytes: maxBytes,
+		live:            d.Live,
 		bodyReadTimeout: d.BodyReadTimeout,
 
 		attachments:        d.Attachments,
@@ -259,8 +263,26 @@ func (rt *Router) requireScope(scope auth.Scope, next http.HandlerFunc) http.Han
 	}
 }
 
+// adminBodyFloor keeps the private admin listener able to accept a policy
+// document after an operator sets a tiny public message cap.
+const adminBodyFloor int64 = 64 << 10
+
 // decodeJSON accepts exactly one bounded object with no unknown fields.
 func (rt *Router) decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
+	return rt.decodeJSONLimited(w, r, dst, rt.requestLimit())
+}
+
+// decodeJSON on the admin router never goes below adminBodyFloor, so a
+// lockout value cannot block the request that repairs it.
+func (ar *adminRouter) decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
+	limit := ar.requestLimit()
+	if limit < adminBodyFloor {
+		limit = adminBodyFloor
+	}
+	return ar.Router.decodeJSONLimited(w, r, dst, limit)
+}
+
+func (rt *Router) decodeJSONLimited(w http.ResponseWriter, r *http.Request, dst any, limit int64) error {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" {
 		return fmt.Errorf("api: content type: %w", domain.ErrValidation)
@@ -270,7 +292,10 @@ func (rt *Router) decodeJSON(w http.ResponseWriter, r *http.Request, dst any) er
 		_ = controller.SetReadDeadline(time.Now().Add(rt.bodyReadTimeout))
 		defer func() { _ = controller.SetReadDeadline(time.Time{}) }()
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, int64(rt.maxRequestBytes))
+	if limit <= 0 {
+		limit = 65536
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
@@ -281,4 +306,16 @@ func (rt *Router) decodeJSON(w http.ResponseWriter, r *http.Request, dst any) er
 		return fmt.Errorf("api: trailing body: %w", domain.ErrValidation)
 	}
 	return nil
+}
+
+func (rt *Router) requestLimit() int64 {
+	if rt != nil && rt.live != nil {
+		if n := rt.live.Get().MaxMessageBytes; n > 0 {
+			return int64(n)
+		}
+	}
+	if rt == nil || rt.maxRequestBytes <= 0 {
+		return 65536
+	}
+	return int64(rt.maxRequestBytes)
 }

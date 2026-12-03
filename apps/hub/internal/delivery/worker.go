@@ -54,7 +54,7 @@ func (s *Service) ReclaimStuck(ctx context.Context) (int, error) {
 	}
 	for _, d := range reclaimed {
 		// Reclaim already counted the elapsed ACK as an attempt.
-		if d.AttemptCount >= s.cfg.DeliveryMaxAttempts {
+		if d.AttemptCount >= s.cfgNow().DeliveryMaxAttempts {
 			s.deadLetter(ctx, d, ReasonMaxAttempts)
 			continue
 		}
@@ -88,7 +88,7 @@ func (s *Service) dispatchOne(ctx context.Context, d domain.Delivery) {
 	env := buildEnvelope(msg, d, s.clock.Now())
 
 	// Invalid envelopes are terminal and never dispatched.
-	if verr := protocol.Validate(env, s.cfg.MaxMessageBytes); verr != nil {
+	if verr := protocol.Validate(env, s.cfgNow().MaxMessageBytes); verr != nil {
 		reason := ReasonInvalidEnvelope
 		if errors.Is(verr, protocol.ErrNilPayloadTooLarge) {
 			reason = ReasonPayloadTooLarge
@@ -100,7 +100,7 @@ func (s *Service) dispatchOne(ctx context.Context, d domain.Delivery) {
 	}
 
 	// Persist the ACK deadline before send so every successful send is reclaimable.
-	ackDeadline := s.clock.Now().Add(s.ackTimeout)
+	ackDeadline := s.clock.Now().Add(s.ackWindow())
 	if err := s.store.Deliveries().StampAckDeadline(ctx, d.ID, ackDeadline); err != nil {
 		s.log.Error("delivery ack-deadline stamp failed; rescheduling without dispatch",
 			"delivery_id", d.ID, "error", err)
@@ -125,7 +125,7 @@ func (s *Service) dispatchOne(ctx context.Context, d domain.Delivery) {
 // scheduleRetryOrDeadLetter applies bounded exponential retry.
 func (s *Service) scheduleRetryOrDeadLetter(ctx context.Context, d domain.Delivery, reason string) {
 	attempt := d.AttemptCount + 1 // the attempt that just failed
-	if attempt >= s.cfg.DeliveryMaxAttempts {
+	if attempt >= s.cfgNow().DeliveryMaxAttempts {
 		s.deadLetter(ctx, d, ReasonMaxAttempts)
 		return
 	}

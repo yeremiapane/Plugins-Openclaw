@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/openclaw/superlink/hub/internal/admincfg"
 	"github.com/openclaw/superlink/hub/internal/adminguard"
 	"github.com/openclaw/superlink/hub/internal/api"
 	"github.com/openclaw/superlink/hub/internal/attachment"
@@ -37,6 +38,17 @@ import (
 // readyzTimeout bounds readiness probes in both startup modes.
 const readyzTimeout = 3 * time.Second
 
+// envFlag reports the break-glass switches. Anything other than the listed
+// words leaves the switch off.
+func envFlag(key string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
 func main() {
 	if err := run(); err != nil {
 		// Configuration errors report constraints, never secret values.
@@ -51,7 +63,7 @@ func run() error {
 		return err
 	}
 
-	log := logging.New(os.Stdout, logging.Options{Level: cfg.LogLevel, Format: cfg.LogFormat})
+	log, logSwap := logging.NewSwap(os.Stdout, logging.Options{Level: cfg.LogLevel, Format: cfg.LogFormat})
 	slog.SetDefault(log)
 
 	rootCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -76,7 +88,30 @@ func run() error {
 	cancel()
 	log.Info("migrations applied")
 
-	return serveFull(rootCtx, cfg, log, pg)
+	slot := config.NewSlot(cfg)
+	desiredDir := strings.TrimSpace(os.Getenv("HUB_EDGE_DESIRED_DIR"))
+	if desiredDir == "" {
+		desiredDir = strings.TrimSpace(os.Getenv("HUB_EDGE_DIR"))
+	}
+	ctrl, effective, err := admincfg.Open(rootCtx, admincfg.Options{
+		Anchors:    cfg,
+		Slot:       slot,
+		Repo:       pg,
+		EdgeDir:    desiredDir,
+		StatusDir:  strings.TrimSpace(os.Getenv("HUB_EDGE_STATUS_DIR")),
+		SeedDomain: os.Getenv("NGROK_RESERVED_DOMAIN"),
+		SeedToken:  os.Getenv("NGROK_AUTHTOKEN"),
+		Reset:      envFlag("HUB_ADMIN_SETTINGS_RESET"),
+		Audit:      pg.Audit(),
+		Log:        log,
+	})
+	if err != nil {
+		return err
+	}
+	cfg = effective
+	logSwap.Set(cfg.LogLevel, cfg.LogFormat)
+
+	return serveFull(rootCtx, cfg, log, logSwap, pg, slot, ctrl)
 }
 
 // serveDegraded exposes only health probes and optional metrics.
@@ -93,7 +128,7 @@ func serveDegraded(rootCtx context.Context, cfg config.Config, log *slog.Logger)
 }
 
 // serveFull wires and runs the complete control plane.
-func serveFull(rootCtx context.Context, cfg config.Config, log *slog.Logger, store domain.Store) error {
+func serveFull(rootCtx context.Context, cfg config.Config, log *slog.Logger, logSwap *logging.SwapHandler, store domain.Store, slot *config.Slot, ctrl *admincfg.Controller) error {
 	clock := domain.NewRealClock()
 
 	// The registry is the single concurrent-peer authority.
@@ -106,6 +141,7 @@ func serveFull(rootCtx context.Context, cfg config.Config, log *slog.Logger, sto
 	if err != nil {
 		return err
 	}
+	deliverySvc.UseLive(slot)
 
 	keyring := enrollment.NewStoreKeyring(store)
 	verifier := enrollment.Ed25519Verifier{}
@@ -164,6 +200,7 @@ func serveFull(rootCtx context.Context, cfg config.Config, log *slog.Logger, sto
 		Pinger:          store,
 		ReadyzTimeout:   readyzTimeout,
 		MaxRequestBytes: cfg.MaxMessageBytes, // ingress body cap (NOT the 64KiB fallback)
+		Live:            slot,
 		BodyReadTimeout: cfg.HTTPBodyReadTimeout,
 
 		Attachments:        attachSvc,
@@ -197,6 +234,7 @@ func serveFull(rootCtx context.Context, cfg config.Config, log *slog.Logger, sto
 		Conversations: convSvc,
 		Deliveries:    deliverySvc,
 		Config:        cfg,
+		Live:          slot,
 		Logger:        log,
 		Options:       router.Options{HandshakeTimeout: cfg.WSSHandshakeTimeout},
 	})
@@ -226,6 +264,7 @@ func serveFull(rootCtx context.Context, cfg config.Config, log *slog.Logger, sto
 	}
 
 	var adminSrv *http.Server
+	var dashGuard *auth.LiveGuard
 	if cfg.AdminEnabled() {
 		adminDeps := apiDeps
 		if cfg.DashboardKeyEnabled() {
@@ -236,7 +275,8 @@ func serveFull(rootCtx context.Context, cfg config.Config, log *slog.Logger, sto
 				return errors.New("dashboard public key is not valid base64url")
 			}
 			dkeys := fixedKeyring{owner: cfg.OwnerID, key: dpub}
-			dguard := actionAllowlistGuard{inner: auth.NewLiveGuard(dkeys, verifier, clock, cfg.OwnerLiveGuardTTL, store.GuardNonces())}
+			dashGuard = auth.NewLiveGuard(dkeys, verifier, clock, cfg.OwnerLiveGuardTTL, store.GuardNonces())
+			dguard := actionAllowlistGuard{inner: dashGuard}
 			adminDeps.Guard = dguard
 			// Pairing approval on the admin listener is verified against the
 			// dashboard key too (guard AND approval signature), never the owner key.
@@ -245,10 +285,31 @@ func serveFull(rootCtx context.Context, cfg config.Config, log *slog.Logger, sto
 			adminDeps.Enrollment = adminEnroll
 			log.Info("dashboard live-guard key active on the admin listener")
 		}
-		adminSrv, err = buildAdminServer(cfg, log, adminDeps, store, ownerSubHandler)
+		adminSrv, err = buildAdminServer(cfg, log, adminDeps, store, ownerSubHandler, func() map[string]any {
+			return slot.Get().AdminView()
+		}, panelSettings(cfg, ctrl))
 		if err != nil {
 			return err
 		}
+	}
+	if ctrl != nil {
+		ctrl.SetHooks(admincfg.Hooks{Policy: func(c config.Config) {
+			if logSwap != nil {
+				logSwap.Set(c.LogLevel, c.LogFormat)
+			}
+			enrollSvc.SetPolicy(enrollment.Config{
+				InviteTTL: c.InviteTTL, PairingTTL: c.PairingTTL,
+				ChallengeTTL: c.EnrollChallengeTTL, GrantTTL: c.EnrollGrantTTL,
+			})
+			convSvc.SetPolicy(c.ConversationIdleTTL, c.ClarificationTimeout, c.TurnTimeout, c.MaxMessageBodyBytes, c.PeerQPS, c.PeerBurst, c.PeerMaxConcurrentTurns, c.PeerDailyRequestCap)
+			reg.SetMaxConns(c.WSSMaxConnections)
+			wssLimited.SetAdmission(c.WSSMaxConnPerIP, c.WSSAcceptQPS, c.WSSAcceptBurst)
+			guard.SetTTL(c.OwnerLiveGuardTTL)
+			if dashGuard != nil {
+				dashGuard.SetTTL(c.OwnerLiveGuardTTL)
+			}
+		}})
+		go ctrl.Watch(rootCtx)
 	}
 
 	// Instrument REST before mounting so metrics retain specific route labels.
@@ -414,11 +475,20 @@ func seedOwnerKey(ctx context.Context, store domain.Store, cfg config.Config, cl
 	return nil
 }
 
+// panelSettings hides policy and edge writes until the dashboard live-guard
+// key is configured. The owner key must not reach those routes.
+func panelSettings(cfg config.Config, ctrl *admincfg.Controller) *admincfg.Controller {
+	if ctrl == nil || !cfg.DashboardKeyEnabled() {
+		return nil
+	}
+	return ctrl
+}
+
 // buildAdminServer assembles the private admin listener: owner routes plus the
 // read-only admin routes behind the network guard, optionally over TLS 1.3
 // (and mutual TLS). It is never reachable through the public tunnel because it
 // binds a different address and the guard refuses relayed requests.
-func buildAdminServer(cfg config.Config, log *slog.Logger, deps api.Deps, store domain.Store, ownerSub http.Handler) (*http.Server, error) {
+func buildAdminServer(cfg config.Config, log *slog.Logger, deps api.Deps, store domain.Store, ownerSub http.Handler, view func() map[string]any, settings *admincfg.Controller) (*http.Server, error) {
 	nets, err := cfg.AdminNets()
 	if err != nil {
 		return nil, err
@@ -428,7 +498,9 @@ func buildAdminServer(cfg config.Config, log *slog.Logger, deps api.Deps, store 
 		Conversations: store.Conversations(),
 		Deliveries:    store.Deliveries(),
 		Audit:         store.Audit(),
-		ConfigView:    cfg.AdminView,
+		AuditWrite:    store.Audit(),
+		ConfigView:    view,
+		Settings:      settings,
 	})
 	if err != nil {
 		return nil, err
@@ -475,6 +547,7 @@ func (k fixedKeyring) OwnerPublicKey(_ context.Context, ownerID string) ([]byte,
 var dashboardActions = map[string]bool{
 	"peer.invite": true, "peer.revoke": true, "peer.describe": true, "pairing.reject": true,
 	"peer.rename": true, "peer.tag": true, "pairing.approve": true,
+	"admin.policy": true, "admin.edge": true,
 }
 
 type actionAllowlistGuard struct{ inner api.LiveGuard }

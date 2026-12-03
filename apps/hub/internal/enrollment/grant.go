@@ -74,6 +74,15 @@ func newGrantStore(secret []byte, ttl time.Duration, maxActs int) (*grantStore, 
 	}, nil
 }
 
+func (g *grantStore) setTTL(ttl time.Duration) {
+	if g == nil || ttl <= 0 {
+		return
+	}
+	g.mu.Lock()
+	g.ttl = ttl
+	g.mu.Unlock()
+}
+
 // sweepExpired drops records past their expiry. Callers MUST hold g.mu. Expired
 // grants can never verify again, so removing them is safe and bounds the
 // in-memory map so expired/spent grants do not accumulate indefinitely.
@@ -107,7 +116,10 @@ func (g *grantStore) issue(ownerOrigin, target, conv, req string, now time.Time)
 		return Grant{}, err
 	}
 	id := "grant_" + base64.RawURLEncoding.EncodeToString(idRaw)
-	exp := now.Add(g.ttl)
+	g.mu.Lock()
+	ttl := g.ttl
+	g.mu.Unlock()
+	exp := now.Add(ttl)
 	mac := g.computeMAC(id, ownerOrigin, target, conv, req, exp)
 
 	rec := &grantRecord{

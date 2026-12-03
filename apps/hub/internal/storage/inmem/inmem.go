@@ -594,6 +594,20 @@ func (s *Store) ExpireIfIdle(_ context.Context, id string, expectedStatus domain
 	return true, nil
 }
 
+func (s *Store) DeferExpiry(_ context.Context, id string, expectedStatus domain.ConversationStatus, expiresAt time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.conversations[id]
+	if !ok {
+		return fmt.Errorf("conversation %s: %w", id, domain.ErrNotFound)
+	}
+	if c.Status == expectedStatus && expiresAt.After(c.ExpiresAt) {
+		c.ExpiresAt = expiresAt
+		s.conversations[id] = c
+	}
+	return nil
+}
+
 func (s *Store) ListExpired(_ context.Context, now time.Time, limit int) ([]domain.Conversation, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

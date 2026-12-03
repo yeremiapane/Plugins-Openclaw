@@ -81,6 +81,9 @@ type Service struct {
 	// mu guards the single in-flight owner turn per conversation.
 	mu          sync.Mutex
 	activeTurns map[string]string // conversationID -> in-flight turnID
+
+	// polMu guards the admin-replaceable lifetimes and body cap.
+	polMu sync.RWMutex
 }
 
 // Option customises Service construction.
@@ -114,6 +117,44 @@ func NewService(store domain.Store, clock domain.Clock, cfg config.Config, opts 
 		return nil, errors.New("conversation: durable delivery is required")
 	}
 	return s, nil
+}
+
+// SetPolicy replaces the lifetimes and per-peer quota knobs. In-flight turns
+// keep the reservation they already hold; the next acquire uses the new limits.
+func (s *Service) SetPolicy(idle, clarification, turn time.Duration, maxBody int, qps float64, burst, maxConcurrent, dailyCap int) {
+	s.polMu.Lock()
+	s.idleTTL = idle
+	s.clarificationTimeout = clarification
+	s.turnTimeout = turn
+	s.maxBodyBytes = maxBody
+	s.polMu.Unlock()
+	if q, ok := s.limiter.(*QuotaLimiter); ok {
+		q.SetLimits(qps, burst, maxConcurrent, dailyCap)
+	}
+}
+
+func (s *Service) idleWindow() time.Duration {
+	s.polMu.RLock()
+	defer s.polMu.RUnlock()
+	return s.idleTTL
+}
+
+func (s *Service) clarificationWindow() time.Duration {
+	s.polMu.RLock()
+	defer s.polMu.RUnlock()
+	return s.clarificationTimeout
+}
+
+func (s *Service) turnLimit() time.Duration {
+	s.polMu.RLock()
+	defer s.polMu.RUnlock()
+	return s.turnTimeout
+}
+
+func (s *Service) maxBody() int {
+	s.polMu.RLock()
+	defer s.polMu.RUnlock()
+	return s.maxBodyBytes
 }
 
 // notifyOwner wakes any owner-side WSS subscriber for the given conversation.
@@ -173,8 +214,8 @@ func (s *Service) checkBody(text string) error {
 	if !utf8.ValidString(text) || strings.TrimSpace(text) == "" {
 		return fmt.Errorf("message body is empty or invalid: %w", domain.ErrValidation)
 	}
-	if s.maxBodyBytes > 0 && len(text) > s.maxBodyBytes {
-		return fmt.Errorf("message body %d bytes exceeds max %d: %w", len(text), s.maxBodyBytes, domain.ErrValidation)
+	if s.maxBody() > 0 && len(text) > s.maxBody() {
+		return fmt.Errorf("message body %d bytes exceeds max %d: %w", len(text), s.maxBody(), domain.ErrValidation)
 	}
 	return nil
 }
@@ -241,7 +282,7 @@ func (s *Service) OpenConversation(ctx context.Context, ownerID, peerID, firstQu
 		PeerID:          peerID,
 		RemoteContextID: remoteContextID(peerID, convID),
 		Status:          domain.ConversationActive,
-		ExpiresAt:       now.Add(s.idleTTL),
+		ExpiresAt:       now.Add(s.idleWindow()),
 		LastActivityAt:  now,
 		CreatedAt:       now,
 	}
@@ -363,7 +404,7 @@ func (s *Service) AskFollowUp(ctx context.Context, ownerID, conversationID, ques
 		return domain.Turn{}, fmt.Errorf("follow-up: %w", err)
 	}
 
-	_ = s.store.Conversations().TouchActivity(ctx, conv.ID, now, now.Add(s.idleTTL))
+	_ = s.store.Conversations().TouchActivity(ctx, conv.ID, now, now.Add(s.idleWindow()))
 	s.setActiveTurn(conv.ID, turn.ID)
 	s.audit(ctx, ownerID, actionFollowUp, &conv.ID, decisionAllow, "", map[string]any{"turnId": turn.ID})
 	return turn, nil
@@ -412,7 +453,7 @@ func (s *Service) RecordPeerAnswer(ctx context.Context, peerID, conversationID, 
 	}
 
 	_ = s.store.Turns().UpdateTurnStatus(ctx, turn.ID, domain.TurnCompleted)
-	_ = s.store.Conversations().TouchActivity(ctx, conv.ID, now, now.Add(s.idleTTL))
+	_ = s.store.Conversations().TouchActivity(ctx, conv.ID, now, now.Add(s.idleWindow()))
 	s.releaseTurn(conv.ID, conv.PeerID, now)
 	s.notifyOwner(conv.ID)
 	s.audit(ctx, peerID, actionPeerAnswer, &conv.ID, decisionAllow, "", map[string]any{"turnId": turn.ID})
@@ -459,7 +500,7 @@ func (s *Service) RequestClarification(ctx context.Context, peerID, conversation
 	}
 
 	_ = s.store.Turns().UpdateTurnStatus(ctx, turn.ID, domain.TurnWaitingClarification)
-	transitioned, err := s.store.Conversations().UpdateStatusAndActivity(ctx, conv.ID, domain.ConversationActive, domain.ConversationWaitingClarification, now, now.Add(s.clarificationTimeout))
+	transitioned, err := s.store.Conversations().UpdateStatusAndActivity(ctx, conv.ID, domain.ConversationActive, domain.ConversationWaitingClarification, now, now.Add(s.clarificationWindow()))
 	if err != nil {
 		return domain.Message{}, fmt.Errorf("clarification: %w", err)
 	}
@@ -521,7 +562,7 @@ func (s *Service) AnswerClarification(ctx context.Context, ownerID, conversation
 	}
 
 	_ = s.store.Turns().UpdateTurnStatus(ctx, clar.TurnID, domain.TurnActive)
-	transitioned, err := s.store.Conversations().UpdateStatusAndActivity(ctx, conv.ID, domain.ConversationWaitingClarification, domain.ConversationActive, now, now.Add(s.idleTTL))
+	transitioned, err := s.store.Conversations().UpdateStatusAndActivity(ctx, conv.ID, domain.ConversationWaitingClarification, domain.ConversationActive, now, now.Add(s.idleWindow()))
 	if err != nil {
 		return domain.Message{}, fmt.Errorf("clarification response: %w", err)
 	}
@@ -560,9 +601,9 @@ func (s *Service) ExpireIdle(ctx context.Context) (int, error) {
 	}
 	expired := 0
 	for _, c := range candidates {
-		ttl := s.idleTTL
+		ttl := s.idleWindow()
 		if c.Status == domain.ConversationWaitingClarification {
-			ttl = s.clarificationTimeout
+			ttl = s.clarificationWindow()
 		}
 		cutoff := now.Add(-ttl)
 		didExpire, err := s.store.Conversations().ExpireIfIdle(ctx, c.ID, c.Status, cutoff)
@@ -570,7 +611,13 @@ func (s *Service) ExpireIdle(ctx context.Context) (int, error) {
 			return expired, fmt.Errorf("expire sweep: %w", err)
 		}
 		if !didExpire {
-			continue // concurrent activity/state change won; fail closed without clobbering it
+			// Either a concurrent change won, or a longer policy window now
+			// applies to a row stamped under a shorter one. Push its deadline
+			// out so it stops heading the ordered candidate query.
+			if derr := s.store.Conversations().DeferExpiry(ctx, c.ID, c.Status, c.LastActivityAt.Add(ttl)); derr != nil && !errors.Is(derr, domain.ErrNotFound) {
+				return expired, fmt.Errorf("expire sweep: %w", derr)
+			}
+			continue
 		}
 		s.terminateActiveTurn(ctx, c.ID, c.PeerID, domain.TurnExpired, now)
 		s.audit(ctx, c.OwnerID, actionExpire, &c.ID, decisionAllow, string(c.Status), map[string]any{"peerId": c.PeerID})
@@ -593,10 +640,10 @@ func (s *Service) ExpireIdle(ctx context.Context) (int, error) {
 // own concurrent-turn quota slots for up to 24h, starving every other
 // question to that same peer in the meantime.
 func (s *Service) failStaleTurns(ctx context.Context, now time.Time) (int, error) {
-	if s.turnTimeout <= 0 {
+	if s.turnLimit() <= 0 {
 		return 0, nil
 	}
-	stale, err := s.store.Turns().ListStaleActive(ctx, now.Add(-s.turnTimeout), 100)
+	stale, err := s.store.Turns().ListStaleActive(ctx, now.Add(-s.turnLimit()), 100)
 	if err != nil {
 		return 0, fmt.Errorf("turn timeout sweep: %w", err)
 	}
@@ -621,7 +668,7 @@ func (s *Service) failStaleTurns(ctx context.Context, now time.Time) (int, error
 		if !inserted {
 			continue // a real answer (or a prior sweep pass) already claimed this slot
 		}
-		_ = s.store.Conversations().TouchActivity(ctx, conv.ID, now, now.Add(s.idleTTL))
+		_ = s.store.Conversations().TouchActivity(ctx, conv.ID, now, now.Add(s.idleWindow()))
 		s.terminateActiveTurn(ctx, conv.ID, conv.PeerID, domain.TurnFailed, now)
 		s.notifyOwner(conv.ID)
 		s.audit(ctx, conv.OwnerID, actionTurnTimeout, &conv.ID, decisionAllow, reasonTurnTimedOut, map[string]any{"turnId": t.ID, "peerId": conv.PeerID})

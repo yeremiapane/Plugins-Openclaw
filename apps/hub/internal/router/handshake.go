@@ -51,7 +51,11 @@ var errHandshake = errors.New("router: handshake failed")
 
 // handshake returns only an identity proven against a server-issued nonce.
 func (rt *Router) handshake(ctx context.Context, ws *websocket.Conn) (string, error) {
-	hctx, cancel := context.WithTimeout(ctx, rt.opts.HandshakeTimeout)
+	timeout := rt.deps.current().WSSHandshakeTimeout
+	if timeout <= 0 {
+		timeout = rt.opts.HandshakeTimeout
+	}
+	hctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	var hello clientHello

@@ -1097,3 +1097,31 @@ func TestRecordPeerAnswerRejectsUnknownAttachmentID(t *testing.T) {
 		t.Fatalf("err = %v, want validation (unknown attachment id must be rejected)", err)
 	}
 }
+
+// A row stamped under a short TTL must survive a TTL increase: the sweep defers
+// its stored deadline instead of expiring it, and it still expires later.
+func TestExpireIdleAfterTTLIncreaseDefersThenExpires(t *testing.T) {
+	cfg := baseConfig()
+	svc, st, clk := newFixture(t, cfg)
+	ctx := context.Background()
+	conv, _, _ := svc.OpenConversation(ctx, ownerID, "peerB", "q", nil)
+	before, _ := st.Conversations().GetConversation(ctx, conv.ID)
+
+	svc.SetPolicy(72*time.Hour, cfg.ClarificationTimeout, cfg.TurnTimeout, cfg.MaxMessageBodyBytes,
+		cfg.PeerQPS, cfg.PeerBurst, cfg.PeerMaxConcurrentTurns, cfg.PeerDailyRequestCap)
+	clk.Advance(25 * time.Hour) // past the old 24h deadline, inside the new TTL
+	if n, err := svc.ExpireIdle(ctx); err != nil || n != 0 {
+		t.Fatalf("expire n=%d err=%v, want 0,nil", n, err)
+	}
+	got, _ := st.Conversations().GetConversation(ctx, conv.ID)
+	if got.Status == domain.ConversationExpired {
+		t.Fatal("conversation expired despite the longer TTL")
+	}
+	if !got.ExpiresAt.After(before.ExpiresAt) {
+		t.Fatalf("ExpiresAt not deferred: %v -> %v", before.ExpiresAt, got.ExpiresAt)
+	}
+	clk.Advance(48 * time.Hour)
+	if n, err := svc.ExpireIdle(ctx); err != nil || n != 1 {
+		t.Fatalf("expire after new TTL n=%d err=%v, want 1,nil", n, err)
+	}
+}

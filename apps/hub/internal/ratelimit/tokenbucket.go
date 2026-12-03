@@ -43,6 +43,30 @@ func NewWithClock(qps float64, burst int, now func() time.Time) *TokenBucket {
 	return &TokenBucket{tokens: b, burst: b, rate: qps, last: now(), now: now}
 }
 
+// SetLimits replaces the refill rate and burst. Tokens already accrued stay,
+// capped at the new burst, so the next Allow uses the new limits.
+func (b *TokenBucket) SetLimits(qps float64, burst int) {
+	if b == nil {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.refillLocked()
+	if qps < 0 {
+		qps = 0
+	}
+	b.rate = qps
+	if burst < 1 {
+		b.burst = 0
+		b.tokens = 0
+		return
+	}
+	b.burst = float64(burst)
+	if b.tokens > b.burst {
+		b.tokens = b.burst
+	}
+}
+
 // Allow consumes one token, returning true if one was available. Tokens accrued
 // since the last call are added first (capped at burst).
 func (b *TokenBucket) Allow() bool {

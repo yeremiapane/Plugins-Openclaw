@@ -677,6 +677,14 @@ func (s *Store) ExpireIfIdle(ctx context.Context, id string, expectedStatus doma
 	return tag.RowsAffected() == 1, nil
 }
 
+func (s *Store) DeferExpiry(ctx context.Context, id string, expectedStatus domain.ConversationStatus, expiresAt time.Time) error {
+	_, err := s.q.Exec(ctx,
+		`UPDATE conversations SET expires_at=$3
+		 WHERE id=$1 AND status=$2 AND expires_at < $3`,
+		id, expectedStatus, expiresAt)
+	return mapErr(err)
+}
+
 func (s *Store) ListExpired(ctx context.Context, now time.Time, limit int) ([]domain.Conversation, error) {
 	if limit <= 0 {
 		limit = 100

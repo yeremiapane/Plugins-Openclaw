@@ -67,8 +67,16 @@ type Dependencies struct {
 	Conversations ConversationACL
 	Deliveries    DeliveryAcker
 	Config        config.Config
+	Live          *config.Slot // when set, connection limits follow the panel snapshot
 	Logger        *slog.Logger
 	Options       Options
+}
+
+func (d Dependencies) current() config.Config {
+	if d.Live != nil {
+		return d.Live.Get()
+	}
+	return d.Config
 }
 
 // Router serves the peer-connect WSS endpoint. It is an http.Handler mounted by
@@ -114,7 +122,7 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Reject oversized frames before decoding.
-	ws.SetReadLimit(int64(rt.deps.Config.MaxMessageBytes))
+	ws.SetReadLimit(int64(rt.deps.current().MaxMessageBytes))
 
 	connCtx, cancel := context.WithCancel(rt.baseCtx)
 	defer cancel()
@@ -127,7 +135,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	c := newPeerConn(peerID, ws, rt.deps.Config.WSSWriteTimeout, rt.deps.Logger)
+	c := newPeerConn(peerID, ws, rt.deps.current().WSSWriteTimeout, rt.deps.Logger)
+	c.liveWrite = func() time.Duration { return rt.deps.current().WSSWriteTimeout }
 
 	evicted, ok := rt.deps.Registry.Register(c)
 	if !ok {
@@ -153,7 +162,7 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	// A connection-local bucket bounds DB/audit amplification without map growth.
-	frameLimiter := ratelimit.New(rt.deps.Config.PeerQPS, rt.deps.Config.PeerBurst)
+	frameLimiter := ratelimit.New(rt.deps.current().PeerQPS, rt.deps.current().PeerBurst)
 
 	go rt.keepalive(connCtx, cancel, c)
 	rt.readLoop(connCtx, c, frameLimiter)
@@ -161,18 +170,29 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // keepalive cancels dead connections; control-frame pings need no data-write lock.
 func (rt *Router) keepalive(ctx context.Context, cancel context.CancelFunc, c *peerConn) {
-	interval := rt.deps.Config.WSSPingInterval
-	if interval <= 0 {
-		return // pinging disabled; the read deadline still detects silent peers
+	timer := time.NewTimer(time.Hour)
+	if !timer.Stop() {
+		select {
+		case <-timer.C:
+		default:
+		}
 	}
-	t := time.NewTicker(interval)
-	defer t.Stop()
+	defer timer.Stop()
 	for {
+		interval := rt.deps.current().WSSPingInterval
+		if interval <= 0 {
+			return // pinging disabled; the read deadline still detects silent peers
+		}
+		timer.Reset(interval)
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
-			pctx, pcancel := context.WithTimeout(ctx, rt.deps.Config.WSSWriteTimeout)
+		case <-timer.C:
+			writeTimeout := rt.deps.current().WSSWriteTimeout
+			if writeTimeout <= 0 {
+				writeTimeout = time.Second
+			}
+			pctx, pcancel := context.WithTimeout(ctx, writeTimeout)
 			err := c.ws.Ping(pctx)
 			pcancel()
 			if err != nil {
@@ -185,8 +205,17 @@ func (rt *Router) keepalive(ctx context.Context, cancel context.CancelFunc, c *p
 
 // readLoop validates and dispatches timeout-bounded inbound frames.
 func (rt *Router) readLoop(ctx context.Context, c *peerConn, frameLimiter *ratelimit.TokenBucket) {
-	readTimeout := rt.deps.Config.WSSReadTimeout
 	for {
+		cur := rt.deps.current()
+		// Message size and the per-connection frame budget follow the panel on
+		// the next frame. The handshake limit was fixed when the socket opened.
+		if cur.MaxMessageBytes > 0 {
+			c.ws.SetReadLimit(int64(cur.MaxMessageBytes))
+		}
+		if frameLimiter != nil {
+			frameLimiter.SetLimits(cur.PeerQPS, cur.PeerBurst)
+		}
+		readTimeout := cur.WSSReadTimeout
 		rctx := ctx
 		var rcancel context.CancelFunc
 		if readTimeout > 0 {
@@ -215,7 +244,7 @@ func (rt *Router) readLoop(ctx context.Context, c *peerConn, frameLimiter *ratel
 			return
 		}
 		// Structural validation precedes authorization and dispatch.
-		if err := protocol.Validate(env, rt.deps.Config.MaxMessageBytes); err != nil {
+		if err := protocol.Validate(env, rt.deps.current().MaxMessageBytes); err != nil {
 			metrics.WSSFramesRejectedTotal.WithLabelValues(metrics.ReasonFrameInvalid).Inc()
 			c.Close("invalid envelope")
 			return

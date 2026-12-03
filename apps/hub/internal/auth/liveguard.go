@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/openclaw/superlink/hub/internal/domain"
@@ -75,6 +76,7 @@ type LiveGuard struct {
 	verifier enrollment.Verifier
 	clock    domain.Clock
 	ttl      time.Duration
+	ttlNanos atomic.Int64
 	nonces   guardNonceStore
 }
 
@@ -92,13 +94,32 @@ func NewLiveGuard(keyring enrollment.OwnerKeyring, verifier enrollment.Verifier,
 	if len(stores) > 0 && stores[0] != nil {
 		nonces = stores[0]
 	}
-	return &LiveGuard{
+	g := &LiveGuard{
 		keyring:  keyring,
 		verifier: verifier,
 		clock:    clock,
 		ttl:      ttl,
 		nonces:   nonces,
 	}
+	g.ttlNanos.Store(int64(ttl))
+	return g
+}
+
+// SetTTL replaces the freshness window. Proofs already in flight are judged
+// against the new window.
+func (g *LiveGuard) SetTTL(ttl time.Duration) {
+	if g == nil || ttl <= 0 {
+		return
+	}
+	g.ttl = ttl
+	g.ttlNanos.Store(int64(ttl))
+}
+
+func (g *LiveGuard) freshness() time.Duration {
+	if n := g.ttlNanos.Load(); n > 0 {
+		return time.Duration(n)
+	}
+	return g.ttl
 }
 
 // VerifyLiveGuard fails closed and consumes a nonce only after signature verification.
@@ -128,7 +149,7 @@ func (g *LiveGuard) VerifyLiveGuard(ctx context.Context, ownerID, guardToken str
 		metrics.AuthLiveGuardFailuresTotal.WithLabelValues(metrics.ReasonGuardFutureTimestamp).Inc()
 		return false // stamped too far in the future
 	}
-	if now.Sub(issued) > g.ttl {
+	if now.Sub(issued) > g.freshness() {
 		metrics.AuthLiveGuardFailuresTotal.WithLabelValues(metrics.ReasonGuardStale).Inc()
 		return false // outside the freshness window
 	}
@@ -147,7 +168,7 @@ func (g *LiveGuard) VerifyLiveGuard(ctx context.Context, ownerID, guardToken str
 
 	// Spend only valid proofs, scoped by owner and action.
 	key := ownerID + "|" + binding.Action + "|" + hex.EncodeToString(nonce)
-	consumed, err := g.nonces.ConsumeGuardNonce(ctx, key, now, issued.Add(g.ttl))
+	consumed, err := g.nonces.ConsumeGuardNonce(ctx, key, now, issued.Add(g.freshness()))
 	if err != nil || !consumed {
 		metrics.AuthLiveGuardFailuresTotal.WithLabelValues(metrics.ReasonGuardReplayedNonce).Inc()
 		return false

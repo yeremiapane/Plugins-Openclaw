@@ -22,6 +22,20 @@ func TestNewStartsFullAndAllowDrainsToEmpty(t *testing.T) {
 	}
 }
 
+func TestSetLimitsCapsTokensAtTheNewBurst(t *testing.T) {
+	b := New(0, 5)
+	if !b.Allow() {
+		t.Fatal("expected a token")
+	}
+	b.SetLimits(0, 1)
+	if b.tokens != 1 || b.burst != 1 {
+		t.Fatalf("tokens %v burst %v", b.tokens, b.burst)
+	}
+	if !b.Allow() || b.Allow() {
+		t.Fatal("burst was not capped at one remaining token")
+	}
+}
+
 func TestNewNonPositiveBurstAlwaysDenies(t *testing.T) {
 	// New's doc: "A non-positive burst yields a bucket that always denies
 	// (fail-closed)."
