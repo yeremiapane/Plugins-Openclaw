@@ -4,6 +4,8 @@
 export interface OwnerIdentityProvider {
   senderIsOwner(): boolean;
   assertInvocationCurrent(): void;
+  /** Host-computed id of the calling agent (from the session key), when known. Never model input. */
+  agentId?(): string | undefined;
 }
 
 export type ToolHandler = (input: unknown, owner: OwnerIdentityProvider) => Promise<unknown> | unknown;
@@ -33,6 +35,8 @@ export interface CommandRegistrar {
 export interface BackgroundService {
   name: string;
   start(): Promise<void>;
+  /** Optional: used instead of start() when the host provides a service context (carries `config`). */
+  startWithContext?(ctx: unknown): Promise<void>;
   stop(): Promise<void>;
 }
 

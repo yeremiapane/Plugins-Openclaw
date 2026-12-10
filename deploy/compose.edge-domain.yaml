@@ -1,0 +1,9 @@
+# Publish 80 and 443 only when the panel serves an operator-owned domain.
+# Ngrok mode does not need these ports.
+#
+#   docker compose -f compose.yaml -f compose.edge-domain.yaml --env-file .env up -d --build
+services:
+  edge:
+    ports:
+      - "80:80"
+      - "443:443"

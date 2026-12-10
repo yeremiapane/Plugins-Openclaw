@@ -57,6 +57,7 @@ func (f *fakePeerRepo) UpdatePeerStatus(_ context.Context, id string, status dom
 }
 func (f *fakePeerRepo) SetLastSeen(_ context.Context, _ string, _ time.Time) error { return nil }
 func (f *fakePeerRepo) RevokePeer(_ context.Context, _ string, _ time.Time) error  { return nil }
+func (f *fakePeerRepo) PurgeRevokedPeer(context.Context, string) error             { return nil }
 func (f *fakePeerRepo) UpdatePeerDescription(_ context.Context, _ string, _ *string) error {
 	return nil
 }

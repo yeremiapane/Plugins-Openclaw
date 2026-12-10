@@ -28,6 +28,7 @@ import type {
   RedeemResponse,
   StatusOkResponse,
   UploadAttachmentResponse,
+  ReportedAgent,
 } from "./types.js";
 
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
@@ -69,6 +70,7 @@ const HEADER_PEER_TIMESTAMP = "X-SuperLink-Timestamp";
 const HEADER_PEER_SIGNATURE = "X-SuperLink-Signature";
 
 const PEER_ATTACHMENT_PATH = "/v1/peer-attachments";
+const PEER_AGENTS_PATH = "/v1/peer/agents";
 
 // SHA-256 of an empty GET body; matches Go's sha256.Sum256(nil).
 const EMPTY_BODY_SHA256 = createHash("sha256").update(Buffer.alloc(0)).digest();
@@ -318,6 +320,52 @@ export class HubClient {
     const text = await res.text();
     try {
       return JSON.parse(text) as UploadAttachmentResponse;
+    } catch {
+      throw new HubError(res.status, "malformed response body");
+    }
+  }
+
+  /** Replace the owner's reported agent list shown on the dashboard map. */
+  async reportOwnerAgents(agents: readonly ReportedAgent[]): Promise<{ count: number }> {
+    return this.request<{ count: number }>({ method: "POST", path: "/v1/agents", auth: true, body: { agents } });
+  }
+
+  /** Replace this peer's reported agent list. Signed like a peer upload, so a peer can only describe itself. */
+  async reportPeerAgents(params: {
+    peerId: string;
+    privateKey: KeyObject;
+    agents: readonly ReportedAgent[];
+    now?: () => number;
+  }): Promise<{ count: number }> {
+    const now = params.now ?? Date.now;
+    const ts = Math.floor(now() / 1000);
+    const body = JSON.stringify({ agents: params.agents });
+    const bodySha256 = createHash("sha256").update(body).digest();
+    const msg = peerAttachmentAuthMessage(params.peerId, "POST", PEER_AGENTS_PATH, bodySha256, ts);
+    const signature = sign(params.privateKey, msg);
+    let res: Response;
+    try {
+      res = await this.fetchImpl(`${this.baseUrl}${PEER_AGENTS_PATH}`, {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          [HEADER_PEER_ID]: params.peerId,
+          [HEADER_PEER_TIMESTAMP]: String(ts),
+          [HEADER_PEER_SIGNATURE]: Buffer.from(signature).toString("base64"),
+        },
+        body,
+      });
+    } catch {
+      throw new HubError(0, "transport error");
+    }
+    if (!res.ok) {
+      const problem = await readProblem(res);
+      throw new HubError(res.status, problem.title, problem.reason);
+    }
+    const text = await res.text();
+    try {
+      return JSON.parse(text) as { count: number };
     } catch {
       throw new HubError(res.status, "malformed response body");
     }

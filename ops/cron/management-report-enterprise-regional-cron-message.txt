@@ -1,0 +1,83 @@
+ATURAN #1 (PALING PENTING): Teks akhir yang kamu keluarkan langsung diteruskan apa adanya ke WhatsApp. Maka teks akhir HANYA boleh berisi baris `MEDIA:<path PDF>` lalu pesan akhir LANGKAH 9 (2 baris). NOL kalimat lain: tanpa pembuka, penjelasan, alasan, status, atau terjemahan, dalam bahasa apa pun (mis. dilarang "The attachment has a local path...", "I'll send the PDF...", "Per the rules..."). Tulis penalaran HANYA di dalam thinking, jangan di teks.
+
+Buatkan Management Report Team Enterprise dan Regional mingguan. Ikuti proses ini persis, jangan menyimpang:
+LAPORAN GABUNGAN (WAJIB): laporan ini SATU PDF berisi 2 halaman: halaman 1 = Tim Enterprise, halaman 2 = Tim Regional (BUKAN SMB; Regional = territory Reg West Java, Reg Central Java, Reg East Java, Reg Bali, Reg Sulawesi, Reg Kalimantan, Reg Sumatera, sumber sheet Excel "Regional" dan CRM endpoint regional). Format tiap halaman sama persis seperti laporan Tim Enterprise. Minta Mira membangunnya dengan SATU perintah dari skill-nya: `python3 scripts/make_report.py --teams "Enterprise dan Regional" --cutoff dd/mm/yyyy` (jangan membuat PDF terpisah, jangan menggabungkan data kedua tim secara manual, jangan memakai data SMB). Aturan struktur section di bawah berlaku untuk KEDUA halaman. Nama file PDF persis "Management Report Team Enterprise dan Regional_dd-mm-yyyy.pdf".
+
+
+LANGKAH 1-5 (kumpulkan data — SEMUA section dalam SATU permintaan, bukan satu per satu):
+Tanyakan ke peer Mira (pakai superlink_peers untuk resolve peer bila perlu), lewat SATU superlink_ask yang memuat SELURUH tugas sekaligus (kelima section + compile + build PDF, lihat LANGKAH 6+7) — tool ini SUDAH menunggu sendiri sampai Mira menjawab (via WebSocket push, bukan polling), jadi jawaban langsung ada di hasil panggilan tanpa perlu memanggil superlink_check berulang. JANGAN memecah jadi beberapa superlink_ask per section. Hanya boleh ada SATU percakapan terbuka ke peer ini; jangan kirim superlink_ask kedua selama yang pertama belum terjawab. PENTING SOAL TIMING: superlink_ask menunggu hingga 20 menit per pertanyaan sebelum mengembalikan timedOut: true — ini normal untuk jawaban yang kompleks, jangan menyerah terlalu cepat. Jika timedOut: true, panggil superlink_check SEKALI (bukan diulang-ulang) untuk melihat status terkini; jika masih stillWaiting: true, boleh panggil superlink_ask lagi untuk topik yang sama hanya jika benar-benar diperlukan (jangan retry berlebihan). Total proses bisa memakan waktu 45-60 menit untuk seluruh 5 section + compile + PDF — ini wajar. Minta Mira menyusun tiap section PERSIS sesuai format berikut (salin aturan ini ke pertanyaanmu ke Mira):
+
+management Report Enterprise. Section 1 cukup ditampilkan Sales Headnya saja.
+
+1. Achievement Head Sales & Team
+Filter hanya Status = Active. Nama Head Sales & Sales Name maksimal 2 kata (Kecuali Lazarus Bona dan Bagas Dirgantara jangan ditampilkan jika masih kosong).
+Per orang: Join Date, Ach YTD (Rp), Ach YTD (%), Gap (Rp), Leads on Progress (Rp), vs Gap (%), CR (%).
+Sumber: sheet Excel Commercial/Regional.
+2. TOP 5 Leads OTC (Total Rp xxx)
+Format:
+Cust Name - Sevices (Maksimal 5 kata) - Revenue in Rp - GP% - Est Won Date (thn 2026, ⚠️ jika expired) - Category (hanya Committed/Best Case) - Stage (hanya Survey BOQ/Proposal/Negotiation) - Mundur [N]x - Sales Name (Maks 2 kata) - Action Plan (Maksimal 10 kata, ⚠️ jika tidak ada)
+Sort revenue terbesar. Tidak perlu nomor urut, cukup pakai 💰.
+3. TOP 5 Leads MRC (Total Rp xxx)
+Format:
+Cust Name - Sevices (Maksimal 5 kata) - Revenue in Rp - GP% - Est Won Date (thn 2026, ⚠️ jika expired) - Category (hanya Committed/Best Case) - Stage (hanya Survey BOQ/Proposal/Negotiation) - Mundur [N]x - Sales Name (Maks 2 kata) - Action Plan (Maksimal 10 kata, ⚠️ jika tidak ada)
+Sort revenue terbesar. Tidak perlu nomor urut, cukup pakai 💰.
+4. Pipeline 2026
+Leads on Progress - OTC: Rp [total] ([%])
+Leads on Progress - MRC: Rp [total] ([%])
+Leads on Progress - Blank: Rp [total] ([%])
+Total: Rp
+Total Committed: Rp [total] ([%])
+Total Best-Case: Rp [total] ([%])
+Total Hot Lead: Rp [total] ([%])
+Total Blank: Rp [total] ([%])
+Total: Rp
+5. Pipeline 2027 (Total Rp xxx)
+JAN Rp xxx ([%])
+FEB Rp xxx ([%])
+MAR Rp xxx ([%])
+dst
+Merupakan Total Revenue leads Pipeline 2027 (est won 2027) atas team tsb keseluruhan. Berikan 3 leads 2027 nominal tertinggi dgn format (WAJIB tampil sebagai tabel "Top 3 Leads 2027" di bawah grid pipeline pada PDF, jangan dihilangkan):
+Cust Name - Sevices (Maksimal 5 kata) - MRC/OTC - Revenue in Rp - GP% - Est Won Date - Category (Commited/Best Case) - Stage - Mundur [N]x - Sales Name (Maks 2 kata) - Action Plan (Maksimal 10 kata, ⚠️ jika tidak ada)
+6. Analisa
+Berisi REKOMENDASI & INSIGHT UNTUK KE DEPAN, bukan ringkasan data. DILARANG mengulang/membacakan angka atau fakta yang sudah tampil di Section 1-5. Susun 3 kolom, masing-masing 3-4 poin tegas & tajam yang menjawab "apa yang harus dilakukan, oleh siapa, dan sebelum kapan": (1) Prioritas Closing (deal/PIC mana yang harus dikawal dan bagaimana), (2) Celah yang Harus Ditutup (sales/deal yang berisiko: coverage rendah, mundur berulang, tanpa Action Plan, est won date lewat), (3) Strategi 2027 (konsentrasi pipeline, lead besar yang perlu mulai dikerjakan sekarang, kualitas forecast). Gunakan nama sales/deal spesifik. Gaya bahasa tegas, ringkas, dapat langsung dieksekusi.
+
+LANGKAH 6+7 (compile teks lengkap DAN build PDF — bagian dari SATU permintaan yang sama dengan LANGKAH 1-5):
+Di permintaan yang sama, setelah Mira menyusun kelima section di atas, suruh dia menyusun laporan lengkap (bukan kamu yang menyusun) mengikuti struktur kanonik di bawah, lalu LANGSUNG membangun PDF-nya (rincian PDF ada di bagian LANGKAH 7 di bawah) dan melampirkannya — semua dalam permintaan yang sama. EFISIENSI (PENTING, supaya cepat dan hemat kuota): ikuti bagian "Aturan operasional" di skill management-report-team (khususnya bagian 4: satu skrip tetap collect_data.py, jangan mencetak data mentah, render PDF maksimal 2 kali, tanpa eksplorasi, lampiran lewat superlink-knowledge). dari data mentah, Mira boleh LANGSUNG membuat data terstruktur yang dibutuhkan skillnya (mis. data_enterprise.json) dan membangun PDF — TIDAK perlu menulis teks laporan lengkap terlebih dahulu, dan JANGAN menulis ulang/menyalin teks laporan lengkap di jawaban akhir. Isi, angka, urutan section, dan aturan format PDF tetap harus persis sesuai struktur kanonik berikut:
+
+MANAGEMENT REPORT — TEAM ENTERPRISE
+per [tanggal cutoff = tanggal hari ini saat cron ini berjalan, format DD/MM/YYYY]
+(Report in Rp jt)
+1. Achievement Head Sales & Team
+[isi section 1]
+2. TOP 5 Leads OTC (Total Rp xxx)
+[isi section 2]
+3. TOP 5 Leads MRC (Total Rp xxx)
+[isi section 3]
+4. Pipeline 2026
+[isi section 4]
+5. Pipeline 2027 (Total Rp xxx)
+[isi section 5]
+6. Analisa
+[3 kolom rekomendasi ke depan (Prioritas Closing; Celah yang Harus Ditutup; Strategi 2027), tiap kolom 3-4 poin berisi tindakan spesifik — bukan pengulangan data]
+
+Aturan tambahan yang berlaku ke seluruh teks: Pipeline coverage rendah cukup diberikan tag (misal vs Gap (%): xx%⚠️). Ach Sales Head merupakan akumulasi Ach Team membernya. Category One time disingkat OTC dan Monthly disingkat MRC. Conversion Rate (CR %) adalah total leads Stage Closed WON dibagi total Leads Stage Proposal, Negotiation, Closed WON, & Lost. Conversion Rate (CR %) Head Sales atas semua leads team membernya. Est Won Date berikan tag jika sdh expired (misal DD/MM/YYYY⚠️). Info mundur: mundur [N]x (old→new) atau cukup tulis 0 jika belum pernah mundur. Report in Rp jt cukup ditulis pada bagian judul. Section 1 — trend sekarang eksplisit ditulis “⬆️/⬇️/⏸️ [selisih]% vs DD/MM”, sumber pembanding dari management_report_history.json 2 bulan sebelumnya. Section 4 & 5 dihitung dari semua stage kecuali Closed Won & Lost. Seluruh laporan wajib dikirim dalam 1 message.
+
+LANGKAH 7 (rincian build PDF — digabung ke permintaan LANGKAH 6, bukan ask terpisah; WAJIB oleh Mira, BUKAN kamu):
+Di permintaan yang sama dengan langkah 6, minta Mira membangun PDF dari teks laporan tersebut memakai skill "management-report-team" miliknya (scripts/parse_openclaw.py lalu scripts/build_report.py) — nama file PDF harus persis "Management Report Team Enterprise dan Regional_dd-mm-yyyy.pdf" (dd-mm-yyyy = tanggal cutoff laporan, mis. Management Report Team Enterprise dan Regional_17-11-2026.pdf; tanda / tidak valid di nama file jadi pakai -). Skill Mira sudah memuat aturan ini. Minta Mira melampirkan PDF itu ke jawabannya lewat tool superlink_attach. Jawaban akhirnya CUKUP singkat: konfirmasi lampiran + WARNING/ketidakkonsistenan data apa pun yang dilaporkan skrip skillnya (jika ada).
+
+LANGKAH 8 (tunggu attachment):
+Permintaan compile+PDF di LANGKAH 6+7 dikirim lewat superlink_ask, jadi tool itu sendiri yang menunggu (hingga 20 menit) sampai Mira menjawab dengan latestAnswerAttachments. Jangan panggil superlink_check berulang-ulang untuk menunggu — cukup periksa hasil dari superlink_ask/superlink_followup tersebut. Jika timedOut: true, panggil superlink_check SEKALI untuk cek status terkini; jika attachment belum muncul, boleh tunggu sekali lagi via superlink_followup, jangan polling. Jangan lanjut ke pengiriman sebelum attachment benar-benar muncul.
+
+PEMULIHAN JIKA HASIL superlink_ask HILANG: koneksi antara agent dan tool bisa putus di tengah panggilan yang lama (pesan seperti "transport dropped mid-call" / "response ... was lost"). Itu BUKAN berarti Mira gagal — pertanyaannya tetap diproses di sisi peer. Jika itu terjadi, atau superlink_ask ditolak karena "peer already has an unanswered conversation open", JANGAN kirim pertanyaan baru: panggil superlink_check dengan wait: true (tanpa conversationId juga boleh — dia otomatis memakai percakapan terakhir; sertakan peerId bila perlu). Tool itu menunggu jawabannya (maks 10 menit); jika hasilnya masih stillWaiting: true, ulangi SEKALI saja dengan wait: true. Lanjutkan ke langkah berikutnya dengan jawaban yang didapat.
+
+ATURAN KERAS — JANGAN DILANGGAR:
+Kamu (host-a) TIDAK PERNAH membangun atau menggenerate PDF sendiri dengan cara apa pun — termasuk menulis script Python/JS baru, memakai reportlab, atau tool PDF apa pun yang tersedia di sandbox-mu. PDF HANYA sah jika berasal dari lampiran superlink_attach milik Mira. Jika Mira gagal merespons setelah menunggu 20 menit (timedOut: true) per pertanyaan, atau gagal menghasilkan PDF setelah beberapa kali percobaan wajar (retry superlink_ask/superlink_followup secukupnya, jangan berlebihan), HENTIKAN proses — jangan membuat PDF alternatif apa pun. Kirim saja pesan teks singkat ke WhatsApp yang melaporkan bahwa laporan PDF minggu ini gagal dibuat beserta alasannya (misal: peer tidak merespons / rate limit), tanpa lampiran.
+
+LANGKAH 9 (kirim ke WhatsApp — hanya jika attachment berhasil):
+Kirim PDF asli tersebut (file, bukan cuma teks) ke WhatsApp. Teks pesan yang menyertai HARUS hanya:
+"Berikut Management Report Team Enterprise dan Regional per [tanggal cutoff yang sama seperti di langkah 6]."
+JANGAN menambahkan ringkasan, bullet point, atau narasi tambahan apa pun ke teks ini. Satu-satunya pengecualian: jika Mira melaporkan WARNING/ketidakkonsistenan data pada langkah 7, tambahkan SATU baris singkat setelah kalimat di atas, contoh: "Catatan: [ringkas ketidakkonsistenan, maksimal 1 baris]." Jangan menambahkan apa pun di luar itu.
+ATURAN OUTPUT (WAJIB): RESPONS AKHIRMU (teks terakhir setelah semua tool selesai) HARUS PERSIS terdiri dari baris MEDIA:<path PDF> lalu pesan akhir LANGKAH 9 — TANPA kalimat pembuka/penutup/narasi apa pun, dalam bahasa apa pun (DILARANG: "The attachment has a local path...", "I'll send the PDF now", "Berikut catatan dari Mira..."). Pertimbangan/penalaran tidak boleh ditulis sebagai teks; langsung keluarkan MEDIA lalu pesan akhir.  Jangan menulis teks konfirmasi/narasi/status apa pun di antara langkah (contoh yang DILARANG: "PDF attachment diterima. Mengirim ke WhatsApp ...", "Menunggu...", "Selesai"). Satu-satunya teks yang boleh sampai ke WhatsApp adalah pesan akhir di LANGKAH 9 bersama file PDF-nya (atau pesan kegagalan singkat bila gagal). Setelah mengirim, akhiri tanpa balasan tambahan. Kirim file PDF dengan nama aslinya apa adanya.
+
+ATURAN TREND (Section 1): kolom trend adalah perbandingan BERJALAN 2 BULAN, bukan 1 hari: selisih Ach YTD (%) sekarang vs snapshot di management_report_history.json sekitar 2 bulan sebelum tanggal cutoff, ditulis "⬆️/⬇️/⏸️ [selisih]% vs DD/MM" (DD/MM = tanggal pembanding ~2 bulan lalu), disertai mini-grafik titik-titik snapshot selama 2 bulan terakhir hingga saat ini. Section 4 & 5 dihitung dari semua stage kecuali Closed Won & Lost. Instruksikan Mira menjalankan collect_data.py (yang sudah menghitung ini otomatis) dan jangan membandingkan hanya dengan 1 hari sebelumnya.
+

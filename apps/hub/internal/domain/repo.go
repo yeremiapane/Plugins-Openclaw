@@ -60,8 +60,13 @@ type PeerRepo interface {
 	UpdatePeerStatus(ctx context.Context, id string, status PeerStatus) error
 	// SetLastSeen records the latest authenticated activity for presence.
 	SetLastSeen(ctx context.Context, id string, at time.Time) error
-	// RevokePeer sets status=revoked and stamps revoked_at (fail-closed).
+	// RevokePeer sets status=revoked, stamps revoked_at, replaces the public
+	// key so the old credential cannot authenticate, closes live conversations,
+	// expires in-flight turns, and dead-letters undelivered outbox rows.
 	RevokePeer(ctx context.Context, id string, at time.Time) error
+	// PurgeRevokedPeer deletes a revoked peer and the rows that belong to it.
+	// A peer that is not revoked is left unchanged and returns ErrInvalidState.
+	PurgeRevokedPeer(ctx context.Context, id string) error
 	// UpdatePeerDescription sets the owner-authored description (nil clears
 	// it). The peer itself never calls this; it is only reachable via
 	// owner-authenticated, live-guard-proven paths (see enrollment.Service).

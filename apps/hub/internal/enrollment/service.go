@@ -169,6 +169,8 @@ const (
 	actionPairingActivated       = "pairing_activated"
 	actionPairingRejected        = "pairing_rejected"
 	actionPeerRevoked            = "peer_revoked"
+	actionInviteRevoked          = "invite_revoked"
+	actionPeerPurged             = "peer_purged"
 	actionPeerAuth               = "peer_auth"
 	actionGrantIssued            = "grant_issued"
 	actionGrantDenied            = "grant_denied"
@@ -521,6 +523,40 @@ func (s *Service) RejectPairing(ctx context.Context, pairingID string, actor dom
 	s.challenges.revokePeer(p.ProposedPeerID)
 	s.audit(ctx, string(actor), actionPairingRejected, ptr(pairingID), decisionAllow, safeReason(reason),
 		map[string]string{"peerId": p.ProposedPeerID})
+	return nil
+}
+
+// RevokeInvite cancels a pending invite owned by ownerID.
+func (s *Service) RevokeInvite(ctx context.Context, ownerID, inviteID, reason string) error {
+	inv, err := s.store.Invites().GetInvite(ctx, inviteID)
+	if err != nil {
+		return fmt.Errorf("revoke invite: %w", err)
+	}
+	if inv.OwnerID != ownerID {
+		return fmt.Errorf("revoke invite: %w", domain.ErrNotFound)
+	}
+	if err := s.store.Invites().RevokeInvite(ctx, inviteID, s.clock.Now()); err != nil {
+		return fmt.Errorf("revoke invite: %w", err)
+	}
+	s.audit(ctx, ownerID, actionInviteRevoked, ptr(inviteID), decisionAllow, safeReason(reason), nil)
+	return nil
+}
+
+// PurgePeer permanently deletes a revoked peer owned by ownerID. The audit
+// trail is kept and gains a peer_purged event, so the removal stays accountable.
+func (s *Service) PurgePeer(ctx context.Context, ownerID, peerID, reason string) error {
+	peer, err := s.store.Peers().GetPeer(ctx, peerID)
+	if err != nil {
+		return fmt.Errorf("purge peer: %w", err)
+	}
+	if peer.OwnerID != ownerID {
+		return fmt.Errorf("purge peer: %w", domain.ErrNotFound)
+	}
+	if err := s.store.Peers().PurgeRevokedPeer(ctx, peerID); err != nil {
+		s.audit(ctx, ownerID, actionPeerPurged, ptr(peerID), decisionDeny, safeReason(reason), nil)
+		return fmt.Errorf("purge peer: %w", err)
+	}
+	s.audit(ctx, ownerID, actionPeerPurged, ptr(peerID), decisionAllow, safeReason(reason), nil)
 	return nil
 }
 

@@ -1,0 +1,21 @@
+[Unit]
+Description=OpenClaw SuperLink peer daemon (Hermes)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=superlink
+Group=superlink
+EnvironmentFile=/etc/superlink-peer/superlink-peer.env
+WorkingDirectory=/opt/superlink-peer/node_modules/@openclaw/superlink
+ExecStart=/usr/bin/node dist/peer/cli.js run --a2a-timeout-ms 130000
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/superlink-peer
+
+[Install]
+WantedBy=multi-user.target

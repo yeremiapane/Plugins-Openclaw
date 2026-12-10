@@ -15,7 +15,7 @@ import type {
   OpenClawToolContext,
   OpenClawRegisterToolOptions,
 } from "./openclaw-host-types.js";
-import { isTrustedCronSessionKey, resolveTrustedCronJobIds } from "../owner/trusted-cron.js";
+import { extractAgentId, isTrustedCronSessionKey, resolveTrustedCronJobIds } from "../owner/trusted-cron.js";
 
 // Absent on some host SDK versions (e.g. OpenClaw 2026.9.3) — a no-op
 // there leaves `senderIsOwner()` as the sole, still-fresh-per-call gate.
@@ -32,6 +32,7 @@ function ownerFromToolContext(
   return {
     senderIsOwner: () => ctx.senderIsOwner || isTrustedCronSessionKey(ctx.sessionKey, trustedCronJobIds),
     assertInvocationCurrent: () => assertInvocationCurrentIfSupported(ctx),
+    agentId: () => extractAgentId(ctx.sessionKey),
   };
 }
 
@@ -150,7 +151,7 @@ class OpenClawServiceRegistrar implements ServiceRegistrar {
     }
     this.#api.registerService({
       id: service.name,
-      start: () => service.start(),
+      start: (ctx?: unknown) => (service.startWithContext ? service.startWithContext(ctx) : service.start()),
       stop: () => service.stop(),
     });
   }

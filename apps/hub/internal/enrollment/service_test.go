@@ -1,6 +1,7 @@
 package enrollment
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -673,6 +674,14 @@ func TestRevokePeer(t *testing.T) {
 		}
 		if got.Status != domain.PeerRevoked || got.RevokedAt == nil {
 			t.Fatalf("peer = %+v, want revoked with RevokedAt set", got)
+		}
+		if bytes.Equal(got.PublicKey, peer.PublicKey) || len(got.PublicKey) != ed25519.PublicKeySize {
+			t.Fatalf("public key still usable after revoke")
+		}
+		for _, b := range got.PublicKey {
+			if b != 0 {
+				t.Fatal("revoked public key must be wiped")
+			}
 		}
 		if closer.callCount() != 1 {
 			t.Fatalf("connection closer calls = %d, want 1", closer.callCount())

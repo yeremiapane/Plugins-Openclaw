@@ -19,6 +19,10 @@ const (
 	ScopeMessageRead           Scope = "message.read"
 	ScopePeerDescribe          Scope = "peer.describe"
 	ScopeConversationSubscribe Scope = "conversation.subscribe"
+	ScopeBindingRead           Scope = "binding.read"
+	ScopeBindingWrite          Scope = "binding.write"
+	ScopeAgentRead             Scope = "agent.read"
+	ScopeAgentWrite            Scope = "agent.write"
 
 	// Read-only admin scopes. They gate routes that exist ONLY on the private
 	// admin listener and never mutate state.
@@ -38,6 +42,7 @@ var allOwnerScopes = []Scope{
 	ScopeMessageRead,
 	ScopePeerDescribe,
 	ScopeConversationSubscribe,
+	ScopeBindingRead, ScopeBindingWrite, ScopeAgentRead, ScopeAgentWrite,
 	ScopeInviteRead, ScopeConversationRead, ScopeDeliveryRead,
 	ScopeAuditRead, ScopeConfigRead,
 }

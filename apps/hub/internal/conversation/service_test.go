@@ -187,6 +187,24 @@ func TestOpenConversationHappyPath(t *testing.T) {
 	if _, err := st.Conversations().GetByContext(ctx, "peerB", conv.RemoteContextID); err != nil {
 		t.Fatalf("GetByContext: %v", err)
 	}
+	if conv.TopicKey != "what is the status?" {
+		t.Fatalf("topic = %q, want the first question", conv.TopicKey)
+	}
+}
+
+func TestDeriveTopic(t *testing.T) {
+	long := strings.Repeat("a", 100)
+	cases := map[string]string{
+		"  hello\n\tworld  ": "hello world",
+		"":                   "",
+		"a\u202eb":           "ab",
+		long:                 strings.Repeat("a", 60) + "…",
+	}
+	for in, want := range cases {
+		if got := deriveTopic(in); got != want {
+			t.Errorf("deriveTopic(%q) = %q, want %q", in, got, want)
+		}
+	}
 }
 
 // TestPeerCannotInitiate covers AUT-01/AUT-02: a peer may never send QUESTION or
@@ -229,6 +247,58 @@ func TestOpenRejectsNonActivePeer(t *testing.T) {
 				t.Fatalf("err = %v, want invalid state", err)
 			}
 		})
+	}
+}
+
+// TestRevokeAndPurgeMakeConversationsUnusable covers revoke and permanent
+// delete: a revoked peer cannot continue an existing conversation, its key is
+// wiped, and purge removes the conversation so it can never be resumed.
+func TestRevokeAndPurgeMakeConversationsUnusable(t *testing.T) {
+	svc, st, _ := newFixture(t, baseConfig())
+	ctx := context.Background()
+	conv, turn, err := svc.OpenConversation(ctx, ownerID, "peerB", "q", nil)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	if err := st.Peers().RevokePeer(ctx, "peerB", time.Now().UTC()); err != nil {
+		t.Fatalf("revoke: %v", err)
+	}
+	revoked, err := st.Peers().GetPeer(ctx, "peerB")
+	if err != nil {
+		t.Fatalf("get peer: %v", err)
+	}
+	if revoked.Status != domain.PeerRevoked || len(revoked.PublicKey) != 32 {
+		t.Fatalf("peer = %+v, want revoked with a wiped key", revoked)
+	}
+	for _, b := range revoked.PublicKey {
+		if b != 0 {
+			t.Fatal("revoked public key must be wiped")
+		}
+	}
+	closed, err := st.Conversations().GetConversation(ctx, conv.ID)
+	if err != nil || closed.Status != domain.ConversationClosed {
+		t.Fatalf("conversation after revoke = %+v err=%v, want closed", closed, err)
+	}
+	if _, err := svc.AskFollowUp(ctx, ownerID, conv.ID, "again", nil); !errors.Is(err, domain.ErrUnauthorized) {
+		t.Fatalf("follow-up after revoke = %v, want unauthorized", err)
+	}
+	if _, err := svc.RecordPeerAnswer(ctx, "peerB", conv.ID, turn.ID, "done", nil); !errors.Is(err, domain.ErrUnauthorized) {
+		t.Fatalf("answer after revoke = %v, want unauthorized", err)
+	}
+	if _, err := svc.AnswerClarification(ctx, ownerID, conv.ID, "msg", "req", "later"); !errors.Is(err, domain.ErrUnauthorized) {
+		t.Fatalf("clarification after revoke = %v, want unauthorized", err)
+	}
+	if err := st.Peers().PurgeRevokedPeer(ctx, "peerB"); err != nil {
+		t.Fatalf("purge: %v", err)
+	}
+	if _, err := svc.AskFollowUp(ctx, ownerID, conv.ID, "again", nil); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("follow-up after purge = %v, want not found", err)
+	}
+	if _, err := st.Conversations().GetConversation(ctx, conv.ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("conversation after purge = %v, want not found", err)
+	}
+	if _, err := st.Peers().GetPeer(ctx, "peerB"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("peer after purge = %v, want not found", err)
 	}
 }
 

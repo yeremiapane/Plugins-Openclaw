@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/openclaw/superlink/hub/internal/config"
@@ -278,6 +279,7 @@ func (s *Service) OpenConversation(ctx context.Context, ownerID, peerID, firstQu
 	convID := domain.NewID(domain.PrefixConversation)
 	conv := domain.Conversation{
 		ID:              convID,
+		TopicKey:        deriveTopic(firstQuestion),
 		OwnerID:         ownerID,
 		PeerID:          peerID,
 		RemoteContextID: remoteContextID(peerID, convID),
@@ -335,6 +337,9 @@ func (s *Service) OpenConversation(ctx context.Context, ownerID, peerID, firstQu
 func (s *Service) AskFollowUp(ctx context.Context, ownerID, conversationID, question string, attachments []protocolv1.AttachmentRef) (domain.Turn, error) {
 	conv, err := s.ownerConversation(ctx, ownerID, conversationID, actionFollowUp)
 	if err != nil {
+		return domain.Turn{}, err
+	}
+	if err := s.requireUsablePeer(ctx, conv.PeerID, ownerID, actionFollowUp, conversationID); err != nil {
 		return domain.Turn{}, err
 	}
 	if conv.Status != domain.ConversationActive {
@@ -517,6 +522,9 @@ func (s *Service) RequestClarification(ctx context.Context, peerID, conversation
 func (s *Service) AnswerClarification(ctx context.Context, ownerID, conversationID, clarificationMessageID, requestID, answer string) (domain.Message, error) {
 	conv, err := s.ownerConversation(ctx, ownerID, conversationID, actionClarifyResp)
 	if err != nil {
+		return domain.Message{}, err
+	}
+	if err := s.requireUsablePeer(ctx, conv.PeerID, ownerID, actionClarifyResp, conversationID); err != nil {
 		return domain.Message{}, err
 	}
 	if conv.Status != domain.ConversationWaitingClarification {
@@ -714,6 +722,21 @@ func (s *Service) ListMessages(ctx context.Context, ownerID, conversationID stri
 	return msgs, conv, nil
 }
 
+// requireUsablePeer rejects a missing, revoked, or otherwise inactive peer.
+// The stored public key is not a credential the caller can revive.
+func (s *Service) requireUsablePeer(ctx context.Context, peerID, actor, action, conversationID string) error {
+	peer, err := s.store.Peers().GetPeer(ctx, peerID)
+	if err != nil || peer.Status != domain.PeerActive {
+		status := ""
+		if err == nil {
+			status = string(peer.Status)
+		}
+		s.audit(ctx, actor, action, &conversationID, decisionDeny, reasonPeerNotActive, map[string]any{"peerStatus": status})
+		return fmt.Errorf("%s: peer not usable: %w", action, domain.ErrUnauthorized)
+	}
+	return nil
+}
+
 // peerConversation enforces active-peer isolation without existence disclosure.
 func (s *Service) peerConversation(ctx context.Context, peerID, conversationID, action string) (domain.Conversation, error) {
 	conv, err := s.store.Conversations().GetConversation(ctx, conversationID)
@@ -850,4 +873,39 @@ func (s *Service) audit(ctx context.Context, actorID, action string, target *str
 		Metadata:   b,
 		HappenedAt: s.clock.Now(),
 	})
+}
+
+// maxTopicRunes caps the topic derived from a first question.
+const maxTopicRunes = 60
+
+// deriveTopic builds a short single-line label from the first question so the
+// conversation list has something readable. Control characters collapse to
+// spaces; long text is cut on a rune boundary.
+func deriveTopic(question string) string {
+	var b strings.Builder
+	space := true
+	n := 0
+	for _, r := range question {
+		if unicode.IsControl(r) || unicode.IsSpace(r) {
+			if !space {
+				b.WriteByte(' ')
+				space = true
+				n++
+			}
+		} else if unicode.Is(unicode.Cf, r) {
+			continue
+		} else {
+			b.WriteRune(r)
+			space = false
+			n++
+		}
+		if n >= maxTopicRunes {
+			break
+		}
+	}
+	out := strings.TrimSpace(b.String())
+	if utf8.RuneCountInString(question) > maxTopicRunes && out != "" {
+		out += "…"
+	}
+	return out
 }

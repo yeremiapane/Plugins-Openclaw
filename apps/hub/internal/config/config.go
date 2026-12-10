@@ -72,6 +72,9 @@ type Config struct {
 	PeerQPS float64 `env:"HUB_PEER_QPS" envDefault:"5"`
 	// PeerBurst is the token-bucket burst allowance.
 	PeerBurst int `env:"HUB_PEER_BURST" envDefault:"10"`
+	// BindingsStrict denies every agent that has no binding, including when the
+	// owner has drawn none. Off keeps the legacy "no bindings = open" behaviour.
+	BindingsStrict bool `env:"HUB_BINDINGS_STRICT" envDefault:"false"`
 	// PeerMaxConcurrentTurns caps in-flight turns per peer.
 	PeerMaxConcurrentTurns int `env:"HUB_PEER_MAX_CONCURRENT_TURNS" envDefault:"3"`
 	// PeerDailyRequestCap caps requests per peer per day.

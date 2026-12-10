@@ -120,6 +120,8 @@ export interface OpenConversationRequest {
   peerId: string;
   question: string;
   attachments?: AttachmentRef[];
+  /** Calling agent, checked by the Hub against the canvas wiring. */
+  agentId?: string;
   liveGuard: GuardProof;
 }
 export interface OpenConversationResponse {
@@ -132,6 +134,7 @@ export interface OpenConversationResponse {
 export interface AskFollowUpRequest {
   question: string;
   attachments?: AttachmentRef[];
+  agentId?: string;
   liveGuard: GuardProof;
 }
 export interface AskFollowUpResponse {
@@ -176,4 +179,11 @@ export interface MessageView {
 export interface ListMessagesResponse {
   peerId: string;
   messages: MessageView[];
+}
+
+/** One agent as shown on the dashboard map. Informational only. */
+export interface ReportedAgent {
+  id: string;
+  name: string;
+  description?: string;
 }

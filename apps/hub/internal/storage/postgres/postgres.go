@@ -383,8 +383,70 @@ func (s *Store) SetLastSeen(ctx context.Context, id string, at time.Time) error 
 }
 
 func (s *Store) RevokePeer(ctx context.Context, id string, at time.Time) error {
-	return s.execAffect(ctx, id,
-		`UPDATE peers SET status='revoked', revoked_at=$2 WHERE id=$1`, id, at)
+	return s.runInTx(ctx, func(tx *Store) error {
+		if err := tx.execAffect(ctx, id,
+			`UPDATE peers SET status='revoked', revoked_at=$2, public_key=$3 WHERE id=$1`,
+			id, at, make([]byte, 32)); err != nil {
+			return err
+		}
+		if _, err := tx.q.Exec(ctx,
+			`UPDATE conversations SET status='closed'
+			 WHERE peer_id=$1 AND status IN ('active', 'waiting_clarification')`, id); err != nil {
+			return mapErr(err)
+		}
+		if _, err := tx.q.Exec(ctx,
+			`UPDATE turns SET status='expired'
+			 WHERE status IN ('pending', 'active', 'waiting_clarification')
+			   AND conversation_id IN (SELECT id FROM conversations WHERE peer_id=$1)`, id); err != nil {
+			return mapErr(err)
+		}
+		if _, err := tx.q.Exec(ctx,
+			`UPDATE deliveries SET state='dead_letter', last_error='peer_revoked'
+			 WHERE target_peer_id=$1 AND state IN ('pending', 'in_flight')`, id); err != nil {
+			return mapErr(err)
+		}
+		return nil
+	})
+}
+
+// PurgeRevokedPeer removes a revoked peer and the rows that point at it.
+func (s *Store) PurgeRevokedPeer(ctx context.Context, id string) error {
+	return s.WithTx(ctx, func(ctx context.Context, tx domain.Store) error {
+		ps, ok := tx.(*Store)
+		if !ok {
+			return errors.New("postgres: purge requires a postgres transaction")
+		}
+		return ps.deleteRevokedPeer(ctx, id)
+	})
+}
+
+func (s *Store) deleteRevokedPeer(ctx context.Context, id string) error {
+	var status string
+	err := s.q.QueryRow(ctx, `SELECT status FROM peers WHERE id=$1`, id).Scan(&status)
+	if err != nil {
+		return mapErr(err)
+	}
+	if status != string(domain.PeerRevoked) {
+		return fmt.Errorf("peer %s: %w", id, domain.ErrInvalidState)
+	}
+	steps := []string{
+		`DELETE FROM deliveries WHERE target_peer_id=$1 OR message_id IN (
+			SELECT m.id FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.peer_id=$1)`,
+		`DELETE FROM attachments WHERE peer_id=$1 OR conversation_id IN (SELECT id FROM conversations WHERE peer_id=$1)`,
+		`UPDATE messages SET parent_message_id=NULL WHERE conversation_id IN (SELECT id FROM conversations WHERE peer_id=$1)`,
+		`DELETE FROM messages WHERE conversation_id IN (SELECT id FROM conversations WHERE peer_id=$1)`,
+		`DELETE FROM turns WHERE conversation_id IN (SELECT id FROM conversations WHERE peer_id=$1)`,
+		`DELETE FROM conversations WHERE peer_id=$1`,
+		`DELETE FROM pairing_approvals WHERE peer_id=$1`,
+		`DELETE FROM pairings WHERE proposed_peer_id=$1`,
+		`DELETE FROM peers WHERE id=$1 AND status='revoked'`,
+	}
+	for _, stmt := range steps {
+		if _, err := s.q.Exec(ctx, stmt, id); err != nil {
+			return mapErr(err)
+		}
+	}
+	return nil
 }
 
 func (s *Store) UpdatePeerDescription(ctx context.Context, id string, description *string) error {

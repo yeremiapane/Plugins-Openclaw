@@ -42,6 +42,9 @@ type Store struct {
 	audits        []domain.AuditEvent
 	guardNonces   map[string]time.Time
 	attachments   map[string]domain.Attachment
+	bindings      map[string]domain.Binding
+	ownerAgents   map[string][]domain.AgentInfo
+	peerAgents    map[string][]domain.AgentInfo
 }
 
 // New returns an empty in-memory store.
@@ -310,6 +313,72 @@ func (s *Store) SetLastSeen(_ context.Context, id string, at time.Time) error {
 	return nil
 }
 
+func (s *Store) PurgeRevokedPeer(_ context.Context, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	peer, ok := s.peers[id]
+	if !ok {
+		return fmt.Errorf("peer %s: %w", id, domain.ErrNotFound)
+	}
+	if peer.Status != domain.PeerRevoked {
+		return fmt.Errorf("peer %s: %w", id, domain.ErrInvalidState)
+	}
+	convs := map[string]struct{}{}
+	for cid, conv := range s.conversations {
+		if conv.PeerID == id {
+			convs[cid] = struct{}{}
+			delete(s.conversations, cid)
+		}
+	}
+	for key, cid := range s.convByContext {
+		if _, ok := convs[cid]; ok {
+			delete(s.convByContext, key)
+		}
+	}
+	msgs := map[string]struct{}{}
+	for mid, msg := range s.messages {
+		if _, ok := convs[msg.ConversationID]; ok {
+			msgs[mid] = struct{}{}
+			delete(s.messages, mid)
+		}
+	}
+	for key, mid := range s.msgIdemIdx {
+		if _, ok := msgs[mid]; ok {
+			delete(s.msgIdemIdx, key)
+		}
+	}
+	for tid, turn := range s.turns {
+		if _, ok := convs[turn.ConversationID]; ok {
+			delete(s.turns, tid)
+		}
+	}
+	for did, delivery := range s.deliveries {
+		if _, ok := msgs[delivery.MessageID]; ok || delivery.TargetPeerID == id {
+			delete(s.deliveries, did)
+		}
+	}
+	for aid, attachment := range s.attachments {
+		if attachment.PeerID == id {
+			delete(s.attachments, aid)
+		}
+	}
+	for pid, pairing := range s.pairings {
+		if pairing.ProposedPeerID == id {
+			delete(s.pairings, pid)
+		}
+	}
+	for aid, approval := range s.approvals {
+		if approval.PeerID == id {
+			delete(s.approvals, aid)
+			delete(s.approvalIdx, approval.PairingID+"|"+string(approval.ActorSide))
+		}
+	}
+	s.dropBindingsForPeer(id)
+	delete(s.peerAgents, id)
+	delete(s.peers, id)
+	return nil
+}
+
 func (s *Store) RevokePeer(_ context.Context, id string, at time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -320,7 +389,39 @@ func (s *Store) RevokePeer(_ context.Context, id string, at time.Time) error {
 	t := at
 	p.Status = domain.PeerRevoked
 	p.RevokedAt = &t
+	p.PublicKey = make([]byte, 32)
 	s.peers[id] = p
+	closed := map[string]struct{}{}
+	for cid, conv := range s.conversations {
+		if conv.PeerID != id {
+			continue
+		}
+		if conv.Status == domain.ConversationActive || conv.Status == domain.ConversationWaitingClarification {
+			conv.Status = domain.ConversationClosed
+			s.conversations[cid] = conv
+		}
+		closed[cid] = struct{}{}
+	}
+	for tid, turn := range s.turns {
+		if _, ok := closed[turn.ConversationID]; !ok {
+			continue
+		}
+		switch turn.Status {
+		case domain.TurnPending, domain.TurnActive, domain.TurnWaitingClarification:
+			turn.Status = domain.TurnExpired
+			s.turns[tid] = turn
+		}
+	}
+	for did, delivery := range s.deliveries {
+		if delivery.TargetPeerID != id {
+			continue
+		}
+		if delivery.State == domain.DeliveryPending || delivery.State == domain.DeliveryInFlight {
+			delivery.State = domain.DeliveryDeadLetter
+			delivery.LastError = "peer_revoked"
+			s.deliveries[did] = delivery
+		}
+	}
 	return nil
 }
 
@@ -1032,6 +1133,7 @@ type snapshot struct {
 	audits        []domain.AuditEvent
 	guardNonces   map[string]time.Time
 	attachments   map[string]domain.Attachment
+	bindings      map[string]domain.Binding
 }
 
 func (s *Store) snapshot() snapshot {

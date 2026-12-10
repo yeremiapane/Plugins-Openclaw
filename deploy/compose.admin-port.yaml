@@ -1,0 +1,13 @@
+# Optional override: publish the Hub admin listener on the host loopback.
+#
+#   docker compose -f compose.yaml -f compose.admin-port.yaml up -d hub
+#
+# The dashboard does NOT need this (it reaches hub:9443 on the internal
+# network). Use it only for host-side access (curl checks, a host-local
+# Prometheus). Kept out of compose.yaml so a taken host port can never stop
+# the default stack.
+services:
+  hub:
+    ports:
+      # Loopback on the host only, never 0.0.0.0.
+      - "127.0.0.1:${HUB_ADMIN_HOST_PORT:-9443}:9443"

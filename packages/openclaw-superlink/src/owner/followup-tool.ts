@@ -87,7 +87,8 @@ export function createFollowUpTool(deps: FollowUpToolDeps): ToolDefinition {
       }
       assertCurrentOrRefuse(owner);
       const input = parseFollowUpInput(raw);
-      const result = await deps.conversations.followUp(input);
+      const agentId = owner.agentId?.();
+      const result = await deps.conversations.followUp(agentId !== undefined ? { ...input, agentId } : input);
       assertCurrentOrRefuse(owner);
       return result;
     },

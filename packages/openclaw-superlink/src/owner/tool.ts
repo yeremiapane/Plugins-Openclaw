@@ -123,7 +123,8 @@ export function createAskTool(deps: AskToolDeps): ToolDefinition {
       const input = parseAskInput(raw);
       let initResult: OpenConversationResponse;
       try {
-        initResult = await deps.conversations.initiate(input);
+        const agentId = owner.agentId?.();
+        initResult = await deps.conversations.initiate(agentId !== undefined ? { ...input, agentId } : input);
       } catch (err) {
         if (err instanceof HubError && err.reason === "max_concurrent_turns") {
           const known = deps.tracker?.forPeer(input.peerId);

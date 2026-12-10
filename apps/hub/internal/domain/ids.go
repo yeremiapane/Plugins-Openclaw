@@ -21,6 +21,7 @@ const (
 	PrefixDelivery     = "del"
 	PrefixAudit        = "aud"
 	PrefixAttachment   = "att"
+	PrefixBinding      = "bind"
 )
 
 // NewID returns a prefixed, lexicographically sortable ULID-based identifier,

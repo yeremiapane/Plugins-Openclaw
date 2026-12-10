@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/openclaw/superlink/hub/internal/storage/inmem"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -82,6 +83,8 @@ func (m *mockEnroller) RevokePeer(_ context.Context, peerID string, _ domain.Act
 	m.revokePeer = peerID
 	return m.revokeErr
 }
+func (m *mockEnroller) RevokeInvite(context.Context, string, string, string) error { return nil }
+func (m *mockEnroller) PurgePeer(context.Context, string, string, string) error    { return nil }
 func (m *mockEnroller) UpdatePeerDescription(_ context.Context, peerID, description string) (domain.Peer, error) {
 	m.describeCalled = true
 	m.describePeerID = peerID
@@ -320,6 +323,7 @@ type apiHarness struct {
 	attachments   *mockAttachmenter
 	peerAuth      *mockPeerAuth
 	conversations *mockConversationReader
+	bindings      *inmem.Store
 	mux           http.Handler
 }
 
@@ -327,6 +331,9 @@ func tokenHashHex(tok string) string {
 	sum := sha256.Sum256([]byte(tok))
 	return hex.EncodeToString(sum[:])
 }
+
+// testBindingsStrict is flipped by strict-mode tests before building a harness.
+var testBindingsStrict bool
 
 func newAPIHarness(t *testing.T) *apiHarness {
 	t.Helper()
@@ -400,7 +407,11 @@ func newAPIHarness(t *testing.T) *apiHarness {
 		},
 	}
 
+	bindStore := inmem.New()
 	mux, err := NewRouter(Deps{
+		Bindings:        bindStore,
+		BindingsStrict:  testBindingsStrict,
+		Agents:          bindStore,
 		Auth:            authr,
 		Guard:           guard,
 		Enrollment:      enroll,
@@ -418,7 +429,7 @@ func newAPIHarness(t *testing.T) *apiHarness {
 	}
 	return &apiHarness{
 		t: t, clock: clock, ownerA: ownerA, enroll: enroll, conv: conv, peers: peers, pairings: pairings,
-		attachments: attachments, peerAuth: peerAuth, conversations: conversations, mux: mux,
+		attachments: attachments, peerAuth: peerAuth, conversations: conversations, bindings: bindStore, mux: mux,
 	}
 }
 

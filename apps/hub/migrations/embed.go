@@ -20,4 +20,7 @@ var Files = []string{
 	"0008_peer_profile.sql",
 	"0009_audit_target_index.sql",
 	"0010_admin_settings.sql",
+	"0011_backfill_topic.sql",
+	"0012_agent_bindings.sql",
+	"0013_agent_directory.sql",
 }

@@ -27,6 +27,7 @@ import { FileAttachStore } from "./peer/attach-store.js";
 import { registerAttachTool, type PeerAttachmentUploader } from "./peer/attach-tool.js";
 import type { OpenClawHost } from "./sdk/adapter.js";
 import { createOpenClawHost } from "./sdk/openclaw-binding.js";
+import { OwnerAgentReporter } from "./owner/agent-report.js";
 import type { OpenClawPluginApi, OpenClawPluginEntry } from "./sdk/openclaw-host-types.js";
 
 export const PLUGIN_ID = "openclaw-superlink";
@@ -50,6 +51,11 @@ export function resolveSuperlinkRole(env: Env = process.env): SuperlinkRole {
 
 function defaultConfigDir(): string {
   return join(homedir(), ".openclaw", "superlink-owner");
+}
+
+function ownerHub(env: Env): HubClient {
+  const config = resolveOwnerConfig({ defaultConfigDir: defaultConfigDir(), env });
+  return new HubClient({ baseUrl: config.hubBaseUrl, bearer: config.bearer });
 }
 
 function wireOwner(env: Env): { conversations: OwnerConversations; commands: OwnerCommands; wssConfig: OwnerWssConfig } {
@@ -126,6 +132,7 @@ export function activate(host: OpenClawHost, env: Env = process.env): SuperlinkR
   const role = resolveSuperlinkRole(env);
   if (role === "owner") {
     const { conversations, commands, wssConfig } = wireOwner(env);
+    host.services.registerService(new OwnerAgentReporter({ hub: ownerHub(env), log: (l) => console.warn(`superlink: ${l}`) }));
     const tracker = new ConversationTracker();
     registerAskTool(host, conversations, wssConfig, tracker);
     registerPeersTool(host, commands);

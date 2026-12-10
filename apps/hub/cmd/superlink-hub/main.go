@@ -207,6 +207,14 @@ func serveFull(rootCtx context.Context, cfg config.Config, log *slog.Logger, log
 		PeerAuth:           peerAuth,
 		Conversations:      store.Conversations(),
 		AttachmentMaxBytes: cfg.AttachmentMaxBytes,
+		AuditLog:           store.Audit(),
+		BindingsStrict:     cfg.BindingsStrict,
+	}
+	if br, ok := any(store).(domain.BindingRepo); ok {
+		apiDeps.Bindings = br
+	}
+	if ar, ok := any(store).(domain.AgentDirRepo); ok {
+		apiDeps.Agents = ar
 	}
 	// With the admin listener on, owner routes may be withdrawn from the
 	// public (tunnelled) listener; they stay on the private one.
@@ -498,6 +506,7 @@ func buildAdminServer(cfg config.Config, log *slog.Logger, deps api.Deps, store 
 		Conversations: store.Conversations(),
 		Deliveries:    store.Deliveries(),
 		Audit:         store.Audit(),
+		Detail:        store,
 		AuditWrite:    store.Audit(),
 		ConfigView:    view,
 		Settings:      settings,
@@ -547,7 +556,9 @@ func (k fixedKeyring) OwnerPublicKey(_ context.Context, ownerID string) ([]byte,
 var dashboardActions = map[string]bool{
 	"peer.invite": true, "peer.revoke": true, "peer.describe": true, "pairing.reject": true,
 	"peer.rename": true, "peer.tag": true, "pairing.approve": true,
+	"invite.revoke": true, "peer.purge": true,
 	"admin.policy": true, "admin.edge": true,
+	"binding.set": true, "binding.remove": true,
 }
 
 type actionAllowlistGuard struct{ inner api.LiveGuard }

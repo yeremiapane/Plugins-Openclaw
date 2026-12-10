@@ -26,6 +26,7 @@ import {
   type FetchLike as A2aFetchLike,
 } from "./a2a-adapter.js";
 import { FileA2aContextStore } from "./a2a-context-store.js";
+import { PeerAgentReporter } from "./agent-report.js";
 import {
   resolveA2aBearer,
   resolveA2aTimeoutMs,
@@ -43,6 +44,7 @@ export interface CliDeps {
   err: (line: string) => void;
   makeConnection?: (cfg: PeerConnectionConfig) => PeerConnection;
   a2aFetch?: A2aFetchLike;
+  reportFetch?: typeof fetch;
   waitForShutdown?: () => Promise<void>;
   env?: Record<string, string | undefined>;
 }
@@ -251,11 +253,23 @@ async function cmdRun(flags: Record<string, string>, deps: CliDeps): Promise<num
   });
 
   conn.start();
+  const reporter = new PeerAgentReporter({
+    a2aBaseUrl,
+    bearer,
+    peerId: meta.peerId,
+    privateKey: keyPair.privateKey,
+    hub: deps.makeHub(meta.hubBaseUrl),
+    ...(deps.reportFetch ? { fetch: deps.reportFetch } : {}),
+    log: (line) => deps.err(line),
+  });
+  // Tests that inject a2aFetch do not want a background card fetch unless they opt in via reportFetch.
+  if (!deps.a2aFetch || deps.reportFetch) reporter.start();
   deps.out("peer running; press Ctrl+C to stop");
 
   try {
     await (deps.waitForShutdown ?? defaultWaitForShutdown)();
   } finally {
+    reporter.stop();
     conn.stop();
   }
   deps.out("stopped");

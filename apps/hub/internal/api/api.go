@@ -28,6 +28,8 @@ type Enroller interface {
 	ApproveOwnerA(ctx context.Context, pairingID, expectedBFingerprint, ownerLiveGuardToken string, aSignature []byte) (enrollment.ActivateResult, error)
 	RejectPairing(ctx context.Context, pairingID string, actor domain.ActorSide, reason string) error
 	RevokePeer(ctx context.Context, peerID string, actor domain.ActorSide, reason string) error
+	RevokeInvite(ctx context.Context, ownerID, inviteID, reason string) error
+	PurgePeer(ctx context.Context, ownerID, peerID, reason string) error
 	UpdatePeerDescription(ctx context.Context, peerID, description string) (domain.Peer, error)
 	UpdatePeerDisplayName(ctx context.Context, peerID, name string) (domain.Peer, error)
 	UpdatePeerTags(ctx context.Context, peerID string, tags []string) (domain.Peer, error)
@@ -112,6 +114,17 @@ type Deps struct {
 	// the public, tunnelled listener once the owner has moved to the private
 	// admin listener). The zero value keeps the historical behaviour.
 	DisableOwnerRoutes bool
+
+	// Bindings backs the agent->peer wiring routes and the optional agentId
+	// check on conversation routes. Nil leaves both off.
+	Bindings domain.BindingRepo
+	// BindingsStrict makes a missing binding mean "denied": with it, no binding
+	// at all blocks every agent, and a request without an agentId is refused.
+	BindingsStrict bool
+	// Agents stores plugin-reported agent names; nil disables the agent routes.
+	Agents domain.AgentDirRepo
+	// AuditLog records binding changes and denials. Nil skips the record.
+	AuditLog AuditWriter
 }
 
 // Router is the owner API HTTP handler.
@@ -131,6 +144,10 @@ type Router struct {
 	conversations      ConversationReader
 	attachmentMaxBytes int
 	readyzTimeout      time.Duration
+	bindings           domain.BindingRepo
+	bindingsStrict     bool
+	agents             domain.AgentDirRepo
+	auditLog           AuditWriter
 }
 
 // NewRouter builds the public mux: health, peer-facing routes and (unless
@@ -192,6 +209,10 @@ func newRouter(d Deps) (*Router, error) {
 		peerAuth:           d.PeerAuth,
 		conversations:      d.Conversations,
 		attachmentMaxBytes: attachMaxBytes,
+		bindings:           d.Bindings,
+		bindingsStrict:     d.BindingsStrict,
+		agents:             d.Agents,
+		auditLog:           d.AuditLog,
 	}
 
 	rt.readyzTimeout = readyzTimeout
@@ -209,6 +230,9 @@ func (rt *Router) registerPublic(mux *http.ServeMux, d Deps) {
 
 	// Raw peer upload and owner-or-peer download authenticate themselves.
 	mux.HandleFunc("POST /v1/peer-attachments", rt.handleUploadPeerAttachment)
+	if rt.agents != nil {
+		mux.HandleFunc("POST /v1/peer/agents", rt.handlePeerReportAgents)
+	}
 	mux.HandleFunc("GET /v1/attachments/{id}", rt.handleDownloadAttachment)
 }
 
@@ -216,6 +240,7 @@ func (rt *Router) registerPublic(mux *http.ServeMux, d Deps) {
 func (rt *Router) registerOwner(mux *http.ServeMux) {
 	// Sensitive owner mutations also verify a live-owner proof.
 	mux.HandleFunc("POST /v1/invites", rt.requireScope(auth.ScopePeerInvite, rt.handleMintInvite))
+	mux.HandleFunc("POST /v1/invites/{id}/revoke", rt.requireScope(auth.ScopePeerInvite, rt.handleRevokeInvite))
 	mux.HandleFunc("POST /v1/pairings/{id}/approve-owner", rt.requireScope(auth.ScopePairingApprove, rt.handleApproveOwner))
 	mux.HandleFunc("POST /v1/pairings/{id}/reject", rt.requireScope(auth.ScopePairingReject, rt.handleReject))
 	// Read-only pairing routes require scope but no live proof.
@@ -223,6 +248,7 @@ func (rt *Router) registerOwner(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/pairings/{id}", rt.requireScope(auth.ScopePairingRead, rt.handleGetPairing))
 	mux.HandleFunc("GET /v1/peers", rt.requireScope(auth.ScopePeerList, rt.handleListPeers))
 	mux.HandleFunc("POST /v1/peers/{peer_id}/revoke", rt.requireScope(auth.ScopePeerRevoke, rt.handleRevoke))
+	mux.HandleFunc("POST /v1/peers/{peer_id}/purge", rt.requireScope(auth.ScopePeerRevoke, rt.handlePurgePeer))
 	mux.HandleFunc("POST /v1/peers/{peer_id}/description", rt.requireScope(auth.ScopePeerDescribe, rt.handleUpdatePeerDescription))
 	mux.HandleFunc("POST /v1/peers/{peer_id}/display-name", rt.requireScope(auth.ScopePeerDescribe, rt.handleUpdatePeerDisplayName))
 	mux.HandleFunc("POST /v1/peers/{peer_id}/tags", rt.requireScope(auth.ScopePeerDescribe, rt.handleUpdatePeerTags))
@@ -231,6 +257,16 @@ func (rt *Router) registerOwner(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/clarifications/{id}/answer", rt.requireScope(auth.ScopeClarificationAnswer, rt.handleAnswerClarification))
 	// Read-only message access requires scope but no live proof.
 	mux.HandleFunc("GET /v1/conversations/{id}/messages", rt.requireScope(auth.ScopeMessageRead, rt.handleListMessages))
+
+	if rt.agents != nil {
+		mux.HandleFunc("GET /v1/agents", rt.requireScope(auth.ScopeAgentRead, rt.handleListAgents))
+		mux.HandleFunc("POST /v1/agents", rt.requireScope(auth.ScopeAgentWrite, rt.handleOwnerReportAgents))
+	}
+	if rt.bindings != nil {
+		mux.HandleFunc("GET /v1/bindings", rt.requireScope(auth.ScopeBindingRead, rt.handleListBindings))
+		mux.HandleFunc("POST /v1/peers/{peer_id}/bindings", rt.requireScope(auth.ScopeBindingWrite, rt.handleSetBinding))
+		mux.HandleFunc("POST /v1/peers/{peer_id}/bindings/remove", rt.requireScope(auth.ScopeBindingWrite, rt.handleRemoveBinding))
+	}
 
 	// Raw attachment bodies use header metadata and owner authentication.
 	mux.HandleFunc("POST /v1/attachments", rt.requireScope(auth.ScopeAttachmentUpload, rt.handleUploadAttachment))

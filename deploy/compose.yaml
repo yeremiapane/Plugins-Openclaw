@@ -35,6 +35,7 @@ services:
       HUB_PEER_QPS: ${HUB_PEER_QPS:-5}
       HUB_PEER_BURST: ${HUB_PEER_BURST:-10}
       HUB_PEER_MAX_CONCURRENT_TURNS: ${HUB_PEER_MAX_CONCURRENT_TURNS:-3}
+      HUB_BINDINGS_STRICT: ${HUB_BINDINGS_STRICT:-false}
       HUB_PEER_DAILY_REQUEST_CAP: ${HUB_PEER_DAILY_REQUEST_CAP:-1000}
       HUB_DELIVERY_RETRY_BASE_BACKOFF: ${HUB_DELIVERY_RETRY_BASE_BACKOFF:-1s}
       HUB_DELIVERY_RETRY_MAX_BACKOFF: ${HUB_DELIVERY_RETRY_MAX_BACKOFF:-5m}
@@ -167,6 +168,8 @@ services:
       # after that the users file in the dashboard-data volume is authoritative.
       DASH_USERS_FILE: /data/users.json
       DASH_ADMIN_USER: ${DASH_ADMIN_USER:-admin}
+      # Drop the session only after this long without a request. The UI pings while the page is in use.
+      DASH_IDLE_TTL: ${DASH_IDLE_TTL:-20m}
     ports:
       - "127.0.0.1:${DASH_HOST_PORT:-8088}:8088"
     volumes:

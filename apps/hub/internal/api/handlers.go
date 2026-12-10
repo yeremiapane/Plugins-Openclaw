@@ -24,8 +24,10 @@ import (
 // Action labels must exactly match the owner's signed live-guard binding.
 const (
 	actionInvite           = "peer.invite"
+	actionInviteRevoke     = "invite.revoke"
 	actionPairingReject    = "pairing.reject"
 	actionPeerRevoke       = "peer.revoke"
+	actionPeerPurge        = "peer.purge"
 	actionInitiate         = "conversation.initiate"
 	actionFollowUp         = "conversation.ask"
 	actionClarifyAnswer    = "clarification.answer"
@@ -174,6 +176,63 @@ type redeemResponse struct {
 	PairingExpiresAt      time.Time `json:"pairingExpiresAt"`
 	VerificationNonceHash string    `json:"verificationNonceHash"`
 	State                 string    `json:"state"`
+}
+
+func (rt *Router) handleRevokeInvite(w http.ResponseWriter, r *http.Request) {
+	var req reasonRequest
+	if err := rt.decodeJSON(w, r, &req); err != nil {
+		writeError(w, err)
+		return
+	}
+	id := r.PathValue("id")
+	if !validID(id) || !validOperatorField(req.Reason, maxReasonLen, false) {
+		writeProblem(w, http.StatusBadRequest)
+		return
+	}
+	owner := sessionOwner(r)
+	token := auth.EncodeGuardToken(req.LiveGuard)
+	if !rt.guard.VerifyLiveGuard(r.Context(), owner, token, enrollment.GuardBinding{Action: actionInviteRevoke, PairingID: id}) {
+		writeProblem(w, http.StatusForbidden)
+		return
+	}
+	if err := rt.enroll.RevokeInvite(r.Context(), owner, id, req.Reason); err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (rt *Router) handlePurgePeer(w http.ResponseWriter, r *http.Request) {
+	var req reasonRequest
+	if err := rt.decodeJSON(w, r, &req); err != nil {
+		writeError(w, err)
+		return
+	}
+	peerID := r.PathValue("peer_id")
+	if !validID(peerID) || !validOperatorField(req.Reason, maxReasonLen, false) {
+		writeProblem(w, http.StatusBadRequest)
+		return
+	}
+	owner := sessionOwner(r)
+	peer, err := rt.peers.GetPeer(r.Context(), peerID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if peer.OwnerID != owner {
+		writeProblem(w, http.StatusNotFound)
+		return
+	}
+	token := auth.EncodeGuardToken(req.LiveGuard)
+	if !rt.guard.VerifyLiveGuard(r.Context(), owner, token, enrollment.GuardBinding{Action: actionPeerPurge, PairingID: peerID}) {
+		writeProblem(w, http.StatusForbidden)
+		return
+	}
+	if err := rt.enroll.PurgePeer(r.Context(), owner, peerID, req.Reason); err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 func (rt *Router) handleRedeem(w http.ResponseWriter, r *http.Request) {
@@ -602,6 +661,7 @@ type initiateRequest struct {
 	PeerID      string                     `json:"peerId"`
 	Question    string                     `json:"question"`
 	Attachments []protocolv1.AttachmentRef `json:"attachments,omitempty"`
+	AgentID     string                     `json:"agentId,omitempty"`
 	LiveGuard   auth.GuardProof            `json:"liveGuard"`
 }
 
@@ -629,6 +689,15 @@ func (rt *Router) handleInitiate(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusForbidden)
 		return
 	}
+	if req.AgentID != "" || (rt.bindingsStrict && rt.bindings != nil) {
+		if !domain.ValidAgentID(req.AgentID) {
+			writeProblem(w, http.StatusBadRequest)
+			return
+		}
+		if !rt.agentAllowed(w, r, req.AgentID, req.PeerID) {
+			return
+		}
+	}
 	conv, turn, err := rt.conv.OpenConversation(r.Context(), owner, req.PeerID, req.Question, req.Attachments)
 	if err != nil {
 		writeError(w, err)
@@ -645,6 +714,7 @@ func (rt *Router) handleInitiate(w http.ResponseWriter, r *http.Request) {
 type askRequest struct {
 	Question    string                     `json:"question"`
 	Attachments []protocolv1.AttachmentRef `json:"attachments,omitempty"`
+	AgentID     string                     `json:"agentId,omitempty"`
 	LiveGuard   auth.GuardProof            `json:"liveGuard"`
 }
 
@@ -668,6 +738,20 @@ func (rt *Router) handleAsk(w http.ResponseWriter, r *http.Request) {
 	if !rt.guard.VerifyLiveGuard(r.Context(), sessionOwner(r), token, enrollment.GuardBinding{Action: actionFollowUp, PairingID: convID}) {
 		writeProblem(w, http.StatusForbidden)
 		return
+	}
+	if req.AgentID != "" || (rt.bindingsStrict && rt.bindings != nil) {
+		if rt.conversations == nil || !domain.ValidAgentID(req.AgentID) {
+			writeProblem(w, http.StatusBadRequest)
+			return
+		}
+		c, err := rt.conversations.GetConversation(r.Context(), convID)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		if !rt.agentAllowed(w, r, req.AgentID, c.PeerID) {
+			return
+		}
 	}
 	turn, err := rt.conv.AskFollowUp(r.Context(), sessionOwner(r), convID, req.Question, req.Attachments)
 	if err != nil {

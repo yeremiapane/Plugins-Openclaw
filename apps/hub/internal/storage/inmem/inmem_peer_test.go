@@ -151,6 +151,75 @@ func TestRevokePeer(t *testing.T) {
 	}
 }
 
+func TestRevokePeerClosesAccess(t *testing.T) {
+	st := New()
+	ctx := context.Background()
+	now := time.Now().UTC()
+	key := []byte{9, 8, 7, 6}
+	if _, err := st.Peers().CreatePeer(ctx, domain.Peer{
+		ID: "peer_1", OwnerID: "own_1", PublicKey: key, Status: domain.PeerActive,
+	}); err != nil {
+		t.Fatalf("seed peer: %v", err)
+	}
+	if _, err := st.Conversations().CreateConversation(ctx, domain.Conversation{
+		ID: "conv_1", OwnerID: "own_1", PeerID: "peer_1", RemoteContextID: "ctx",
+		Status: domain.ConversationActive, ExpiresAt: now, LastActivityAt: now, CreatedAt: now,
+	}); err != nil {
+		t.Fatalf("seed conversation: %v", err)
+	}
+	if _, err := st.Turns().CreateTurn(ctx, domain.Turn{
+		ID: "turn_1", ConversationID: "conv_1", Status: domain.TurnActive, CreatedAt: now,
+	}); err != nil {
+		t.Fatalf("seed turn: %v", err)
+	}
+	if _, err := st.Deliveries().Enqueue(ctx, domain.Delivery{
+		ID: "del_1", MessageID: "msg_1", TargetPeerID: "peer_1", State: domain.DeliveryPending, CreatedAt: now,
+	}); err != nil {
+		t.Fatalf("seed delivery: %v", err)
+	}
+
+	if err := st.Peers().RevokePeer(ctx, "peer_1", now); err != nil {
+		t.Fatalf("revoke: %v", err)
+	}
+	peer, err := st.Peers().GetPeer(ctx, "peer_1")
+	if err != nil {
+		t.Fatalf("get peer: %v", err)
+	}
+	if peer.Status != domain.PeerRevoked || len(peer.PublicKey) != 32 {
+		t.Fatalf("peer key still present: %+v", peer.PublicKey)
+	}
+	for _, b := range peer.PublicKey {
+		if b != 0 {
+			t.Fatal("key was not wiped")
+		}
+	}
+	conv, err := st.Conversations().GetConversation(ctx, "conv_1")
+	if err != nil || conv.Status != domain.ConversationClosed {
+		t.Fatalf("conversation = %+v err=%v, want closed", conv, err)
+	}
+	turn, err := st.Turns().GetTurn(ctx, "turn_1")
+	if err != nil || turn.Status != domain.TurnExpired {
+		t.Fatalf("turn = %+v err=%v, want expired", turn, err)
+	}
+	delivery, err := st.Deliveries().GetDelivery(ctx, "del_1")
+	if err != nil || delivery.State != domain.DeliveryDeadLetter {
+		t.Fatalf("delivery = %+v err=%v, want dead letter", delivery, err)
+	}
+
+	if err := st.Peers().PurgeRevokedPeer(ctx, "peer_1"); err != nil {
+		t.Fatalf("purge: %v", err)
+	}
+	if _, err := st.Conversations().GetConversation(ctx, "conv_1"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("conversation after purge = %v, want not found", err)
+	}
+	if _, err := st.Peers().GetPeer(ctx, "peer_1"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("peer after purge = %v, want not found", err)
+	}
+	if _, err := st.Deliveries().GetDelivery(ctx, "del_1"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("delivery after purge = %v, want not found", err)
+	}
+}
+
 func TestUpdatePeerDescription(t *testing.T) {
 	st := New()
 	ctx := context.Background()

@@ -27,6 +27,15 @@ export function extractCronJobId(sessionKey: string | undefined): string | undef
   return match?.[1];
 }
 
+const AGENT_SESSION_KEY_PATTERN = /^agent:([^:]+):/;
+
+/** The calling agent, lower-cased to match the Hub's agent id format. */
+export function extractAgentId(sessionKey: string | undefined): string | undefined {
+  if (typeof sessionKey !== "string") return undefined;
+  const match = AGENT_SESSION_KEY_PATTERN.exec(sessionKey);
+  return match?.[1]?.toLowerCase();
+}
+
 export function isTrustedCronSessionKey(
   sessionKey: string | undefined,
   trustedJobIds: ReadonlySet<string>,

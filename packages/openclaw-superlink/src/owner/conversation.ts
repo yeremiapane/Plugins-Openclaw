@@ -25,12 +25,14 @@ export interface InitiateParams {
   peerId: string;
   question: string;
   attachments?: AttachmentInput[];
+  agentId?: string | undefined;
 }
 
 export interface FollowUpParams {
   conversationId: string;
   question: string;
   attachments?: AttachmentInput[];
+  agentId?: string | undefined;
 }
 
 export interface AnswerClarificationParams {
@@ -56,6 +58,7 @@ export class OwnerConversations {
       peerId: params.peerId,
       question: params.question,
       ...(attachments !== undefined ? { attachments } : {}),
+      ...(params.agentId !== undefined ? { agentId: params.agentId } : {}),
       liveGuard: lg.proof,
     });
   }
@@ -66,6 +69,7 @@ export class OwnerConversations {
     return this.#client.askFollowUp(params.conversationId, {
       question: params.question,
       ...(attachments !== undefined ? { attachments } : {}),
+      ...(params.agentId !== undefined ? { agentId: params.agentId } : {}),
       liveGuard: lg.proof,
     });
   }

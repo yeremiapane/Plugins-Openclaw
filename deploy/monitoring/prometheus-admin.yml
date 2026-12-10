@@ -1,0 +1,33 @@
+# Scrape config for when the Hub admin listener is on and /metrics lives there
+# (HUB_ADMIN_BIND_ADDR set and HUB_METRICS_PUBLIC=false, the default). Use this
+# INSTEAD of prometheus.yml; the job keeps the name `superlink-hub` so
+# alerts.yml works unchanged.
+#
+# Needs, mounted into the Prometheus container:
+#   /etc/prometheus/admin-ca.pem      <- deploy/admin-tls/ca.pem
+#   /etc/prometheus/client.pem/.key   <- a client cert signed by that CA
+#                                        (admin-tls/dashboard/client.* works; a
+#                                        dedicated cert is cleaner)
+# and Prometheus must be on superlink_internal (target hub:9443) or use the
+# host-published port (compose.admin-port.yaml) with target 127.0.0.1:9443.
+# The source address must be inside HUB_ADMIN_ALLOWED_CIDRS.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - alerts.yml
+
+scrape_configs:
+  - job_name: superlink-hub
+    metrics_path: /metrics # HUB_METRICS_PATH; change if overridden
+    scheme: https
+    tls_config:
+      ca_file: /etc/prometheus/admin-ca.pem
+      cert_file: /etc/prometheus/client.pem
+      key_file: /etc/prometheus/client.key
+      server_name: hub # must match a SAN of admin-tls/hub/server.pem
+    # Required when HUB_METRICS_TOKEN is set:
+    # bearer_token: "CHANGE_ME_SAME_VALUE_AS_HUB_METRICS_TOKEN"
+    static_configs:
+      - targets: ["hub:9443"]
