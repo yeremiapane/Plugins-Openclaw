@@ -1,0 +1,27 @@
+inventory failed: hub request failed: 0 transport error
+skill management for claude, codex: read + write when the Hub allows it
+wake stream: fetch failed; retrying in 2s
+skill poll skipped: hub request failed: 0 transport error
+wake stream: fetch failed; retrying in 4s
+skill poll skipped: hub request failed: 0 transport error
+wake stream: fetch failed; retrying in 8s
+wake stream: fetch failed; retrying in 16s
+skill poll skipped: hub request failed: 0 transport error
+skill poll skipped: hub request failed: 0 transport error
+wake stream: fetch failed; retrying in 32s
+skill poll skipped: hub request failed: 0 transport error
+skill poll skipped: hub request failed: 0 transport error
+skill poll skipped: hub request failed: 0 transport error
+skill poll skipped: hub request failed: 0 transport error
+skill poll skipped: hub request failed: 0 transport error
+wake stream: fetch failed; retrying in 60s
+skill poll skipped: hub request failed: 0 transport error
+skill poll skipped: hub request failed: 0 transport error
+skill poll skipped: hub request failed: 0 transport error
+skill poll skipped: hub request failed: 0 transport error
+skill poll skipped: hub request failed: 0 transport error
+skill poll skipped: hub request failed: 0 transport error
+skill poll skipped: hub request failed: 0 transport error
+reported claude=5 agents (30 skills), codex skills=0
+reported claude=5 agents (30 skills), codex skills=0
+reported claude=5 agents (30 skills), codex skills=0

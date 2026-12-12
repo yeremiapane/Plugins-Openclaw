@@ -57,6 +57,14 @@ func (c *peerConn) writeBytes(ctx context.Context, data []byte) error {
 	return c.ws.Write(wctx, websocket.MessageText, data)
 }
 
+// wakeFrame is a control frame (not an envelope): it only tells the peer to
+// poll for work now. It carries no data, so a lost or ignored frame is
+// harmless; the peer still polls on a timer.
+var wakeFrame = []byte(`{"type":"wake","topic":"skills"}`)
+
+// Wake sends the skills wake-up frame, bounded by the write timeout.
+func (c *peerConn) Wake(ctx context.Context) error { return c.writeBytes(ctx, wakeFrame) }
+
 // Close performs at most one normal close handshake.
 func (c *peerConn) Close(reason string) {
 	c.closeOnce.Do(func() {

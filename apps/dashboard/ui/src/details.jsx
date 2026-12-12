@@ -152,6 +152,21 @@ function PeerEditor({ peer, onSaved }) {
       <button type="button" className="ghost" disabled={busy !== ''} onClick={() => save('/description', { description: normalizeText(description) }, 'Deskripsi disimpan')}>
         {busy === '/description' ? 'Menyimpan…' : 'Simpan deskripsi'}
       </button>
+      <div className="stack">
+        <h3>Jalan otomatis</h3>
+        <p className="note">
+          Status: <strong>{peer.autostart === false ? 'Dijeda' : 'Aktif'}</strong>
+          {peer.serviceState ? ' · service di mesin: ' + ({ installed: 'terpasang', removed: 'dilepas', unavailable: 'tidak tersedia di mesin ini', error: 'gagal' }[peer.serviceState] || peer.serviceState) : ''}
+        </p>
+        <p className="note">
+          Aktif: peer memasang dirinya sebagai service OS (Windows Scheduled Task, macOS LaunchAgent, Linux systemd) sehingga hidup lagi setelah mesin atau terminal restart.
+          Dijeda: pendaftaran itu dilepas pada polling berikutnya (sekitar semenit). Peer yang sedang berjalan tidak dimatikan.
+        </p>
+        <button type="button" className={peer.autostart === false ? 'primary' : 'ghost'} disabled={busy !== ''}
+          onClick={() => save('/autostart', { autostart: peer.autostart === false ? 'on' : 'off' }, peer.autostart === false ? 'Jalan otomatis diaktifkan' : 'Jalan otomatis dijeda')}>
+          {busy === '/autostart' ? 'Menyimpan…' : (peer.autostart === false ? 'Aktifkan jalan otomatis' : 'Jedakan jalan otomatis')}
+        </button>
+      </div>
       <Field label="Alasan pencabutan">
         <input value={reason} maxLength={64} onChange={(event) => setReason(event.target.value)} />
       </Field>

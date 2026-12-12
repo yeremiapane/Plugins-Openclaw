@@ -177,6 +177,7 @@ const (
 	actionPeerDescriptionUpdated = "peer_description_updated"
 	actionPeerDisplayNameUpdated = "peer_display_name_updated"
 	actionPeerTagsUpdated        = "peer_tags_updated"
+	actionPeerAutostartSet       = "peer_autostart_set"
 
 	decisionAllow = "allow"
 	decisionDeny  = "deny"
@@ -615,6 +616,32 @@ func (s *Service) UpdatePeerDisplayName(ctx context.Context, peerID, name string
 	peer.DisplayName = v
 	s.audit(ctx, peer.OwnerID, actionPeerDisplayNameUpdated, ptr(peerID), decisionAllow, reasonOK,
 		map[string]string{"displayName": capLabel(name)})
+	return peer, nil
+}
+
+// SetPeerServiceState stores what the peer itself reported about its OS service.
+func (s *Service) SetPeerServiceState(ctx context.Context, peerID, state string) error {
+	if err := s.store.Peers().SetPeerServiceState(ctx, peerID, state); err != nil {
+		return fmt.Errorf("set peer service state: %w", err)
+	}
+	return nil
+}
+
+// SetPeerAutostart switches the peer's autostart service on or off.
+func (s *Service) SetPeerAutostart(ctx context.Context, peerID string, on bool) (domain.Peer, error) {
+	peer, err := s.store.Peers().GetPeer(ctx, peerID)
+	if err != nil {
+		return domain.Peer{}, fmt.Errorf("set peer autostart: %w", err)
+	}
+	if err := s.store.Peers().SetPeerAutostart(ctx, peerID, on); err != nil {
+		return domain.Peer{}, fmt.Errorf("set peer autostart: %w", err)
+	}
+	peer.AutostartOff = !on
+	state := "off"
+	if on {
+		state = "on"
+	}
+	s.audit(ctx, peer.OwnerID, actionPeerAutostartSet, ptr(peerID), decisionAllow, reasonOK, map[string]string{"autostart": state})
 	return peer, nil
 }
 

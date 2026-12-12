@@ -148,6 +148,12 @@ func (c Config) AdminView() map[string]any {
 			"maxConnections": c.WSSMaxConnections, "maxConnPerIp": c.WSSMaxConnPerIP,
 			"acceptQps": c.WSSAcceptQPS, "acceptBurst": c.WSSAcceptBurst,
 		},
+		"skills": map[string]any{
+			"maxReadBytes": c.SkillMaxReadBytes, "maxWriteBytes": 16 << 10,
+			"pollFallback": d(c.SkillPollFallback),
+			"write":        map[bool]string{true: "on", false: "off"}[c.SkillWrite],
+		},
+		"bindings": map[string]any{"mode": map[bool]string{true: "strict", false: "open"}[c.BindingsStrict]},
 		"attachments": map[string]any{
 			"maxBytes": c.AttachmentMaxBytes, "inlineMaxBytes": c.AttachmentInlineMaxBytes,
 			"ttl": d(c.AttachmentTTL), "expireInterval": d(c.AttachmentExpireInterval),

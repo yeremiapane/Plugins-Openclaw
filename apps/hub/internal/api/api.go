@@ -33,6 +33,8 @@ type Enroller interface {
 	UpdatePeerDescription(ctx context.Context, peerID, description string) (domain.Peer, error)
 	UpdatePeerDisplayName(ctx context.Context, peerID, name string) (domain.Peer, error)
 	UpdatePeerTags(ctx context.Context, peerID string, tags []string) (domain.Peer, error)
+	SetPeerAutostart(ctx context.Context, peerID string, on bool) (domain.Peer, error)
+	SetPeerServiceState(ctx context.Context, peerID, state string) error
 }
 
 // Conversationer is the conversation surface required by the API.
@@ -123,6 +125,10 @@ type Deps struct {
 	BindingsStrict bool
 	// Agents stores plugin-reported agent names; nil disables the agent routes.
 	Agents domain.AgentDirRepo
+	// SkillCommands enables remote skill management; nil leaves it off.
+	SkillCommands domain.SkillCommandRepo
+	// Waker nudges a connected peer so it polls for skill commands now. Optional.
+	Waker PeerWaker
 	// AuditLog records binding changes and denials. Nil skips the record.
 	AuditLog AuditWriter
 }
@@ -137,6 +143,7 @@ type Router struct {
 	pairings        PairingReader
 	maxRequestBytes int
 	live            *config.Slot
+	skillBus        skillBus
 	bodyReadTimeout time.Duration
 
 	attachments        Attachmenter
@@ -147,6 +154,8 @@ type Router struct {
 	bindings           domain.BindingRepo
 	bindingsStrict     bool
 	agents             domain.AgentDirRepo
+	skillCmds          domain.SkillCommandRepo
+	waker              PeerWaker
 	auditLog           AuditWriter
 }
 
@@ -212,6 +221,8 @@ func newRouter(d Deps) (*Router, error) {
 		bindings:           d.Bindings,
 		bindingsStrict:     d.BindingsStrict,
 		agents:             d.Agents,
+		skillCmds:          d.SkillCommands,
+		waker:              d.Waker,
 		auditLog:           d.AuditLog,
 	}
 
@@ -232,6 +243,11 @@ func (rt *Router) registerPublic(mux *http.ServeMux, d Deps) {
 	mux.HandleFunc("POST /v1/peer-attachments", rt.handleUploadPeerAttachment)
 	if rt.agents != nil {
 		mux.HandleFunc("POST /v1/peer/agents", rt.handlePeerReportAgents)
+		mux.HandleFunc("POST /v1/peer/service-state", rt.handlePeerServiceState)
+	}
+	if rt.skillCmds != nil {
+		mux.HandleFunc("GET /v1/peer/skill-commands/pending", rt.handlePeerClaimSkillCommands)
+		mux.HandleFunc("POST /v1/peer/skill-commands/{id}/result", rt.handlePeerSkillResult)
 	}
 	mux.HandleFunc("GET /v1/attachments/{id}", rt.handleDownloadAttachment)
 }
@@ -252,6 +268,7 @@ func (rt *Router) registerOwner(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/peers/{peer_id}/description", rt.requireScope(auth.ScopePeerDescribe, rt.handleUpdatePeerDescription))
 	mux.HandleFunc("POST /v1/peers/{peer_id}/display-name", rt.requireScope(auth.ScopePeerDescribe, rt.handleUpdatePeerDisplayName))
 	mux.HandleFunc("POST /v1/peers/{peer_id}/tags", rt.requireScope(auth.ScopePeerDescribe, rt.handleUpdatePeerTags))
+	mux.HandleFunc("POST /v1/peers/{peer_id}/autostart", rt.requireScope(auth.ScopePeerDescribe, rt.handleSetPeerAutostart))
 	mux.HandleFunc("POST /v1/conversations", rt.requireScope(auth.ScopeConversationInit, rt.handleInitiate))
 	mux.HandleFunc("POST /v1/conversations/{id}/turns", rt.requireScope(auth.ScopeConversationAsk, rt.handleAsk))
 	mux.HandleFunc("POST /v1/clarifications/{id}/answer", rt.requireScope(auth.ScopeClarificationAnswer, rt.handleAnswerClarification))
@@ -261,6 +278,14 @@ func (rt *Router) registerOwner(mux *http.ServeMux) {
 	if rt.agents != nil {
 		mux.HandleFunc("GET /v1/agents", rt.requireScope(auth.ScopeAgentRead, rt.handleListAgents))
 		mux.HandleFunc("POST /v1/agents", rt.requireScope(auth.ScopeAgentWrite, rt.handleOwnerReportAgents))
+	}
+	if rt.skillCmds != nil {
+		mux.HandleFunc("GET /v1/skill-commands", rt.requireScope(auth.ScopeSkillRead, rt.handleListSkillCommands))
+		mux.HandleFunc("POST /v1/skill-commands", rt.requireScope(auth.ScopeSkillWrite, rt.handleCreateSkillCommand))
+		mux.HandleFunc("GET /v1/skill-commands/{id}/events", rt.requireScope(auth.ScopeSkillRead, rt.handleSkillCommandEvents))
+		mux.HandleFunc("GET /v1/skill-commands/wake", rt.requireScope(auth.ScopeSkillExec, rt.handleSkillWake))
+		mux.HandleFunc("GET /v1/skill-commands/pending", rt.requireScope(auth.ScopeSkillExec, rt.handleOwnerClaimSkillCommands))
+		mux.HandleFunc("POST /v1/skill-commands/{id}/result", rt.requireScope(auth.ScopeSkillExec, rt.handleOwnerSkillResult))
 	}
 	if rt.bindings != nil {
 		mux.HandleFunc("GET /v1/bindings", rt.requireScope(auth.ScopeBindingRead, rt.handleListBindings))
@@ -342,6 +367,41 @@ func (rt *Router) decodeJSONLimited(w http.ResponseWriter, r *http.Request, dst 
 		return fmt.Errorf("api: trailing body: %w", domain.ErrValidation)
 	}
 	return nil
+}
+
+// strictBindings reads the live admin setting, falling back to the value the
+// router was built with when no live config is wired.
+func (rt *Router) strictBindings() bool {
+	if rt.live != nil {
+		return rt.live.Get().BindingsStrict
+	}
+	return rt.bindingsStrict
+}
+
+func (rt *Router) skillReadMax() int {
+	if rt.live != nil {
+		if n := rt.live.Get().SkillMaxReadBytes; n > 0 {
+			return n
+		}
+	}
+	return 128 << 10
+}
+
+// skillWriteEnabled is the admin switch for changing skills; executors also honour a local veto.
+func (rt *Router) skillWriteEnabled() bool {
+	if rt.live != nil {
+		return rt.live.Get().SkillWrite
+	}
+	return true
+}
+
+func (rt *Router) skillPollSeconds() int {
+	if rt.live != nil {
+		if d := rt.live.Get().SkillPollFallback; d > 0 {
+			return int(d.Seconds())
+		}
+	}
+	return 60
 }
 
 func (rt *Router) requestLimit() int64 {

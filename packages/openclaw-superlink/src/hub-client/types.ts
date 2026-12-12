@@ -186,4 +186,29 @@ export interface ReportedAgent {
   id: string;
   name: string;
   description?: string;
+  skills?: ReportedSkill[];
+  /** Per-agent runtime; lets one peer report agents from several runtimes in one call. */
+  runtime?: AgentRuntime;
 }
+
+/** Name and one-line description of a skill. Never its body. */
+export interface ReportedSkill {
+  name: string;
+  description?: string;
+}
+
+/** A skill write/delete the Hub asks this machine to apply. */
+export interface SkillCommand {
+  id: string;
+  agentId: string;
+  runtime: AgentRuntime;
+  op: "put" | "delete" | "get" | "install" | "inspect" | "config-get" | "config-put" | "config-models" | "config-raw-get" | "config-raw-put" | "secret-key" | "model-install" | "model-login" | "ext-get" | "ext-act" | "agent-add" | "agent-update" | "agent-delete";
+  skill: string;
+  content?: string;
+}
+
+/** Commands plus the limits the Hub's admin settings currently set. */
+export type ClaimedSkillCommands = SkillCommand[] & { maxReadBytes?: number; pollSeconds?: number; writeEnabled?: boolean; autostart?: boolean };
+
+/** Systems whose agents and skills can be listed on the map. */
+export type AgentRuntime = "openclaw" | "hermes" | "claude" | "codex";

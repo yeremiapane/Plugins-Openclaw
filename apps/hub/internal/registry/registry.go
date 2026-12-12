@@ -144,6 +144,18 @@ func (r *Registry) CloseAll(reason string) {
 	}
 }
 
+// Wake nudges the live connection of peerID, if it supports it, and reports
+// whether a nudge was sent. It never blocks the caller beyond the
+// connection's write timeout and never touches the registry lock during I/O.
+func (r *Registry) Wake(ctx context.Context, peerID string) bool {
+	c, ok := r.Lookup(peerID)
+	if !ok {
+		return false
+	}
+	w, ok := c.(interface{ Wake(context.Context) error })
+	return ok && w.Wake(ctx) == nil
+}
+
 // CloseByPeerID force-closes the live connection for peerID (if any). This is
 // what makes revocation effective against an ALREADY-open socket immediately
 // (see enrollment.ConnectionCloser), instead of waiting for a read timeout,

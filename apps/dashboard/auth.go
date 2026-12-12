@@ -6,8 +6,11 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -81,6 +84,71 @@ type sessions struct {
 	failures map[string]*failure
 	maxFail  int
 	lockout  time.Duration
+
+	// file, when set, keeps live sessions across a dashboard restart. Only the hash of each cookie is stored.
+	file      string
+	lastSaved time.Time
+}
+
+type savedSession struct {
+	Key     string    `json:"k"`
+	Created time.Time `json:"c"`
+	Last    time.Time `json:"l"`
+	CSRF    string    `json:"t"`
+	User    string    `json:"u"`
+}
+
+// persist writes the live sessions to disk. Must be called with s.mu held. Errors are ignored: a session that
+// is not saved only costs a re-login after a restart.
+func (s *sessions) persist() {
+	if s.file == "" {
+		return
+	}
+	now := s.now()
+	list := make([]savedSession, 0, len(s.m))
+	for k, v := range s.m {
+		if !s.expired(v, now) {
+			list = append(list, savedSession{Key: hex.EncodeToString(k[:]), Created: v.created, Last: v.last, CSRF: v.csrf, User: v.user})
+		}
+	}
+	raw, err := json.Marshal(list)
+	if err != nil {
+		return
+	}
+	tmp := s.file + ".tmp"
+	if os.WriteFile(tmp, raw, 0o600) == nil {
+		_ = os.Rename(tmp, s.file)
+	}
+	s.lastSaved = now
+}
+
+// restore reloads sessions that are still inside both limits.
+func (s *sessions) restore(file string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.file = file
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return
+	}
+	var list []savedSession
+	if json.Unmarshal(raw, &list) != nil {
+		return
+	}
+	now := s.now()
+	for _, e := range list {
+		b, err := hex.DecodeString(e.Key)
+		if err != nil || len(b) != 32 {
+			continue
+		}
+		v := &session{created: e.Created, last: e.Last, csrf: e.CSRF, user: e.User}
+		if s.expired(v, now) {
+			continue
+		}
+		var k [32]byte
+		copy(k[:], b)
+		s.m[k] = v
+	}
 }
 
 func newSessions(ttl, idle time.Duration, maxFail int, lockout time.Duration) *sessions {
@@ -125,6 +193,7 @@ func (s *sessions) create(user string) (cookie, csrf string) {
 	}
 	cookie, csrf = randToken(), randToken()
 	s.m[sha256.Sum256([]byte(cookie))] = &session{created: now, last: now, csrf: csrf, user: user}
+	s.persist()
 	return cookie, csrf
 }
 
@@ -146,6 +215,9 @@ func (s *sessions) get(cookie string) (csrf, user string, ok bool) {
 		return "", "", false
 	}
 	v.last = now
+	if now.Sub(s.lastSaved) > time.Minute { // keep the saved "last seen" fresh without writing on every request
+		s.persist()
+	}
 	return v.csrf, v.user, true
 }
 
@@ -163,11 +235,13 @@ func (s *sessions) destroyUser(name, keep string) {
 			delete(s.m, k)
 		}
 	}
+	s.persist()
 }
 
 func (s *sessions) destroy(cookie string) {
 	s.mu.Lock()
 	delete(s.m, sha256.Sum256([]byte(cookie)))
+	s.persist()
 	s.mu.Unlock()
 }
 

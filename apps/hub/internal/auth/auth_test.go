@@ -61,6 +61,7 @@ func TestAllOwnerScopesGrantsEveryKnownScope(t *testing.T) {
 		ScopePairingApprove, ScopePairingReject, ScopePairingRead,
 		ScopeAttachmentUpload, ScopeAttachmentRead,
 		ScopeMessageRead, ScopePeerDescribe, ScopeConversationSubscribe, ScopeBindingRead, ScopeBindingWrite, ScopeAgentRead, ScopeAgentWrite,
+		ScopeSkillRead, ScopeSkillWrite, ScopeSkillExec,
 		ScopeInviteRead, ScopeConversationRead, ScopeDeliveryRead, ScopeAuditRead, ScopeConfigRead,
 	}
 	if len(all) != len(want) {

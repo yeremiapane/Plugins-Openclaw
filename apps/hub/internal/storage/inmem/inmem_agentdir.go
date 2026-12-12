@@ -7,13 +7,19 @@ import (
 	"github.com/openclaw/superlink/hub/internal/domain"
 )
 
-func (s *Store) ReplaceOwnerAgents(_ context.Context, owner string, agents []domain.AgentInfo) error {
+func (s *Store) ReplaceOwnerAgents(_ context.Context, owner, runtime string, agents []domain.AgentInfo) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ownerAgents == nil {
 		s.ownerAgents = map[string][]domain.AgentInfo{}
 	}
-	s.ownerAgents[owner] = append([]domain.AgentInfo(nil), agents...)
+	kept := []domain.AgentInfo{}
+	for _, a := range s.ownerAgents[owner] {
+		if a.Runtime != runtime {
+			kept = append(kept, a)
+		}
+	}
+	s.ownerAgents[owner] = append(kept, agents...)
 	return nil
 }
 

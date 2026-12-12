@@ -29,7 +29,19 @@ import type {
   StatusOkResponse,
   UploadAttachmentResponse,
   ReportedAgent,
+  AgentRuntime,
+  SkillCommand,
+  ClaimedSkillCommands,
 } from "./types.js";
+
+function withLimits(r: { commands?: SkillCommand[]; maxReadBytes?: number; pollSeconds?: number; writeEnabled?: boolean; autostart?: boolean }): ClaimedSkillCommands {
+  const out: ClaimedSkillCommands = [...(r.commands ?? [])];
+  if (typeof r.maxReadBytes === "number") out.maxReadBytes = r.maxReadBytes;
+  if (typeof r.writeEnabled === "boolean") out.writeEnabled = r.writeEnabled;
+  if (typeof r.pollSeconds === "number") out.pollSeconds = r.pollSeconds;
+  if (typeof r.autostart === "boolean") out.autostart = r.autostart;
+  return out;
+}
 
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 
@@ -150,6 +162,13 @@ export class HubClient {
   private readonly fetchImpl: FetchLike;
   private readonly defaultBearer: string | undefined;
   private readonly retryDelaysMs: readonly number[];
+
+  /** Open the owner's server-sent "a skill command was queued" stream. The caller reads and closes it. */
+  openSkillWake(signal: AbortSignal): Promise<Response> {
+    const headers: Record<string, string> = { Accept: "text/event-stream" };
+    if (this.defaultBearer) headers["Authorization"] = `Bearer ${this.defaultBearer}`;
+    return this.fetchImpl(`${this.baseUrl}/v1/skill-commands/wake`, { method: "GET", headers, signal });
+  }
 
   constructor(config: HubClientConfig) {
     if (!config.baseUrl) throw new Error("HubClient: baseUrl is required");
@@ -326,8 +345,92 @@ export class HubClient {
   }
 
   /** Replace the owner's reported agent list shown on the dashboard map. */
-  async reportOwnerAgents(agents: readonly ReportedAgent[]): Promise<{ count: number }> {
-    return this.request<{ count: number }>({ method: "POST", path: "/v1/agents", auth: true, body: { agents } });
+  async reportOwnerAgents(agents: readonly ReportedAgent[], runtime?: AgentRuntime): Promise<{ count: number }> {
+    return this.request<{ count: number }>({
+      method: "POST",
+      path: "/v1/agents",
+      auth: true,
+      body: runtime === undefined ? { agents } : { runtime, agents },
+    });
+  }
+
+  /** Claim the pending skill commands for one runtime of the owner's own machine. */
+  async claimSkillCommands(runtime: AgentRuntime): Promise<ClaimedSkillCommands> {
+    const r = await this.request<{ commands: SkillCommand[]; maxReadBytes?: number; pollSeconds?: number; writeEnabled?: boolean }>({
+      method: "GET",
+      path: `/v1/skill-commands/pending?runtime=${runtime}`,
+      auth: true,
+    });
+    return withLimits(r);
+  }
+
+  async finishSkillCommand(id: string, ok: boolean, message: string, content?: string): Promise<void> {
+    await this.request<unknown>({
+      method: "POST",
+      path: `/v1/skill-commands/${encodeURIComponent(id)}/result`,
+      auth: true,
+      body: content === undefined ? { ok, message } : { ok, message, content },
+    });
+  }
+
+  /** Peer-signed JSON call (a peer can only act for itself). */
+  async #peerCall<T>(p: { peerId: string; privateKey: KeyObject; method: "GET" | "POST"; path: string; query?: string; body?: unknown }): Promise<T> {
+    const ts = Math.floor(Date.now() / 1000);
+    const body = p.body === undefined ? "" : JSON.stringify(p.body);
+    const bodySha256 = createHash("sha256").update(body).digest();
+    const signature = sign(p.privateKey, peerAttachmentAuthMessage(p.peerId, p.method, p.path, bodySha256, ts));
+    let res: Response;
+    try {
+      res = await this.fetchImpl(`${this.baseUrl}${p.path}${p.query ?? ""}`, {
+        method: p.method,
+        headers: {
+          Accept: "application/json",
+          ...(body === "" ? {} : { "Content-Type": "application/json" }),
+          [HEADER_PEER_ID]: p.peerId,
+          [HEADER_PEER_TIMESTAMP]: String(ts),
+          [HEADER_PEER_SIGNATURE]: Buffer.from(signature).toString("base64"),
+        },
+        ...(body === "" ? {} : { body }),
+      });
+    } catch {
+      throw new HubError(0, "transport error");
+    }
+    if (!res.ok) {
+      const problem = await readProblem(res);
+      throw new HubError(res.status, problem.title, problem.reason);
+    }
+    return JSON.parse(await res.text()) as T;
+  }
+
+  async claimPeerSkillCommands(params: { peerId: string; privateKey: KeyObject; runtime: AgentRuntime }): Promise<ClaimedSkillCommands> {
+    const r = await this.#peerCall<{ commands: SkillCommand[]; maxReadBytes?: number; pollSeconds?: number; writeEnabled?: boolean; autostart?: boolean }>({
+      ...params,
+      method: "GET",
+      path: "/v1/peer/skill-commands/pending",
+      query: `?runtime=${params.runtime}`,
+    });
+    return withLimits(r);
+  }
+
+  /** Tell the Hub what this machine's autostart service looks like (installed | removed | unavailable | error). */
+  async reportPeerServiceState(params: { peerId: string; privateKey: KeyObject; state: string }): Promise<void> {
+    await this.#peerCall<unknown>({
+      peerId: params.peerId,
+      privateKey: params.privateKey,
+      method: "POST",
+      path: "/v1/peer/service-state",
+      body: { state: params.state },
+    });
+  }
+
+  async finishPeerSkillCommand(params: { peerId: string; privateKey: KeyObject; id: string; ok: boolean; message: string; content?: string | undefined }): Promise<void> {
+    await this.#peerCall<unknown>({
+      peerId: params.peerId,
+      privateKey: params.privateKey,
+      method: "POST",
+      path: `/v1/peer/skill-commands/${encodeURIComponent(params.id)}/result`,
+      body: params.content === undefined ? { ok: params.ok, message: params.message } : { ok: params.ok, message: params.message, content: params.content },
+    });
   }
 
   /** Replace this peer's reported agent list. Signed like a peer upload, so a peer can only describe itself. */
@@ -335,11 +438,12 @@ export class HubClient {
     peerId: string;
     privateKey: KeyObject;
     agents: readonly ReportedAgent[];
+    runtime?: AgentRuntime;
     now?: () => number;
   }): Promise<{ count: number }> {
     const now = params.now ?? Date.now;
     const ts = Math.floor(now() / 1000);
-    const body = JSON.stringify({ agents: params.agents });
+    const body = JSON.stringify(params.runtime === undefined ? { agents: params.agents } : { runtime: params.runtime, agents: params.agents });
     const bodySha256 = createHash("sha256").update(body).digest();
     const msg = peerAttachmentAuthMessage(params.peerId, "POST", PEER_AGENTS_PATH, bodySha256, ts);
     const signature = sign(params.privateKey, msg);

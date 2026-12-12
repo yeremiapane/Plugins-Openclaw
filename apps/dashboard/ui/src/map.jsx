@@ -5,6 +5,7 @@ import { can } from './api.js'
 import { PeerThread } from './conversation.jsx'
 import { PairingDialog } from './details.jsx'
 import { BulkRevoke, InviteModal } from './lists.jsx'
+import { SkillsModal } from './skills.jsx'
 import { Field, Modal, Pending, Skeleton, useDash } from './ui.jsx'
 
 const BROKEN = { offline: 'terputus', revoked: 'dicabut', rejected: 'ditolak', pending_a: 'menunggu persetujuan', pending_b: 'menunggu peer', mutually_verified: 'menunggu aktivasi' }
@@ -21,12 +22,16 @@ function OwnerNode({ data }) {
   )
 }
 
+const RUNTIME = { openclaw: 'OpenClaw', hermes: 'Hermes', claude: 'Claude Code', codex: 'Codex' }
+const runtimeLabel = (r) => RUNTIME[r] || r || ''
+
 function AgentNode({ data }) {
   return (
     <div className={'mapnode agent' + (data.bound ? '' : ' unbound')}>
       <Handle type="target" position={Position.Left} />
       <strong>{data.label}</strong>
       {data.title ? <small>{data.title}</small> : null}
+      {data.runtime ? <small>{runtimeLabel(data.runtime)} · {data.skills.length} skill</small> : null}
       <small>{data.bound ? 'agent · ' + data.bound + ' peer' : 'agent · belum tersambung'}{data.orphan ? ' · TIDAK ADA di OpenClaw' : data.detected ? '' : ' · manual'}</small>
       <small>klik untuk kelola sambungan</small>
       <Handle type="source" position={Position.Right} />
@@ -39,7 +44,8 @@ function RemoteAgentNode({ data }) {
     <div className="mapnode agent" title={data.description || ''}>
       <Handle type="target" position={Position.Left} />
       <strong>{data.label}</strong>
-      <small>agent peer{data.description ? ' · ' + data.description.slice(0, 40) : ''}</small>
+      <small>{data.runtime ? runtimeLabel(data.runtime) : 'agent peer'} · {data.skills.length} skill</small>
+      <small>klik untuk lihat skill</small>
     </div>
   )
 }
@@ -92,12 +98,13 @@ function build(peers, convs, invites, bindings, localAgents, opts) {
   const links = bindings.filter((b) => liveIds.has(b.peerId))
   const dir = opts.dir || { owner: [], peers: {} }
   const ownerNames = new Map((dir.owner || []).map((a) => [a.id, a.name]))
+  const ownerInfo = new Map((dir.owner || []).map((a) => [a.id, a]))
   const agentIds = Array.from(new Set([...(dir.owner || []).map((a) => a.id), ...links.map((b) => b.agentId), ...localAgents])).sort()
   const rows = Math.max(live.length, agentIds.length, 1)
   nodes.push({ id: 'owner', type: 'owner', position: { x: 0, y: Math.max(0, (rows * 130) / 2 - 40) }, data: { label: 'Owner (hub ini)', count: live.length, enforced: links.length > 0 || !!opts.strict, strict: !!opts.strict, links: links.length }, deletable: false })
   agentIds.forEach((agent, i) => {
     const count = links.filter((b) => b.agentId === agent).length
-    nodes.push({ id: 'a:' + agent, type: 'agent', position: { x: AGENT_X, y: i * 130 }, data: { label: agent, title: ownerNames.get(agent) || '', agentId: agent, bound: count, detected: ownerNames.has(agent), orphan: ownerNames.size > 0 && !ownerNames.has(agent), firstPeer: (links.find((b) => b.agentId === agent) || {}).peerId || '' } })
+    nodes.push({ id: 'a:' + agent, type: 'agent', position: { x: AGENT_X, y: i * 130 }, data: { label: agent, title: ownerNames.get(agent) || '', agentId: agent, bound: count, detected: ownerNames.has(agent), orphan: ownerNames.size > 0 && !ownerNames.has(agent), runtime: (ownerInfo.get(agent) || {}).runtime || '', skills: (ownerInfo.get(agent) || {}).skills || [], firstPeer: (links.find((b) => b.agentId === agent) || {}).peerId || '' } })
     edges.push({ id: 'oa:' + agent, source: 'owner', target: 'a:' + agent, className: 'edge-conv' })
   })
   live.forEach((peer, i) => {
@@ -118,7 +125,7 @@ function build(peers, convs, invites, bindings, localAgents, opts) {
       })
     })
     ;((dir.peers || {})[peer.id] || []).forEach((a, k) => {
-      nodes.push({ id: 'ra:' + peer.id + ':' + a.id, type: 'ragent', position: { x: REMOTE_X, y: y + k * 70 }, data: { label: a.name || a.id, description: a.description || '', peerId: peer.id }, draggable: true })
+      nodes.push({ id: 'ra:' + peer.id + ':' + a.id, type: 'ragent', position: { x: REMOTE_X, y: y + k * 70 }, data: { label: a.name || a.id, agentId: a.id, description: a.description || '', peerId: peer.id, runtime: a.runtime || '', skills: a.skills || [] }, draggable: true })
       edges.push({ id: 'er:' + peer.id + ':' + a.id, source: 'p:' + peer.id, target: 'ra:' + peer.id + ':' + a.id, className: 'edge-conv' })
     })
     if (opts.showConvs) {
@@ -220,7 +227,26 @@ function BindingModal({ agentId, peerLabel, peerId, remove, last, onClose, onDon
   )
 }
 
-function AgentUnpair({ agentId, peers, linked, total, strict, orphan, local, onClose, onDone, onForget }) {
+// The skills of an open agent, read from the latest load so a change shows up without reopening the modal.
+function liveSkills(data, view) {
+  if (!data || !data.dir) return view.skills || []
+  const list = view.peerId ? (data.dir.peers || {})[view.peerId] : data.dir.owner
+  const a = (list || []).find((x) => x.id === view.agentId)
+  return a ? a.skills || [] : view.skills || []
+}
+
+function SkillList({ skills }) {
+  if (!skills || skills.length === 0) return <p className="note">Tidak ada skill yang terdeteksi.</p>
+  return (
+    <ul className="list">
+      {skills.map((s) => (
+        <li key={s.name} className="row"><span><strong>{s.name}</strong>{s.description ? ' · ' + s.description : ''}</span></li>
+      ))}
+    </ul>
+  )
+}
+
+function AgentUnpair({ agentId, peers, linked, total, strict, orphan, local, runtime, skills, onSkills, onClose, onDone, onForget }) {
   const { client, showError, showOk } = useDash()
   const [busy, setBusy] = useState(false)
   async function change(list, remove) {
@@ -241,6 +267,8 @@ function AgentUnpair({ agentId, peers, linked, total, strict, orphan, local, onC
   return (
     <Modal title={'Agent ' + agentId} onClose={onClose} busy={busy}>
       <div className="stack">
+        {runtime ? <p className="note">{runtimeLabel(runtime)} · {skills.length} skill</p> : null}
+        {runtime ? <button type="button" className="ghost" onClick={onSkills}>Kelola skill ({skills.length})</button> : null}
         {orphan ? <p className="note bad">Agent ini tidak ada di OpenClaw; sambungannya hanya sisa konfigurasi.</p> : null}
         {peers.length === 0 ? <p className="note">Belum ada peer.</p> : (
           <ul className="list">
@@ -299,6 +327,7 @@ export default function MapPanel() {
   const [peerNode, setPeerNode] = useState(null)
   const [bind, setBind] = useState(null)
   const [unpairAgent, setUnpairAgent] = useState(null)
+  const [skillView, setSkillView] = useState(null)
   const [revokeId, setRevokeId] = useState('')
   const [reviewId, setReviewId] = useState('')
 
@@ -360,8 +389,7 @@ export default function MapPanel() {
     } else if (node.type === 'agent' && canWrite) {
       setUnpairAgent(node.data.agentId)
     } else if (node.type === 'ragent') {
-      const peerNode = nodes.find((n) => n.id === 'p:' + node.data.peerId)
-      if (peerNode) setPeerNode(peerNode)
+      setSkillView({ title: node.data.label, runtime: node.data.runtime, skills: node.data.skills, agentId: node.data.agentId, peerId: node.data.peerId })
     }
   }, [canWrite, nodes])
 
@@ -418,6 +446,7 @@ export default function MapPanel() {
           onAdd={(id) => { setLocalAgents([...localAgents, id]); setAgentOpen(false) }}
         />
       ) : null}
+      {skillView ? <SkillsModal {...skillView} skills={liveSkills(data, skillView)} runtimeLabel={runtimeLabel} canManage={canWrite} onChanged={load} onClose={() => setSkillView(null)} /> : null}
       {unpairAgent && data ? (
         <AgentUnpair
           agentId={unpairAgent}
@@ -427,6 +456,13 @@ export default function MapPanel() {
           strict={data.strict}
           orphan={data.dir.owner.length > 0 && !data.dir.owner.some((a) => a.id === unpairAgent)}
           local={localAgents.includes(unpairAgent)}
+          runtime={(data.dir.owner.find((a) => a.id === unpairAgent) || {}).runtime || ''}
+          skills={(data.dir.owner.find((a) => a.id === unpairAgent) || {}).skills || []}
+          onSkills={() => {
+            const a = data.dir.owner.find((x) => x.id === unpairAgent) || {}
+            setSkillView({ title: unpairAgent, runtime: a.runtime, skills: a.skills || [], agentId: unpairAgent, peerId: '' })
+            setUnpairAgent(null)
+          }}
           onClose={() => setUnpairAgent(null)}
           onDone={() => { setUnpairAgent(null); load() }}
           onForget={() => { setLocalAgents(localAgents.filter((a) => a !== unpairAgent)); setUnpairAgent(null) }}

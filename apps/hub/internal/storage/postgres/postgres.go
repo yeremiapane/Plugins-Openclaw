@@ -316,10 +316,13 @@ func (s *Store) RevokeInvite(ctx context.Context, id string, now time.Time) erro
 
 const peerCols = `id, owner_id, label, public_key, status, description, display_name, tags, revoked_at, last_seen_at, created_at`
 
+// peerSelectCols adds autostart_off (not part of INSERT: it defaults to FALSE = autostart on).
+const peerSelectCols = peerCols + `, autostart_off, service_state`
+
 func scanPeer(row pgx.Row) (domain.Peer, error) {
 	var p domain.Peer
 	err := row.Scan(&p.ID, &p.OwnerID, &p.Label, &p.PublicKey, &p.Status, &p.Description,
-		&p.DisplayName, &p.Tags, &p.RevokedAt, &p.LastSeenAt, &p.CreatedAt)
+		&p.DisplayName, &p.Tags, &p.RevokedAt, &p.LastSeenAt, &p.CreatedAt, &p.AutostartOff, &p.ServiceState)
 	return p, err
 }
 
@@ -334,7 +337,7 @@ func (s *Store) CreatePeer(ctx context.Context, p domain.Peer) (domain.Peer, err
 }
 
 func (s *Store) GetPeer(ctx context.Context, id string) (domain.Peer, error) {
-	p, err := scanPeer(s.q.QueryRow(ctx, `SELECT `+peerCols+` FROM peers WHERE id=$1`, id))
+	p, err := scanPeer(s.q.QueryRow(ctx, `SELECT `+peerSelectCols+` FROM peers WHERE id=$1`, id))
 	if err != nil {
 		return domain.Peer{}, mapErr(err)
 	}
@@ -348,14 +351,14 @@ func (s *Store) ListPeersByOwner(ctx context.Context, ownerID string, statuses .
 	)
 	if len(statuses) == 0 {
 		rows, err = s.q.Query(ctx,
-			`SELECT `+peerCols+` FROM peers WHERE owner_id=$1 ORDER BY created_at`, ownerID)
+			`SELECT `+peerSelectCols+` FROM peers WHERE owner_id=$1 ORDER BY created_at`, ownerID)
 	} else {
 		ss := make([]string, len(statuses))
 		for i, st := range statuses {
 			ss[i] = string(st)
 		}
 		rows, err = s.q.Query(ctx,
-			`SELECT `+peerCols+` FROM peers WHERE owner_id=$1 AND status = ANY($2) ORDER BY created_at`,
+			`SELECT `+peerSelectCols+` FROM peers WHERE owner_id=$1 AND status = ANY($2) ORDER BY created_at`,
 			ownerID, ss)
 	}
 	if err != nil {
@@ -455,6 +458,14 @@ func (s *Store) UpdatePeerDescription(ctx context.Context, id string, descriptio
 
 func (s *Store) UpdatePeerDisplayName(ctx context.Context, id string, name *string) error {
 	return s.execAffect(ctx, id, `UPDATE peers SET display_name=$2 WHERE id=$1`, id, name)
+}
+
+func (s *Store) SetPeerServiceState(ctx context.Context, id string, state string) error {
+	return s.execAffect(ctx, id, `UPDATE peers SET service_state=$2 WHERE id=$1`, id, state)
+}
+
+func (s *Store) SetPeerAutostart(ctx context.Context, id string, on bool) error {
+	return s.execAffect(ctx, id, `UPDATE peers SET autostart_off=$2 WHERE id=$1`, id, !on)
 }
 
 func (s *Store) UpdatePeerTags(ctx context.Context, id string, tags []string) error {

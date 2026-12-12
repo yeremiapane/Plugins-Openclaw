@@ -35,7 +35,7 @@ func TestDashboardGuardOnlyAllowsDashboardActions(t *testing.T) {
 	if spy.calls != 0 {
 		t.Fatal("a refused action must not reach the inner guard")
 	}
-	for _, act := range []string{"invite.revoke", "peer.purge", "peer.revoke", "admin.policy", "admin.edge"} {
+	for _, act := range []string{"invite.revoke", "peer.purge", "peer.revoke", "admin.policy", "admin.edge", "skill.manage"} {
 		if !dashboardActions[act] {
 			t.Fatalf("%q must be a dashboard action", act)
 		}

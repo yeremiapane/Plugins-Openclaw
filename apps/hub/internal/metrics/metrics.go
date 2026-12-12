@@ -306,6 +306,13 @@ func (w *statusWriter) Write(b []byte) (int, error) {
 	return w.ResponseWriter.Write(b)
 }
 
+// Flush lets streaming handlers (server-sent events) push data through the wrapper.
+func (w *statusWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
 // Hijack forwards to the wrapped ResponseWriter's http.Hijacker. Embedding
 // http.ResponseWriter only promotes methods declared on that interface, so
 // without this, wrapping breaks WebSocket upgrades (which hijack the

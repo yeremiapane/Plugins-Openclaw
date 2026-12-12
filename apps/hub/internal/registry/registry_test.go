@@ -377,3 +377,24 @@ func TestSetMaxConnsAppliesToTheNextRegistration(t *testing.T) {
 		t.Fatal("raising the cap did not take effect")
 	}
 }
+
+type wakeConn struct {
+	*fakeConn
+	woken int
+}
+
+func (w *wakeConn) Wake(context.Context) error { w.woken++; return nil }
+
+func TestWakeNudgesOnlyConnectionsThatSupportIt(t *testing.T) {
+	r := New(0)
+	plain := newFakeConn("plain")
+	wc := &wakeConn{fakeConn: newFakeConn("waker")}
+	r.Register(plain)
+	r.Register(wc)
+	if r.Wake(context.Background(), "ghost") || r.Wake(context.Background(), "plain") {
+		t.Fatal("no nudge for an unknown peer or one without Wake")
+	}
+	if !r.Wake(context.Background(), "waker") || wc.woken != 1 {
+		t.Fatalf("woken=%d", wc.woken)
+	}
+}

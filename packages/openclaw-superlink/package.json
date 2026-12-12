@@ -1,6 +1,6 @@
 {
   "name": "@openclaw/superlink",
-  "version": "1.2.0",
+  "version": "1.22.0",
   "description": "OpenClaw SuperLink plugin core: protocol envelope, canonical signed messages, and typed Hub REST client. Mirrors the Go Hub wire contract byte-for-byte.",
   "type": "module",
   "exports": {
@@ -11,7 +11,8 @@
   },
   "bin": {
     "superlink-peer": "dist/peer/cli.js",
-    "superlink-owner": "dist/owner/cli.js"
+    "superlink-owner": "dist/owner/cli.js",
+    "superlink-inventory": "dist/inventory/cli.js"
   },
   "files": [
     "dist",

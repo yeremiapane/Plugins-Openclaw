@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -57,6 +58,7 @@ type mockEnroller struct {
 	nameCalled          bool
 	nameValue           string
 	tagsCalled          bool
+	serviceState        string
 	tagsValue           []string
 }
 
@@ -101,6 +103,15 @@ func (m *mockEnroller) UpdatePeerTags(_ context.Context, peerID string, tags []s
 	m.tagsCalled = true
 	m.tagsValue = tags
 	return domain.Peer{ID: peerID, OwnerID: "owner_1", Tags: tags}, nil
+}
+
+func (m *mockEnroller) SetPeerAutostart(_ context.Context, peerID string, on bool) (domain.Peer, error) {
+	return domain.Peer{ID: peerID, OwnerID: "owner_1", AutostartOff: !on}, nil
+}
+
+func (m *mockEnroller) SetPeerServiceState(_ context.Context, _ string, state string) error {
+	m.serviceState = state
+	return nil
 }
 
 type mockConversationer struct {
@@ -324,7 +335,20 @@ type apiHarness struct {
 	peerAuth      *mockPeerAuth
 	conversations *mockConversationReader
 	bindings      *inmem.Store
+	waker         *recWaker
 	mux           http.Handler
+}
+
+type recWaker struct {
+	mu    sync.Mutex
+	peers []string
+}
+
+func (w *recWaker) Wake(_ context.Context, peerID string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.peers = append(w.peers, peerID)
+	return true
 }
 
 func tokenHashHex(tok string) string {
@@ -408,10 +432,13 @@ func newAPIHarness(t *testing.T) *apiHarness {
 	}
 
 	bindStore := inmem.New()
+	waker := &recWaker{}
 	mux, err := NewRouter(Deps{
 		Bindings:        bindStore,
 		BindingsStrict:  testBindingsStrict,
 		Agents:          bindStore,
+		SkillCommands:   bindStore,
+		Waker:           waker,
 		Auth:            authr,
 		Guard:           guard,
 		Enrollment:      enroll,
@@ -429,7 +456,7 @@ func newAPIHarness(t *testing.T) *apiHarness {
 	}
 	return &apiHarness{
 		t: t, clock: clock, ownerA: ownerA, enroll: enroll, conv: conv, peers: peers, pairings: pairings,
-		attachments: attachments, peerAuth: peerAuth, conversations: conversations, bindings: bindStore, mux: mux,
+		attachments: attachments, peerAuth: peerAuth, conversations: conversations, bindings: bindStore, waker: waker, mux: mux,
 	}
 }
 
@@ -713,6 +740,35 @@ func TestHappyPaths(t *testing.T) {
 		}
 		if h.enroll.revokePeer != "peer_1" {
 			t.Fatalf("revoke peer id from path, got %q", h.enroll.revokePeer)
+		}
+	})
+
+	t.Run("autostart switch", func(t *testing.T) {
+		off, on := false, true
+		w := h.do(http.MethodPost, "/v1/peers/peer_1/autostart", testOwnerToken, autostartPeerRequest{
+			Autostart: &off, LiveGuard: h.liveGuardProof(actionPeerAutostart, "peer_1"),
+		})
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"autostart":false`) {
+			t.Fatalf("off: %d %s", w.Code, w.Body.String())
+		}
+		w = h.do(http.MethodPost, "/v1/peers/peer_1/autostart", testOwnerToken, autostartPeerRequest{
+			Autostart: &on, LiveGuard: h.liveGuardProof(actionPeerAutostart, "peer_1"),
+		})
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"autostart":true`) {
+			t.Fatalf("on: %d %s", w.Code, w.Body.String())
+		}
+		// a missing flag is a 400 (never silently "off"), and another action's proof is refused
+		w = h.do(http.MethodPost, "/v1/peers/peer_1/autostart", testOwnerToken, autostartPeerRequest{
+			LiveGuard: h.liveGuardProof(actionPeerAutostart, "peer_1"),
+		})
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("missing flag = %d, want 400", w.Code)
+		}
+		w = h.do(http.MethodPost, "/v1/peers/peer_1/autostart", testOwnerToken, autostartPeerRequest{
+			Autostart: &off, LiveGuard: h.liveGuardProof(actionPeerTag, "peer_1"),
+		})
+		if w.Code != http.StatusForbidden {
+			t.Fatalf("wrong-action proof = %d, want 403", w.Code)
 		}
 	})
 

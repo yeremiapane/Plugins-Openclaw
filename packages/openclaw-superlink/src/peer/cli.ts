@@ -5,6 +5,10 @@ import { pathToFileURL } from "node:url";
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import { HubClient } from "../hub-client/client.js";
+import { collectHostInventory, hostSkillTargets } from "../inventory/host.js";
+import { startSkillPoller, writeOverride, type SkillPoller, type SkillTarget } from "../inventory/executor.js";
+import type { AgentRuntime, ReportedAgent } from "../hub-client/types.js";
+import { listProfiles } from "../inventory/hermesprofiles.js";
 import { joinPairing, type ConfirmFn, type DisplayFn, type PairingVerification } from "./join.js";
 import {
   PeerIdentityStore,
@@ -28,6 +32,17 @@ import {
 import { FileA2aContextStore } from "./a2a-context-store.js";
 import { PeerAgentReporter } from "./agent-report.js";
 import {
+  createReconciler,
+  currentCtx,
+  defaultExec,
+  installService,
+  loadEnvFileFromArgv,
+  serviceStatus,
+  uninstallService,
+  type ServiceCtx,
+  type ServiceIO,
+} from "./autostart.js";
+import {
   resolveA2aBearer,
   resolveA2aTimeoutMs,
   resolveHeartbeatIntervalMs,
@@ -47,6 +62,9 @@ export interface CliDeps {
   reportFetch?: typeof fetch;
   waitForShutdown?: () => Promise<void>;
   env?: Record<string, string | undefined>;
+  /** Test seam: how autostart commands run and which machine they describe. */
+  serviceIO?: ServiceIO;
+  serviceCtx?: ServiceCtx;
 }
 
 /** Parse `--key value` / `--key=value` flags from argv (bare args ignored). */
@@ -85,8 +103,10 @@ export async function runCli(argv: readonly string[], deps: CliDeps): Promise<nu
       return cmdLeave(deps);
     case "run":
       return cmdRun(flags, deps);
+    case "service":
+      return cmdService(rest, deps);
     default:
-      deps.err(`usage: superlink-peer <join|status|leave|run>`);
+      deps.err(`usage: superlink-peer <join|status|leave|run|service>`);
       return 2;
   }
 }
@@ -152,6 +172,38 @@ function defaultWaitForShutdown(): Promise<void> {
     process.once("SIGINT", () => resolve());
     process.once("SIGTERM", () => resolve());
   });
+}
+
+/** `service install|uninstall|status`: keep this peer running across reboots with the OS service manager. */
+async function cmdService(args: readonly string[], deps: CliDeps): Promise<number> {
+  const [sub, ...rest] = args;
+  const flags = parseFlags(rest);
+  const meta = deps.store.loadMetadata();
+  if (meta === null) {
+    deps.err("not paired; run `join` first");
+    return 1;
+  }
+  const io = deps.serviceIO ?? { exec: defaultExec };
+  try {
+    const ctx = deps.serviceCtx ?? currentCtx(deps.store.configDir, meta.peerId);
+    if (sub === "install") {
+      deps.out(await installService(ctx, deps.env ?? process.env, io, { start: "start" in flags }));
+      return 0;
+    }
+    if (sub === "uninstall") {
+      deps.out(await uninstallService(ctx, io, { stop: "stop" in flags }));
+      return 0;
+    }
+    if (sub === "status") {
+      deps.out(`service: ${await serviceStatus(ctx, io)}`);
+      return 0;
+    }
+  } catch (e) {
+    deps.err(e instanceof Error ? e.message : "service command failed");
+    return 1;
+  }
+  deps.err("usage: superlink-peer service <install [--start]|uninstall [--stop]|status>");
+  return 2;
 }
 
 // A2A bearer stays env-only to avoid shell history and process listings.
@@ -240,6 +292,8 @@ async function cmdRun(flags: Record<string, string>, deps: CliDeps): Promise<num
     return 1;
   }
 
+  // The Hub wakes this peer the moment a skill command is queued; the timer below is only a fallback.
+  let skillPoller: SkillPoller | undefined;
   const makeConnection = deps.makeConnection ?? ((cfg: PeerConnectionConfig) => new PeerConnection(cfg));
   const conn = makeConnection({
     hubBaseUrl: meta.hubBaseUrl,
@@ -249,26 +303,96 @@ async function cmdRun(flags: Record<string, string>, deps: CliDeps): Promise<num
     backoff,
     onInbound,
     onConnected: () => deps.out("connected"),
+    onWake: () => skillPoller?.poke(),
     onInvalidInbound: (reason) => deps.err(`invalid inbound: ${reason}`),
   });
 
   conn.start();
+  const hermesProfiles = env["OPENCLAW_SUPERLINK_RUNTIME"] === "hermes" && env["OPENCLAW_SUPERLINK_AGENT_ADMIN"] === "1" && !!env["OPENCLAW_SUPERLINK_CONFIG_FILE"];
   const reporter = new PeerAgentReporter({
     a2aBaseUrl,
     bearer,
     peerId: meta.peerId,
     privateKey: keyPair.privateKey,
     hub: deps.makeHub(meta.hubBaseUrl),
+    ...(["openclaw", "hermes", "claude", "codex"].includes(env["OPENCLAW_SUPERLINK_RUNTIME"] ?? "")
+      ? { runtime: env["OPENCLAW_SUPERLINK_RUNTIME"] as AgentRuntime }
+      : {}),
+    ...(env["OPENCLAW_SUPERLINK_SKILLS_DIR"] ? { skillsDir: env["OPENCLAW_SUPERLINK_SKILLS_DIR"] } : {}),
+    ...(env["OPENCLAW_SUPERLINK_HOST_INVENTORY"] === "1" || hermesProfiles
+      ? {
+          extraAgents: async () => {
+            const out: ReportedAgent[] = [];
+            if (env["OPENCLAW_SUPERLINK_HOST_INVENTORY"] === "1") {
+              const inv = await collectHostInventory();
+              out.push(...inv.claude, ...inv.codex);
+            }
+            if (hermesProfiles) {
+              // The default profile is the card agent itself; every other profile is its own agent on the map.
+              for (const p of await listProfiles(env["OPENCLAW_SUPERLINK_CONFIG_FILE"]!)) {
+                if (p.id !== "default") out.push({ id: p.id, name: p.id, description: "Hermes profile", runtime: "hermes" });
+              }
+            }
+            return out;
+          },
+        }
+      : {}),
     ...(deps.reportFetch ? { fetch: deps.reportFetch } : {}),
     log: (line) => deps.err(line),
   });
   // Tests that inject a2aFetch do not want a background card fetch unless they opt in via reportFetch.
   if (!deps.a2aFetch || deps.reportFetch) reporter.start();
+  if (!deps.a2aFetch || deps.reportFetch) {
+    const hub = deps.makeHub(meta.hubBaseUrl);
+    const targets: SkillTarget[] = [];
+    const rt = env["OPENCLAW_SUPERLINK_RUNTIME"];
+    const dir = env["OPENCLAW_SUPERLINK_SKILLS_DIR"];
+    const afterWrite = (): Promise<void> => reporter.reportOnce();
+    const over = writeOverride(env);
+    if (dir && (rt === "hermes" || rt === "openclaw")) targets.push({ runtime: rt, rootFor: () => dir, afterWrite, ...(env["OPENCLAW_SUPERLINK_CONFIG_FILE"] ? { configFile: env["OPENCLAW_SUPERLINK_CONFIG_FILE"] } : {}), ...(rt === "hermes" && env["OPENCLAW_SUPERLINK_AGENT_ADMIN"] === "1" ? { agentAdmin: true } : {}), ...over });
+    if (env["OPENCLAW_SUPERLINK_HOST_INVENTORY"] === "1") targets.push(...hostSkillTargets().map((t) => ({ ...t, afterWrite, ...over })));
+    if (targets.length > 0) {
+      const base = { peerId: meta.peerId, privateKey: keyPair.privateKey };
+      // Peer signatures are deterministic per second and the Hub rejects replays, so two runtimes claiming the same path within one second would collide (401). Space the calls out.
+      let lastCall = 0;
+      let chain: Promise<unknown> = Promise.resolve();
+      const spaced = <T,>(fn: () => Promise<T>): Promise<T> => {
+        const run = chain.then(async () => {
+          const wait = 1100 - (Date.now() - lastCall);
+          if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+          lastCall = Date.now();
+          return fn();
+        });
+        chain = run.then(() => undefined, () => undefined);
+        return run;
+      };
+      // The Hub's switch (default on) installs or removes this machine's autostart service.
+      const reconcile = createReconciler({
+        ctx: () => deps.serviceCtx ?? currentCtx(deps.store.configDir, meta.peerId),
+        env,
+        io: deps.serviceIO ?? { exec: defaultExec },
+        log: (l) => deps.err(l),
+        report: (state) => void hub.reportPeerServiceState({ ...base, state }).catch((e: unknown) => deps.err(`service state not reported: ${e instanceof Error ? e.message : "error"}`)),
+      });
+      skillPoller = startSkillPoller(
+        {
+          claim: (runtime) => spaced(() => hub.claimPeerSkillCommands({ ...base, runtime })),
+          finish: (id, ok, message, content) => spaced(() => hub.finishPeerSkillCommand({ ...base, id, ok, message, content })),
+        },
+        () => targets,
+        (l) => deps.err(l),
+        60_000,
+        (want) => void reconcile(want),
+      );
+      deps.out(`skill management for: ${targets.map((t) => t.runtime).join(", ")}`);
+    }
+  }
   deps.out("peer running; press Ctrl+C to stop");
 
   try {
     await (deps.waitForShutdown ?? defaultWaitForShutdown)();
   } finally {
+    skillPoller?.stop();
     reporter.stop();
     conn.stop();
   }
@@ -298,6 +422,13 @@ export function stdinConfirm(): ConfirmFn {
 }
 
 export async function main(argv: readonly string[], loc: ConfigLocationOptions = {}): Promise<number> {
+  // `--env-file` (used by the autostart service) must be applied before the config dir and Hub URL are resolved.
+  try {
+    loadEnvFileFromArgv(argv, process.env);
+  } catch (e) {
+    process.stderr.write(`cannot read --env-file: ${e instanceof Error ? e.message : "error"}\n`);
+    return 2;
+  }
   const store = new PeerIdentityStore(resolveConfigDir(loc));
   const out = (line: string): void => {
     process.stdout.write(`${line}\n`);

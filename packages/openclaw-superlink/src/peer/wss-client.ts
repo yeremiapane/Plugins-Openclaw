@@ -51,6 +51,8 @@ export interface PeerConnectionConfig {
   onInbound?: (env: Envelope, conn: PeerConnection) => void;
   onInvalidInbound?: (reason: string) => void;
   onConnected?: (conn: PeerConnection) => void;
+  /** The Hub nudged this peer ("poll for skill commands now"). Carries no data. */
+  onWake?: () => void;
 }
 
 type Phase = "idle" | "awaiting_challenge" | "awaiting_connected" | "connected";
@@ -227,6 +229,15 @@ export class PeerConnection {
   }
 
   private handleEnvelope(parsed: unknown): void {
+    // A wake-up is a control frame, not an envelope: no data, never acked.
+    if (isControlType(parsed, "wake")) {
+      try {
+        this.cfg.onWake?.();
+      } catch {
+        // Caller callbacks cannot crash the socket loop.
+      }
+      return;
+    }
     const v = validateEnvelope(parsed);
     if (!v.ok) {
       this.cfg.onInvalidInbound?.(v.error);

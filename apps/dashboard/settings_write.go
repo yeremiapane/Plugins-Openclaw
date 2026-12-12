@@ -22,6 +22,7 @@ var policyFields = []string{
 	"wssReadTimeout", "wssWriteTimeout", "wssPingInterval", "wssHandshakeTimeout",
 	"wssMaxConnections", "wssMaxConnPerIp", "wssAcceptQps", "wssAcceptBurst",
 	"ownerLiveGuardTtl",
+	"skillMaxReadBytes", "skillPollFallback", "bindingsMode", "skillWrite",
 }
 
 func (s *server) mountSettings(mux *http.ServeMux) {

@@ -62,6 +62,7 @@ var writeRoutes = map[string]writeRoute{
 	"POST /api/hub/peers/{id}/description":     {"peer.describe", "/v1/peers/%s/description", "description", true, 512},
 	"POST /api/hub/peers/{id}/display-name":    {"peer.rename", "/v1/peers/%s/display-name", "displayName", true, 64},
 	"POST /api/hub/peers/{id}/tags":            {"peer.tag", "/v1/peers/%s/tags", "tags", true, 400},
+	"POST /api/hub/peers/{id}/autostart":       {"peer.autostart", "/v1/peers/%s/autostart", "autostart", true, 3},
 	"POST /api/hub/peers/{id}/bindings":        {"binding.set", "/v1/peers/%s/bindings", "agentId", true, 64},
 	"POST /api/hub/peers/{id}/bindings/remove": {"binding.remove", "/v1/peers/%s/bindings/remove", "agentId", true, 64},
 	"POST /api/hub/pairings/{id}/reject":       {"pairing.reject", "/v1/pairings/%s/reject", "reason", true, 64},
@@ -75,6 +76,7 @@ func (s *server) mountWrites(mux *http.ServeMux) {
 	}
 	s.mountApprove(mux)
 	s.mountSettings(mux)
+	s.mountSkills(mux)
 	for pattern, rt := range writeRoutes {
 		role := roleOperator
 		if rt.action == "peer.purge" { // irreversible: admins only
@@ -180,6 +182,13 @@ func (s *server) handleWrite(rt writeRoute) http.HandlerFunc {
 				return
 			}
 			sendVal = tags
+		}
+		if rt.field == "autostart" { // "on" | "off" -> bool; anything else is refused, never read as off
+			if val != "on" && val != "off" {
+				problem(w, http.StatusBadRequest, "autostart must be on or off")
+				return
+			}
+			sendVal = val == "on"
 		}
 		proof, err := s.signer.prove(rt.action, id)
 		if err != nil {

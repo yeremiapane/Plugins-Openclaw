@@ -62,3 +62,58 @@ func TestAgentDirectoryReportAndList(t *testing.T) {
 		t.Fatalf("51 agents: %d", w.Code)
 	}
 }
+
+func TestAgentDirectoryRuntimeScopedReplaceAndSkills(t *testing.T) {
+	h := newAPIHarness(t)
+	post := func(runtime, agents string) int {
+		b := `{"runtime":"` + runtime + `","agents":` + agents + `}`
+		if runtime == "" {
+			b = `{"agents":` + agents + `}`
+		}
+		return h.doRaw(http.MethodPost, "/v1/agents", testOwnerToken, []byte(b), map[string]string{"Content-Type": "application/json"}).Code
+	}
+	if c := post("", `[{"id":"main","name":"Main","skills":[{"name":"web","description":"search"}]}]`); c != http.StatusOK {
+		t.Fatalf("openclaw default: %d", c)
+	}
+	if c := post("claude", `[{"id":"claude-coder","name":"coder"}]`); c != http.StatusOK {
+		t.Fatalf("claude: %d", c)
+	}
+	// A second openclaw report must not erase the claude rows.
+	if c := post("openclaw", `[{"id":"main","name":"Main"}]`); c != http.StatusOK {
+		t.Fatalf("openclaw again: %d", c)
+	}
+	list, err := h.bindings.ListOwnerAgents(context.Background(), testOwnerID)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("want 2 agents across runtimes, got %v %v", list, err)
+	}
+	// Re-reporting claude with nothing clears only claude.
+	if c := post("claude", `[]`); c != http.StatusOK {
+		t.Fatalf("claude clear: %d", c)
+	}
+	if list, _ = h.bindings.ListOwnerAgents(context.Background(), testOwnerID); len(list) != 1 || list[0].Runtime != "openclaw" {
+		t.Fatalf("after clearing claude: %v", list)
+	}
+	if c := post("bogus", `[]`); c != http.StatusBadRequest {
+		t.Fatalf("unknown runtime: %d", c)
+	}
+	if c := post("claude", `[{"id":"x","skills":[{"name":""}]}]`); c != http.StatusBadRequest {
+		t.Fatalf("empty skill name: %d", c)
+	}
+}
+
+func TestPeerReportsServiceState(t *testing.T) {
+	h := newAPIHarness(t)
+	hdr := map[string]string{"Content-Type": "application/json"}
+	for _, ok := range []string{"installed", "removed", "unavailable", "error"} {
+		w := h.doRaw(http.MethodPost, "/v1/peer/service-state", "", []byte(`{"state":"`+ok+`"}`), hdr)
+		if w.Code != http.StatusOK || h.enroll.serviceState != ok {
+			t.Fatalf("%s: %d (stored %q)", ok, w.Code, h.enroll.serviceState)
+		}
+	}
+	h.enroll.serviceState = ""
+	for _, bad := range []string{`{"state":"anything else"}`, `{"state":""}`, `{}`} {
+		if w := h.doRaw(http.MethodPost, "/v1/peer/service-state", "", []byte(bad), hdr); w.Code != http.StatusBadRequest || h.enroll.serviceState != "" {
+			t.Fatalf("%s = %d (stored %q)", bad, w.Code, h.enroll.serviceState)
+		}
+	}
+}

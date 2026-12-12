@@ -74,7 +74,16 @@ type Config struct {
 	PeerBurst int `env:"HUB_PEER_BURST" envDefault:"10"`
 	// BindingsStrict denies every agent that has no binding, including when the
 	// owner has drawn none. Off keeps the legacy "no bindings = open" behaviour.
-	BindingsStrict bool `env:"HUB_BINDINGS_STRICT" envDefault:"false"`
+	BindingsStrict bool `env:"HUB_BINDINGS_STRICT" envDefault:"true"`
+	// SkillMaxReadBytes caps a SKILL.md body returned to the dashboard. Writes
+	// stay at domain.MaxSkillContent.
+	SkillMaxReadBytes int `env:"HUB_SKILL_MAX_READ_BYTES" envDefault:"131072"`
+	// SkillPollFallback is how often executors poll for skill commands when no
+	// wake-up arrives (peers on a live socket are woken instead).
+	SkillPollFallback time.Duration `env:"HUB_SKILL_POLL_FALLBACK" envDefault:"1m"`
+	// SkillWrite lets executors add, edit, delete and install skills. A machine
+	// can still refuse locally (OPENCLAW_SUPERLINK_SKILL_WRITE=0).
+	SkillWrite bool `env:"HUB_SKILL_WRITE" envDefault:"true"`
 	// PeerMaxConcurrentTurns caps in-flight turns per peer.
 	PeerMaxConcurrentTurns int `env:"HUB_PEER_MAX_CONCURRENT_TURNS" envDefault:"3"`
 	// PeerDailyRequestCap caps requests per peer per day.

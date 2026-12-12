@@ -216,6 +216,10 @@ func serveFull(rootCtx context.Context, cfg config.Config, log *slog.Logger, log
 	if ar, ok := any(store).(domain.AgentDirRepo); ok {
 		apiDeps.Agents = ar
 	}
+	if sr, ok := any(store).(domain.SkillCommandRepo); ok {
+		apiDeps.SkillCommands = sr
+		apiDeps.Waker = reg
+	}
 	// With the admin listener on, owner routes may be withdrawn from the
 	// public (tunnelled) listener; they stay on the private one.
 	publicDeps := apiDeps
@@ -555,10 +559,11 @@ func (k fixedKeyring) OwnerPublicKey(_ context.Context, ownerID string) ([]byte,
 // authorise; everything else (messaging, uploads, ...) stays owner-only.
 var dashboardActions = map[string]bool{
 	"peer.invite": true, "peer.revoke": true, "peer.describe": true, "pairing.reject": true,
-	"peer.rename": true, "peer.tag": true, "pairing.approve": true,
+	"peer.rename": true, "peer.tag": true, "peer.autostart": true, "pairing.approve": true,
 	"invite.revoke": true, "peer.purge": true,
 	"admin.policy": true, "admin.edge": true,
 	"binding.set": true, "binding.remove": true,
+	"skill.manage": true,
 }
 
 type actionAllowlistGuard struct{ inner api.LiveGuard }

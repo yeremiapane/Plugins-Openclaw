@@ -45,6 +45,7 @@ type Store struct {
 	bindings      map[string]domain.Binding
 	ownerAgents   map[string][]domain.AgentInfo
 	peerAgents    map[string][]domain.AgentInfo
+	skillCmds     map[string]domain.SkillCommand
 }
 
 // New returns an empty in-memory store.
@@ -445,6 +446,30 @@ func (s *Store) UpdatePeerDisplayName(_ context.Context, id string, name *string
 		return fmt.Errorf("peer %s: %w", id, domain.ErrNotFound)
 	}
 	p.DisplayName = name
+	s.peers[id] = p
+	return nil
+}
+
+func (s *Store) SetPeerServiceState(_ context.Context, id string, state string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.peers[id]
+	if !ok {
+		return fmt.Errorf("peer %s: %w", id, domain.ErrNotFound)
+	}
+	p.ServiceState = state
+	s.peers[id] = p
+	return nil
+}
+
+func (s *Store) SetPeerAutostart(_ context.Context, id string, on bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.peers[id]
+	if !ok {
+		return fmt.Errorf("peer %s: %w", id, domain.ErrNotFound)
+	}
+	p.AutostartOff = !on
 	s.peers[id] = p
 	return nil
 }

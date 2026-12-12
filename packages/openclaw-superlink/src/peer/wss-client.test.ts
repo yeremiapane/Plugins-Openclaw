@@ -391,3 +391,20 @@ test("a throwing onInbound callback does not crash the connection or block later
   assert.ok(sock.parsedSent().some((m) => m["type"] === "ACK" && m["replyTo"] === "q-2"));
   conn.stop();
 });
+
+test("a wake control frame calls onWake, is not an envelope, and and is not acked", () => {
+  const sockets: FakeWebSocket[] = [];
+  const timers = new FakeTimers();
+  let woken = 0;
+  const { conn, inbound, invalid } = newConn(sockets, timers, { onWake: () => void woken++ });
+  conn.start();
+  const sock = sockets[0]!;
+  handshake(sock, new Uint8Array(16));
+  const sentBefore = sock.sent.length;
+  sock.deliver({ type: "wake", topic: "skills" });
+  assert.equal(woken, 1);
+  assert.equal(inbound.length, 0);
+  assert.equal(invalid.length, 0);
+  assert.equal(sock.sent.length, sentBefore, "a wake is never acknowledged");
+  conn.stop();
+});

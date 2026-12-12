@@ -64,6 +64,8 @@ func (f *fakePeerRepo) UpdatePeerDescription(_ context.Context, _ string, _ *str
 
 func (f *fakePeerRepo) UpdatePeerDisplayName(context.Context, string, *string) error { return nil }
 func (f *fakePeerRepo) UpdatePeerTags(context.Context, string, []string) error       { return nil }
+func (f *fakePeerRepo) SetPeerAutostart(context.Context, string, bool) error         { return nil }
+func (f *fakePeerRepo) SetPeerServiceState(context.Context, string, string) error    { return nil }
 
 var _ domain.PeerRepo = (*fakePeerRepo)(nil)
 

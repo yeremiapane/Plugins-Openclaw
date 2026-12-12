@@ -75,6 +75,10 @@ type PeerRepo interface {
 	UpdatePeerDisplayName(ctx context.Context, id string, name *string) error
 	// UpdatePeerTags replaces the owner-authored tags (nil/empty clears).
 	UpdatePeerTags(ctx context.Context, id string, tags []string) error
+	// SetPeerAutostart turns the peer's autostart service on or off.
+	SetPeerAutostart(ctx context.Context, id string, on bool) error
+	// SetPeerServiceState records what the peer reported about its own OS service.
+	SetPeerServiceState(ctx context.Context, id string, state string) error
 }
 
 // PairingRepo drives the mutual two-party pairing state machine.

@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -138,6 +139,9 @@ func newServer(c config) (*server, error) {
 		s.cookie = "__Host-sl_dash"
 	}
 	s.loadDashSettings()
+	if c.UsersFile != "" { // sessions survive a restart (e.g. an update) instead of logging everyone out
+		s.sess.restore(filepath.Join(filepath.Dir(c.UsersFile), "dashboard-sessions.json"))
+	}
 	for _, h := range c.AllowedHosts {
 		s.hosts[strings.ToLower(h)] = true
 	}

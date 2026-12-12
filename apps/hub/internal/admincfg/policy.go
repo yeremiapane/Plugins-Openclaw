@@ -69,6 +69,12 @@ type Policy struct {
 	WSSAcceptQPS             float64 `json:"wssAcceptQps"`
 	WSSAcceptBurst           int     `json:"wssAcceptBurst"`
 	OwnerLiveGuardTTL        string  `json:"ownerLiveGuardTtl"`
+	// Empty means "keep the environment value" so documents saved before these
+	// fields existed still load.
+	SkillMaxReadBytes int    `json:"skillMaxReadBytes"`
+	SkillPollFallback string `json:"skillPollFallback"`
+	BindingsMode      string `json:"bindingsMode"` // "strict" | "open"
+	SkillWrite        string `json:"skillWrite"`   // "on" | "off"
 }
 
 // PolicyFrom copies the operational fields of cfg. Secrets and listen
@@ -91,7 +97,24 @@ func PolicyFrom(c config.Config) Policy {
 		WSSMaxConnections: c.WSSMaxConnections, WSSMaxConnPerIP: c.WSSMaxConnPerIP,
 		WSSAcceptQPS: c.WSSAcceptQPS, WSSAcceptBurst: c.WSSAcceptBurst,
 		OwnerLiveGuardTTL: d(c.OwnerLiveGuardTTL),
+		SkillMaxReadBytes: c.SkillMaxReadBytes, SkillPollFallback: optDur(c.SkillPollFallback),
+		BindingsMode: bindingsMode(c.BindingsStrict),
+		SkillWrite:   map[bool]string{true: "on", false: "off"}[c.SkillWrite],
 	}
+}
+
+func optDur(v time.Duration) string {
+	if v <= 0 {
+		return ""
+	}
+	return v.String()
+}
+
+func bindingsMode(strict bool) string {
+	if strict {
+		return "strict"
+	}
+	return "open"
 }
 
 // ApplyPolicy returns a copy of base with the operational fields replaced by
@@ -186,6 +209,30 @@ func ApplyPolicy(base config.Config, p Policy) (config.Config, error) {
 	}
 	if out.OwnerLiveGuardTTL, err = durBetween("ownerLiveGuardTtl", p.OwnerLiveGuardTTL, minLiveGuard, maxLiveGuard); err != nil {
 		return base, err
+	}
+	if p.SkillMaxReadBytes != 0 {
+		if out.SkillMaxReadBytes, err = intBetween("skillMaxReadBytes", p.SkillMaxReadBytes, 4096, 1<<20); err != nil {
+			return base, err
+		}
+	}
+	if strings.TrimSpace(p.SkillPollFallback) != "" {
+		if out.SkillPollFallback, err = durBetween("skillPollFallback", p.SkillPollFallback, 5*time.Second, 10*time.Minute); err != nil {
+			return base, err
+		}
+	}
+	if strings.TrimSpace(p.BindingsMode) != "" {
+		mode, err := oneOf("bindingsMode", p.BindingsMode, "strict", "open")
+		if err != nil {
+			return base, err
+		}
+		out.BindingsStrict = mode == "strict"
+	}
+	if strings.TrimSpace(p.SkillWrite) != "" {
+		mode, err := oneOf("skillWrite", p.SkillWrite, "on", "off")
+		if err != nil {
+			return base, err
+		}
+		out.SkillWrite = mode == "on"
 	}
 	return out, nil
 }

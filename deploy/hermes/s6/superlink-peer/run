@@ -1,0 +1,3 @@
+#!/command/with-contenv sh
+# SuperLink peer, supervised so it survives container restarts.
+exec /opt/data/start-peer.sh

@@ -279,11 +279,20 @@ function PolicyForm({ onSaved }) {
           <div className="grid">
             {group.fields.map((field) => (
               <Field key={field[0]} label={field[1]}>
-                <input
-                  value={values[field[0]] || ''}
-                  maxLength={32}
-                  onChange={(event) => setValues((current) => ({ ...current, [field[0]]: event.target.value }))}
-                />
+                {field[4] ? (
+                  <select
+                    value={values[field[0]] || field[4][0]}
+                    onChange={(event) => setValues((current) => ({ ...current, [field[0]]: event.target.value }))}
+                  >
+                    {field[4].map((opt) => <option key={opt} value={opt}>{opt === 'strict' ? 'strict (tanpa binding = ditolak)' : opt === 'open' ? 'open (tanpa binding = diizinkan)' : opt}</option>)}
+                  </select>
+                ) : (
+                  <input
+                    value={values[field[0]] || ''}
+                    maxLength={32}
+                    onChange={(event) => setValues((current) => ({ ...current, [field[0]]: event.target.value }))}
+                  />
+                )}
               </Field>
             ))}
           </div>

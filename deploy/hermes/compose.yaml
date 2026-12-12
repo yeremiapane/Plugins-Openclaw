@@ -1,0 +1,40 @@
+# Hermes agent + SuperLink peer, as one service. Run from this folder:
+#   A2A_BEARER_TOKEN=<token> docker compose up -d
+# (or put A2A_BEARER_TOKEN in deploy/hermes/.env, which is not committed).
+#
+# Why the extra mounts:
+# - wa-bridge: the WhatsApp bridge's node_modules lives on a Docker volume. Read from a Windows/macOS bind mount it takes
+#   ~11 s to start, longer than the 15 s the gateway waits, so WhatsApp never connects. cont-init.d/20-wa-bridge.sh fills it.
+# - s6/superlink-peer: registers the peer as a supervised service, so it starts with the container and is restarted if it dies.
+#   The peer itself (plugin, config, start-peer.sh) stays in /opt/data, i.e. in HERMES_DATA.
+name: hermes
+services:
+  hermes:
+    image: nousresearch/hermes-agent@sha256:bc79a80fc9cb97521f4380c5d5b2ad88e2469e50fc1d5027339bbb42cc206854
+    container_name: hermes-a2a-test
+    command: ["gateway", "run"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9900:9900"
+    environment:
+      A2A_BEARER_TOKEN: ${A2A_BEARER_TOKEN:?set A2A_BEARER_TOKEN (the agent's A2A bearer)}
+      A2A_HOST: 0.0.0.0
+      A2A_ALLOW_ALL_USERS: "true"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ${HERMES_DATA:-D:/hermes-data}:/opt/data
+      - wa-bridge:/opt/wa-bridge
+      - ./cont-init.d/20-wa-bridge.sh:/etc/cont-init.d/20-wa-bridge.sh:ro
+      - ./s6/superlink-peer/type:/etc/s6-overlay/s6-rc.d/superlink-peer/type:ro
+      - ./s6/superlink-peer/run:/etc/s6-overlay/s6-rc.d/superlink-peer/run:ro
+      - ./s6/contents-superlink-peer:/etc/s6-overlay/s6-rc.d/user/contents.d/superlink-peer:ro
+    networks: [default, superlink_internal]
+
+volumes:
+  wa-bridge:
+
+networks:
+  superlink_internal:
+    external: true
+    name: deploy_superlink_internal

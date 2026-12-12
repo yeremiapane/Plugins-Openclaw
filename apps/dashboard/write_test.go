@@ -307,3 +307,24 @@ func TestTagsAreSentAsArray(t *testing.T) {
 		t.Fatalf("newline in name = %d", w.Code)
 	}
 }
+
+func TestAutostartIsSentAsBool(t *testing.T) {
+	hub, calls := writeHub(t, 200, "{}")
+	s, _ := writeServer(t, hub.URL)
+	ck, csrf := login(t, s)
+	for val, want := range map[string]string{"on": "true", "off": "false"} {
+		before := len(*calls)
+		if w := post(s, "/api/hub/peers/p1/autostart", `{"autostart":"`+val+`"}`, csrf, ck, true); w.Code != 200 {
+			t.Fatalf("%s: code %d", val, w.Code)
+		}
+		if got := string((*calls)[before].body["autostart"]); got != want {
+			t.Fatalf("%s sent as %s, want %s", val, got, want)
+		}
+	}
+	n := len(*calls)
+	for _, bad := range []string{`{"autostart":""}`, `{"autostart":"maybe"}`, `{"autostart":"true"}`, `{}`} {
+		if w := post(s, "/api/hub/peers/p1/autostart", bad, csrf, ck, true); w.Code != 400 || len(*calls) != n {
+			t.Fatalf("%s = %d, hub calls %d", bad, w.Code, len(*calls))
+		}
+	}
+}

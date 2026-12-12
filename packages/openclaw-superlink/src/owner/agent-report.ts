@@ -1,5 +1,8 @@
 import type { ReportedAgent } from "../hub-client/types.js";
 import type { BackgroundService } from "../sdk/adapter.js";
+import { scanSkillsDir, type FsLike, nodeFs } from "../inventory/skills.js";
+import { join } from "node:path";
+import { readFileSync } from "node:fs";
 
 const OWNER_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const REPORT_INTERVAL_MS = 10 * 60_000;
@@ -10,33 +13,84 @@ const REPORT_INTERVAL_MS = 10 * 60_000;
  * drop anything the Hub would reject, so one odd entry cannot hide the rest.
  */
 export function agentsFromConfig(config: unknown): ReportedAgent[] {
+  return agentEntriesFromConfig(config).map(({ id, name }) => ({ id, name }));
+}
+
+interface AgentEntry {
+  id: string;
+  name: string;
+  workspace?: string;
+}
+
+export function agentEntriesFromConfig(config: unknown): AgentEntry[] {
   const agents = (config as { agents?: unknown } | null | undefined)?.agents;
   if (typeof agents !== "object" || agents === null) return [];
   const { list, entries } = agents as { list?: unknown; entries?: unknown };
-  const found: Array<{ id: unknown; name: unknown }> = [];
+  const found: Array<{ id: unknown; name: unknown; workspace?: unknown }> = [];
   if (Array.isArray(list)) {
     for (const a of list) {
-      if (typeof a === "object" && a !== null) found.push({ id: (a as { id?: unknown }).id, name: (a as { name?: unknown }).name });
+      if (typeof a === "object" && a !== null) {
+        const r = a as { id?: unknown; name?: unknown; workspace?: unknown };
+        found.push({ id: r.id, name: r.name, workspace: r.workspace });
+      }
     }
   }
   if (typeof entries === "object" && entries !== null && !Array.isArray(entries)) {
     for (const [id, v] of Object.entries(entries)) {
-      found.push({ id, name: typeof v === "object" && v !== null ? (v as { name?: unknown }).name : undefined });
+      const r = typeof v === "object" && v !== null ? (v as { name?: unknown; workspace?: unknown }) : {};
+      found.push({ id, name: r.name, workspace: r.workspace });
     }
   }
-  const out = new Map<string, ReportedAgent>();
+  const out = new Map<string, AgentEntry>();
   for (const f of found) {
     if (typeof f.id !== "string") continue;
     const id = f.id.trim().toLowerCase();
     if (!OWNER_ID_RE.test(id) || out.has(id)) continue;
     const name = typeof f.name === "string" ? f.name.trim().slice(0, 80) : "";
-    out.set(id, { id, name });
+    const workspace = typeof f.workspace === "string" && f.workspace !== "" ? f.workspace : undefined;
+    out.set(id, workspace === undefined ? { id, name } : { id, name, workspace });
   }
   return [...out.values()].slice(0, 50);
 }
 
+/** Skills the host enables for every agent (`skills.entries.<name>.enabled: true`). Names only. */
+export function enabledSkillNames(config: unknown): string[] {
+  const entries = (config as { skills?: { entries?: unknown } } | null | undefined)?.skills?.entries;
+  if (typeof entries !== "object" || entries === null) return [];
+  return Object.entries(entries)
+    .filter(([, v]) => typeof v === "object" && v !== null && (v as { enabled?: unknown }).enabled === true)
+    .map(([k]) => k.slice(0, 80))
+    .slice(0, 60);
+}
+
+/** Agents from the host config, each with its workspace skills and the globally enabled ones. */
+export async function collectOwnerAgents(config: unknown, fs: FsLike = nodeFs): Promise<ReportedAgent[]> {
+  const global = enabledSkillNames(config);
+  const out: ReportedAgent[] = [];
+  for (const e of agentEntriesFromConfig(config)) {
+    const skills = e.workspace === undefined ? [] : await scanSkillsDir(join(e.workspace, "skills"), fs);
+    const known = new Set(skills.map((s) => s.name));
+    for (const g of global) if (!known.has(g)) skills.push({ name: g });
+    out.push({ id: e.id, name: e.name, ...(skills.length > 0 ? { skills: skills.slice(0, 100) } : {}) });
+  }
+  return out;
+}
+
+/** The settings file as it is now (agents can be added or removed while the gateway runs); the start-up snapshot if it cannot be read. */
+export function freshConfig(file: string | undefined, snapshot: unknown): unknown {
+  if (file === undefined) return snapshot;
+  try {
+    return JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, "")) as unknown;
+  } catch {
+    return snapshot;
+  }
+}
+
 export interface OwnerAgentReporterDeps {
-  hub: { reportOwnerAgents(agents: readonly ReportedAgent[]): Promise<unknown> };
+  /** openclaw.json: re-read on every report so agents added or deleted since start-up show up. */
+  configFile?: string;
+  hub: { reportOwnerAgents(agents: readonly ReportedAgent[], runtime?: "openclaw"): Promise<unknown> };
+  fs?: FsLike;
   log?: (line: string) => void;
   intervalMs?: number;
 }
@@ -54,9 +108,9 @@ export class OwnerAgentReporter implements BackgroundService {
 
   async reportOnce(): Promise<void> {
     try {
-      const agents = agentsFromConfig(this.#config);
+      const agents = await collectOwnerAgents(freshConfig(this.#d.configFile, this.#config), this.#d.fs);
       if (agents.length === 0) return;
-      await this.#d.hub.reportOwnerAgents(agents);
+      await this.#d.hub.reportOwnerAgents(agents, "openclaw");
     } catch (err) {
       this.#d.log?.(`agent report skipped: ${err instanceof Error ? err.message : "unknown error"}`);
     }

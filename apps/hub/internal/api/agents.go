@@ -7,7 +7,10 @@ import (
 )
 
 type reportAgentsRequest struct {
-	Agents []domain.AgentInfo `json:"agents"`
+	// Runtime attributes the whole list. Owner reports default to openclaw
+	// (older plugins send none); peer reports may leave it empty.
+	Runtime string             `json:"runtime"`
+	Agents  []domain.AgentInfo `json:"agents"`
 }
 
 // handleOwnerReportAgents replaces the calling owner's reported agent list.
@@ -17,12 +20,23 @@ func (rt *Router) handleOwnerReportAgents(w http.ResponseWriter, r *http.Request
 		writeError(w, err)
 		return
 	}
+	runtime := req.Runtime
+	if runtime == "" {
+		runtime = "openclaw"
+	}
+	if !domain.ValidRuntime(runtime) {
+		writeProblem(w, http.StatusBadRequest)
+		return
+	}
 	list, ok := domain.NormalizeAgents(req.Agents, true)
 	if !ok {
 		writeProblem(w, http.StatusBadRequest)
 		return
 	}
-	if err := rt.agents.ReplaceOwnerAgents(r.Context(), sessionOwner(r), list); err != nil {
+	for i := range list {
+		list[i].Runtime = runtime
+	}
+	if err := rt.agents.ReplaceOwnerAgents(r.Context(), sessionOwner(r), runtime, list); err != nil {
 		writeError(w, err)
 		return
 	}
@@ -43,10 +57,25 @@ func (rt *Router) handlePeerReportAgents(w http.ResponseWriter, r *http.Request)
 		writeError(w, err)
 		return
 	}
+	if req.Runtime != "" && !domain.ValidRuntime(req.Runtime) {
+		writeProblem(w, http.StatusBadRequest)
+		return
+	}
 	list, ok := domain.NormalizeAgents(req.Agents, false)
 	if !ok {
 		writeProblem(w, http.StatusBadRequest)
 		return
+	}
+	for i := range list {
+		// A peer host may carry several runtimes at once (e.g. Hermes plus Claude Code),
+		// so each agent may name its own; the request-level runtime is the default.
+		if list[i].Runtime == "" {
+			list[i].Runtime = req.Runtime
+		}
+		if list[i].Runtime != "" && !domain.ValidRuntime(list[i].Runtime) {
+			writeProblem(w, http.StatusBadRequest)
+			return
+		}
 	}
 	if err := rt.agents.ReplacePeerAgents(r.Context(), peerID, list); err != nil {
 		writeError(w, err)

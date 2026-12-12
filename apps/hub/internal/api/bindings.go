@@ -43,7 +43,7 @@ func (rt *Router) agentAllowed(w http.ResponseWriter, r *http.Request, agentID, 
 	}
 	owner := sessionOwner(r)
 	all, err := rt.bindings.ListBindings(r.Context(), owner)
-	if err == nil && len(all) == 0 && !rt.bindingsStrict {
+	if err == nil && len(all) == 0 && !rt.strictBindings() {
 		return true
 	}
 	ok := false
@@ -63,7 +63,7 @@ func (rt *Router) handleListBindings(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"bindings": list, "strict": rt.bindingsStrict})
+	writeJSON(w, http.StatusOK, map[string]any{"bindings": list, "strict": rt.strictBindings()})
 }
 
 func (rt *Router) bindingMutation(w http.ResponseWriter, r *http.Request, action string) (peerID, agentID string, ok bool) {

@@ -71,11 +71,16 @@ type Peer struct {
 	Description *string `json:"description,omitempty"`
 	// DisplayName and Tags are owner-authored too (the peer's own Label is
 	// self-asserted). nil/empty means unset.
-	DisplayName *string    `json:"displayName,omitempty"`
-	Tags        []string   `json:"tags,omitempty"`
-	RevokedAt   *time.Time `json:"revokedAt,omitempty"`
-	LastSeenAt  *time.Time `json:"lastSeenAt,omitempty"`
-	CreatedAt   time.Time  `json:"createdAt"`
+	DisplayName *string  `json:"displayName,omitempty"`
+	Tags        []string `json:"tags,omitempty"`
+	// AutostartOff is the owner's switch for the peer's OS service; the zero
+	// value (false) means autostart is ON, which is the default.
+	AutostartOff bool `json:"autostartOff,omitempty"`
+	// ServiceState is what the peer itself last reported about its OS service.
+	ServiceState string     `json:"serviceState,omitempty"`
+	RevokedAt    *time.Time `json:"revokedAt,omitempty"`
+	LastSeenAt   *time.Time `json:"lastSeenAt,omitempty"`
+	CreatedAt    time.Time  `json:"createdAt"`
 }
 
 // Pairing is the mutual two-party enrollment record (docs/02 section 12).

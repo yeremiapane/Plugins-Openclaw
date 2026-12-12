@@ -28,6 +28,8 @@ import { registerAttachTool, type PeerAttachmentUploader } from "./peer/attach-t
 import type { OpenClawHost } from "./sdk/adapter.js";
 import { createOpenClawHost } from "./sdk/openclaw-binding.js";
 import { OwnerAgentReporter } from "./owner/agent-report.js";
+import { OwnerSkillExecutor } from "./owner/skill-exec.js";
+import { writeOverride } from "./inventory/executor.js";
 import type { OpenClawPluginApi, OpenClawPluginEntry } from "./sdk/openclaw-host-types.js";
 
 export const PLUGIN_ID = "openclaw-superlink";
@@ -132,7 +134,12 @@ export function activate(host: OpenClawHost, env: Env = process.env): SuperlinkR
   const role = resolveSuperlinkRole(env);
   if (role === "owner") {
     const { conversations, commands, wssConfig } = wireOwner(env);
-    host.services.registerService(new OwnerAgentReporter({ hub: ownerHub(env), log: (l) => console.warn(`superlink: ${l}`) }));
+    const ownerReporter = new OwnerAgentReporter({ hub: ownerHub(env), ...((env["OPENCLAW_SUPERLINK_CONFIG_FILE"] ?? env["OPENCLAW_CONFIG_PATH"]) ? { configFile: (env["OPENCLAW_SUPERLINK_CONFIG_FILE"] ?? env["OPENCLAW_CONFIG_PATH"])! } : {}), log: (l) => console.warn(`superlink: ${l}`) });
+    host.services.registerService(ownerReporter);
+    // Changing skills follows the Hub's admin setting; OPENCLAW_SUPERLINK_SKILL_WRITE=0 vetoes it on this machine.
+    host.services.registerService(
+      new OwnerSkillExecutor({ hub: ownerHub(env), log: (l) => console.warn(`superlink: ${l}`), ...writeOverride(env), ...((env["OPENCLAW_CONFIG_PATH"] ?? env["OPENCLAW_SUPERLINK_CONFIG_FILE"]) ? { configFile: (env["OPENCLAW_SUPERLINK_CONFIG_FILE"] ?? env["OPENCLAW_CONFIG_PATH"])! } : {}), afterWrite: () => ownerReporter.reportOnce() }),
+    );
     const tracker = new ConversationTracker();
     registerAskTool(host, conversations, wssConfig, tracker);
     registerPeersTool(host, commands);

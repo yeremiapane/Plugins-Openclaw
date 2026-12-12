@@ -35,6 +35,7 @@ const (
 	actionPeerDescribe     = "peer.describe"
 	actionPeerRename       = "peer.rename"
 	actionPeerTag          = "peer.tag"
+	actionPeerAutostart    = "peer.autostart"
 )
 
 const (
@@ -458,15 +459,17 @@ func (rt *Router) handleGetPairing(w http.ResponseWriter, r *http.Request) {
 }
 
 type peerView struct {
-	ID          string            `json:"id"`
-	Label       string            `json:"label"`
-	Status      domain.PeerStatus `json:"status"`
-	Description string            `json:"description,omitempty"`
-	DisplayName string            `json:"displayName,omitempty"`
-	Tags        []string          `json:"tags,omitempty"`
-	LastSeenAt  *time.Time        `json:"lastSeenAt,omitempty"`
-	RevokedAt   *time.Time        `json:"revokedAt,omitempty"`
-	CreatedAt   time.Time         `json:"createdAt"`
+	ID           string            `json:"id"`
+	Label        string            `json:"label"`
+	Status       domain.PeerStatus `json:"status"`
+	Description  string            `json:"description,omitempty"`
+	DisplayName  string            `json:"displayName,omitempty"`
+	Tags         []string          `json:"tags,omitempty"`
+	Autostart    bool              `json:"autostart"`
+	ServiceState string            `json:"serviceState,omitempty"`
+	LastSeenAt   *time.Time        `json:"lastSeenAt,omitempty"`
+	RevokedAt    *time.Time        `json:"revokedAt,omitempty"`
+	CreatedAt    time.Time         `json:"createdAt"`
 }
 
 func toPeerView(p domain.Peer) peerView {
@@ -485,6 +488,8 @@ func toPeerView(p domain.Peer) peerView {
 		v.DisplayName = *p.DisplayName
 	}
 	v.Tags = p.Tags
+	v.Autostart = !p.AutostartOff
+	v.ServiceState = p.ServiceState
 	return v
 }
 
@@ -584,6 +589,40 @@ type renamePeerRequest struct {
 	LiveGuard   auth.GuardProof `json:"liveGuard"`
 }
 
+type serviceStateRequest struct {
+	State string `json:"state"`
+}
+
+// handlePeerServiceState lets a peer report what its own OS service looks like. Only a fixed set of words is stored.
+func (rt *Router) handlePeerServiceState(w http.ResponseWriter, r *http.Request) {
+	peerID, err := rt.peerAuth.Authenticate(r)
+	if err != nil {
+		writeProblem(w, http.StatusUnauthorized)
+		return
+	}
+	var req serviceStateRequest
+	if err := rt.decodeJSON(w, r, &req); err != nil {
+		writeError(w, err)
+		return
+	}
+	switch req.State {
+	case "installed", "removed", "unavailable", "error":
+	default:
+		writeProblem(w, http.StatusBadRequest)
+		return
+	}
+	if err := rt.enroll.SetPeerServiceState(r.Context(), peerID, req.State); err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+type autostartPeerRequest struct {
+	Autostart *bool           `json:"autostart"`
+	LiveGuard auth.GuardProof `json:"liveGuard"`
+}
+
 type tagPeerRequest struct {
 	Tags      []string        `json:"tags"`
 	LiveGuard auth.GuardProof `json:"liveGuard"`
@@ -657,6 +696,29 @@ func (rt *Router) handleUpdatePeerTags(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, toPeerView(updated))
 }
 
+// handleSetPeerAutostart switches the peer's OS-service autostart on or off.
+func (rt *Router) handleSetPeerAutostart(w http.ResponseWriter, r *http.Request) {
+	var req autostartPeerRequest
+	if err := rt.decodeJSON(w, r, &req); err != nil {
+		writeError(w, err)
+		return
+	}
+	peerID := r.PathValue("peer_id")
+	if !validID(peerID) || req.Autostart == nil {
+		writeProblem(w, http.StatusBadRequest)
+		return
+	}
+	if !rt.ownedPeerGuarded(w, r, peerID, actionPeerAutostart, req.LiveGuard) {
+		return
+	}
+	updated, err := rt.enroll.SetPeerAutostart(r.Context(), peerID, *req.Autostart)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toPeerView(updated))
+}
+
 type initiateRequest struct {
 	PeerID      string                     `json:"peerId"`
 	Question    string                     `json:"question"`
@@ -689,7 +751,7 @@ func (rt *Router) handleInitiate(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusForbidden)
 		return
 	}
-	if req.AgentID != "" || (rt.bindingsStrict && rt.bindings != nil) {
+	if req.AgentID != "" || (rt.strictBindings() && rt.bindings != nil) {
 		if !domain.ValidAgentID(req.AgentID) {
 			writeProblem(w, http.StatusBadRequest)
 			return
@@ -739,7 +801,7 @@ func (rt *Router) handleAsk(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusForbidden)
 		return
 	}
-	if req.AgentID != "" || (rt.bindingsStrict && rt.bindings != nil) {
+	if req.AgentID != "" || (rt.strictBindings() && rt.bindings != nil) {
 		if rt.conversations == nil || !domain.ValidAgentID(req.AgentID) {
 			writeProblem(w, http.StatusBadRequest)
 			return

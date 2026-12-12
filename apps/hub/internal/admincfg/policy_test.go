@@ -145,3 +145,78 @@ func TestLongLifetimeBounds(t *testing.T) {
 		}
 	}
 }
+
+func TestSkillAndBindingPolicy(t *testing.T) {
+	base := config.Config{BindingsStrict: true, SkillMaxReadBytes: 131072, SkillPollFallback: time.Minute}
+	p := PolicyFrom(base)
+	if p.BindingsMode != "strict" {
+		t.Fatalf("mode %q", p.BindingsMode)
+	}
+	// Fields absent from an older document keep the environment values.
+	got, err := ApplyPolicy(base, Policy{
+		LogLevel: "info", LogFormat: "json", InviteTTL: "1h", PairingTTL: "1h", EnrollChallengeTTL: "2m", EnrollGrantTTL: "5m",
+		ConversationIdleTTL: "1h", ClarificationTimeout: "1h", TurnTimeout: "5m", MaxMessageBytes: 65536, MaxMessageBodyBytes: 4096,
+		PeerQPS: 5, PeerBurst: 10, PeerMaxConcurrentTurns: 4, PeerDailyRequestCap: 100,
+		DeliveryRetryBaseBackoff: "1s", DeliveryRetryMaxBackoff: "1m", DeliveryMaxAttempts: 5, DeliveryAckTimeout: "10s",
+		WSSReadTimeout: "1m", WSSWriteTimeout: "10s", WSSPingInterval: "20s", WSSHandshakeTimeout: "10s",
+		WSSMaxConnections: 100, WSSMaxConnPerIP: 10, WSSAcceptQPS: 5, WSSAcceptBurst: 10, OwnerLiveGuardTTL: "2m",
+	})
+	if err != nil || !got.BindingsStrict || got.SkillMaxReadBytes != 131072 {
+		t.Fatalf("legacy doc: %v %+v", err, got)
+	}
+	p2 := PolicyFrom(got)
+	p2.BindingsMode, p2.SkillMaxReadBytes, p2.SkillPollFallback = "open", 1<<20, "30s"
+	got, err = ApplyPolicy(got, p2)
+	if err != nil || got.BindingsStrict || got.SkillMaxReadBytes != 1<<20 || got.SkillPollFallback != 30*time.Second {
+		t.Fatalf("open: %v %+v", err, got)
+	}
+	for _, bad := range []Policy{{BindingsMode: "loose"}, {SkillMaxReadBytes: 10}, {SkillPollFallback: "1s"}} {
+		q := p2
+		if bad.BindingsMode != "" {
+			q.BindingsMode = bad.BindingsMode
+		}
+		if bad.SkillMaxReadBytes != 0 {
+			q.SkillMaxReadBytes = bad.SkillMaxReadBytes
+		}
+		if bad.SkillPollFallback != "" {
+			q.SkillPollFallback = bad.SkillPollFallback
+		}
+		if _, err := ApplyPolicy(got, q); err == nil {
+			t.Fatalf("accepted %+v", bad)
+		}
+	}
+}
+
+func TestSkillWritePolicy(t *testing.T) {
+	base := config.Config{SkillWrite: true}
+	if PolicyFrom(base).SkillWrite != "on" {
+		t.Fatal("not on")
+	}
+	// An older document without the field keeps the environment value.
+	legacy, err := ApplyPolicy(base, validBase())
+	if err != nil || !legacy.SkillWrite {
+		t.Fatalf("legacy: %v %+v", err, legacy)
+	}
+	off := validBase()
+	off.SkillWrite = "off"
+	got, err := ApplyPolicy(base, off)
+	if err != nil || got.SkillWrite {
+		t.Fatalf("off: %v %+v", err, got)
+	}
+	bad := validBase()
+	bad.SkillWrite = "maybe"
+	if _, err := ApplyPolicy(base, bad); err == nil {
+		t.Fatal("accepted maybe")
+	}
+}
+
+func validBase() Policy {
+	return Policy{
+		LogLevel: "info", LogFormat: "json", InviteTTL: "1h", PairingTTL: "1h", EnrollChallengeTTL: "2m", EnrollGrantTTL: "5m",
+		ConversationIdleTTL: "1h", ClarificationTimeout: "1h", TurnTimeout: "5m", MaxMessageBytes: 65536, MaxMessageBodyBytes: 4096,
+		PeerQPS: 5, PeerBurst: 10, PeerMaxConcurrentTurns: 4, PeerDailyRequestCap: 100,
+		DeliveryRetryBaseBackoff: "1s", DeliveryRetryMaxBackoff: "1m", DeliveryMaxAttempts: 5, DeliveryAckTimeout: "10s",
+		WSSReadTimeout: "1m", WSSWriteTimeout: "10s", WSSPingInterval: "20s", WSSHandshakeTimeout: "10s",
+		WSSMaxConnections: 100, WSSMaxConnPerIP: 10, WSSAcceptQPS: 5, WSSAcceptBurst: 10, OwnerLiveGuardTTL: "2m",
+	}
+}

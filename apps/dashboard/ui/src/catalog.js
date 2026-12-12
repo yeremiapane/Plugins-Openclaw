@@ -66,4 +66,8 @@ export const POLICY_FIELDS = [
   ['wssAcceptQps', 'WSS QPS terima', (c) => (c.wss || {}).acceptQps, 'WebSocket'],
   ['wssAcceptBurst', 'WSS burst terima', (c) => (c.wss || {}).acceptBurst, 'WebSocket'],
   ['ownerLiveGuardTtl', 'Masa live-guard', (c) => (c.owner || {}).liveGuardTtl, 'Live-guard'],
+  ['skillMaxReadBytes', 'Batas baca skill (byte, 4096–1048576)', (c) => (c.skills || {}).maxReadBytes, 'Skill'],
+  ['skillPollFallback', 'Polling cadangan eksekutor skill (5s–10m)', (c) => (c.skills || {}).pollFallback, 'Skill'],
+  ['skillWrite', 'Kelola skill dari dashboard (tambah, ubah, hapus, pasang)', (c) => (c.skills || {}).write, 'Skill', ['on', 'off']],
+  ['bindingsMode', 'Mode binding agent', (c) => (c.bindings || {}).mode, 'Akses agent', ['strict', 'open']],
 ]
