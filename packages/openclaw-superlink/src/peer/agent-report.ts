@@ -1,4 +1,5 @@
 import type { KeyObject } from "node:crypto";
+import { commandOnPath, runtimeProgram } from "../inventory/bin.js";
 import { scanSkillsDir } from "../inventory/skills.js";
 import type { AgentRuntime, ReportedAgent, ReportedSkill } from "../hub-client/types.js";
 
@@ -48,6 +49,8 @@ export interface PeerAgentReporterDeps {
     reportPeerAgents(p: { peerId: string; privateKey: KeyObject; agents: readonly ReportedAgent[]; runtime?: AgentRuntime }): Promise<unknown>;
   };
   runtime?: AgentRuntime;
+  /** PATH used to decide whether `runtime`'s program is installed. Defaults to process.env. */
+  env?: { PATH?: string | undefined; Path?: string | undefined; PATHEXT?: string | undefined };
   /** Extra agents from this machine (e.g. Claude Code / Codex inventory), sent in the same report. */
   /** Directory of `<skill>/SKILL.md` (optionally one category level deep) to list on the card agent. */
   skillsDir?: string;
@@ -64,6 +67,7 @@ export interface PeerAgentReporterDeps {
  */
 export class PeerAgentReporter {
   #timer: ReturnType<typeof setInterval> | undefined;
+  #notedMissing = false;
   readonly #d: PeerAgentReporterDeps;
 
   constructor(deps: PeerAgentReporterDeps) {
@@ -72,19 +76,32 @@ export class PeerAgentReporter {
 
   async reportOnce(): Promise<void> {
     const f = this.#d.fetch ?? fetch;
+    const env = this.#d.env ?? process.env;
+    const program = this.#d.runtime === undefined ? undefined : runtimeProgram(this.#d.runtime);
+    const present = program === undefined || commandOnPath(program, env);
     try {
       let agents: ReportedAgent[] = [];
-      try {
-        const res = await f(this.#d.a2aBaseUrl.replace(/\/+$/, "") + CARD_PATH, {
-          headers: { Authorization: `Bearer ${this.#d.bearer}`, Accept: "application/json" },
-          signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-        });
-        if (!res.ok) throw new Error(`agent card HTTP ${res.status}`);
-        agents = agentsFromCard(await res.json());
-        if (agents.length === 0) throw new Error("agent card has no usable name");
-      } catch (e) {
-        // A host peer with only Claude/Codex has no A2A agent; its inventory is still worth reporting.
-        if (this.#d.extraAgents === undefined) throw e;
+      if (!present) {
+        // An A2A card is not an agent when the runtime's own program is absent.
+        // Report an empty list so a previously shown agent is removed.
+        if (!this.#notedMissing) {
+          this.#notedMissing = true;
+          this.#d.log?.(`${this.#d.runtime} is not installed; no agent reported`);
+        }
+      } else {
+        this.#notedMissing = false;
+        try {
+          const res = await f(this.#d.a2aBaseUrl.replace(/\/+$/, "") + CARD_PATH, {
+            headers: { Authorization: `Bearer ${this.#d.bearer}`, Accept: "application/json" },
+            signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+          });
+          if (!res.ok) throw new Error(`agent card HTTP ${res.status}`);
+          agents = agentsFromCard(await res.json());
+          if (agents.length === 0) throw new Error("agent card has no usable name");
+        } catch (e) {
+          // A host peer with only Claude/Codex has no A2A agent; its inventory is still worth reporting.
+          if (this.#d.extraAgents === undefined) throw e;
+        }
       }
       if (this.#d.skillsDir !== undefined && agents[0] !== undefined) {
         const found = await scanSkillsDir(this.#d.skillsDir);

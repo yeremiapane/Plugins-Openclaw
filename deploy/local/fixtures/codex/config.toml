@@ -1,0 +1,7 @@
+model_provider = "openai"
+model = "gpt-5"
+model_reasoning_effort = "medium"
+model_reasoning_summary = "auto"
+model_verbosity = "medium"
+approval_policy = "on-request"
+sandbox_mode = "workspace-write"

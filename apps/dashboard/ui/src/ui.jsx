@@ -25,10 +25,10 @@ export function Pending({ label }) {
   )
 }
 
-export function Skeleton({ rows = 6, cols = 4 }) {
+export function Skeleton({ rows = 6, cols = 4, label = 'Memuat data…' }) {
   return (
     <div className="skeleton" aria-busy="true" aria-live="polite">
-      <p className="sr">Memuat data…</p>
+      <p className="pending" role="status"><span className="spin" aria-hidden="true" /><span>{label}</span></p>
       {Array.from({ length: rows }, (_, row) => (
         <div className="skel-row" key={row}>
           {Array.from({ length: cols }, (_, col) => (
@@ -38,6 +38,21 @@ export function Skeleton({ rows = 6, cols = 4 }) {
       ))}
     </div>
   )
+}
+
+// A fetch is either still running or it failed. An empty list is a third state,
+// shown by the caller once loading is false and error is empty.
+export function LoadGate({ loading, error, onRetry, rows = 6, cols = 4, label }) {
+  if (error) {
+    return (
+      <div className="load-fail" role="alert">
+        <p className="note err">Gagal memuat: {error}</p>
+        {onRetry ? <button type="button" className="ghost" onClick={onRetry}>Muat ulang</button> : null}
+      </div>
+    )
+  }
+  if (loading) return <Skeleton rows={rows} cols={cols} label={label} />
+  return null
 }
 
 const MIN_W = 320

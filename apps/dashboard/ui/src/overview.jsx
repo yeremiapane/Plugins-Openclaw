@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { fmt } from './api.js'
 import { SOURCES, loadOne, mergeEntries, tally, toEntry } from './integrate.js'
 import { LogList } from './logs.jsx'
-import { Pending, useDash } from './ui.jsx'
+import { LoadGate, Pending, useDash } from './ui.jsx'
 
 function count(rows, pred) {
   return rows.reduce((total, row) => total + (pred(row) ? 1 : 0), 0)
@@ -20,9 +20,11 @@ export function OverviewPanel({ onNavigate, onOpenPeer }) {
   const [pack, setPack] = useState(null)
   const [at, setAt] = useState('')
   const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState('')
 
   const load = useCallback(() => {
     setBusy(true)
+    setFailed('')
     return Promise.all([
       loadOne(client, 'hub/peers', 'peers', 25),
       loadOne(client, 'hub/pairings', 'pairings', 25),
@@ -33,11 +35,12 @@ export function OverviewPanel({ onNavigate, onOpenPeer }) {
     ]).then(([peers, pairings, invites, conversations, deliveries, audit]) => {
       setPack({ peers, pairings, invites, conversations, deliveries, audit })
       setAt(new Date().toISOString())
-    }).finally(() => setBusy(false))
+    }).catch((error) => setFailed(error.message || 'Gagal mengumpulkan metrik')).finally(() => setBusy(false))
   }, [client])
 
   useEffect(() => { load() }, [load])
 
+  if (!pack && failed && !busy) return <LoadGate error={failed} onRetry={load} label="Mengumpulkan metrik…" />
   if (!pack) return <Pending label="Mengumpulkan metrik dari peer, pengiriman, dan audit…" />
 
   const activePeers = count(pack.peers.rows, (row) => row.status === 'active')

@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState } from 'react'
 import { fmt } from './api.js'
 import { TABS } from './catalog.js'
-import { Modal, Pending, Pill, Skeleton, useDash } from './ui.jsx'
+import { LoadGate, Modal, Pending, Pill, Skeleton, useDash } from './ui.jsx'
 import { PeerThread } from './conversation.jsx'
 import { ColumnPicker, FactList, ResizableTh, TimeRange, cellText, dayEndRFC3339, dayStartRFC3339, defaultColWidth, readable, useColumnWidths, useNames } from './widgets.jsx'
 
@@ -24,6 +24,7 @@ export function ActivityPanel({ tab, onOpenPeer }) {
   const [cursor, setCursor] = useState('')
   const [filters, setFilters] = useState({})
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
   const [more, setMore] = useState(false)
   const [mode, setMode] = useState('list')
   const [groupBy, setGroupBy] = useState(GROUPS[tab][0][0])
@@ -53,6 +54,7 @@ export function ActivityPanel({ tab, onOpenPeer }) {
       const incoming = body[spec.key] || []
       setRows((current) => (append ? current.concat(incoming) : incoming))
       setCursor(body.nextCursor || '')
+      setLoadError('')
       return { incoming, next: body.nextCursor || '' }
     })
   }
@@ -69,8 +71,9 @@ export function ActivityPanel({ tab, onOpenPeer }) {
     setUntil('')
     setHidden({})
     setLoading(true)
+    setLoadError('')
     load({}, '', false).catch((error) => {
-      if (alive) showError(error.message)
+      if (alive) setLoadError(error.message)
     }).finally(() => {
       if (alive) setLoading(false)
     })
@@ -83,7 +86,7 @@ export function ActivityPanel({ tab, onOpenPeer }) {
     setFilters(next)
     setSelected(null)
     setLoading(true)
-    load(next, '', false).catch((error) => showError(error.message)).finally(() => setLoading(false))
+    load(next, '', false).catch((error) => setLoadError(error.message)).finally(() => setLoading(false))
   }
 
   async function findId(event) {
@@ -138,7 +141,7 @@ export function ActivityPanel({ tab, onOpenPeer }) {
     setUntil(nextUntil)
     setSelected(null)
     setLoading(true)
-    load(next, '', false).catch((error) => showError(error.message)).finally(() => setLoading(false))
+    load(next, '', false).catch((error) => setLoadError(error.message)).finally(() => setLoading(false))
   }
 
   const columns = SUMMARY[tab].filter((col) => !hidden[col[0]])
@@ -190,7 +193,9 @@ export function ActivityPanel({ tab, onOpenPeer }) {
           <span className="chip">{rows.length} dimuat{cursor ? ' · ada lagi' : ''}</span>
         </div>
         {seeking ? <Pending label="Mencari ID di halaman berikutnya…" /> : null}
-        {loading ? <Skeleton /> : rows.length === 0 ? (
+        {loading ? <Skeleton label="Memuat aktivitas…" /> : loadError && rows.length === 0 ? (
+          <LoadGate error={loadError} onRetry={() => { setLoading(true); load(filters, '', false).catch((error) => setLoadError(error.message)).finally(() => setLoading(false)) }} label="Memuat aktivitas…" />
+        ) : rows.length === 0 ? (
           <div className="empty-block">
             <p className="empty">{from && until ? 'Tidak ada catatan pada rentang tanggal ini.' : emptyCopy(tab)}</p>
             {from && until ? <button type="button" className="ghost" onClick={() => applyTime('', '')}>Tampilkan semua tanggal</button> : null}

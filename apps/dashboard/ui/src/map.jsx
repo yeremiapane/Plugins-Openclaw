@@ -6,7 +6,7 @@ import { PeerThread } from './conversation.jsx'
 import { PairingDialog } from './details.jsx'
 import { BulkRevoke, InviteModal } from './lists.jsx'
 import { SkillsModal } from './skills.jsx'
-import { Field, Modal, Pending, Skeleton, useDash } from './ui.jsx'
+import { Field, LoadGate, Modal, Pending, Skeleton, useDash } from './ui.jsx'
 
 const BROKEN = { offline: 'terputus', revoked: 'dicabut', rejected: 'ditolak', pending_a: 'menunggu persetujuan', pending_b: 'menunggu peer', mutually_verified: 'menunggu aktivasi' }
 const PER_PEER = 4
@@ -311,44 +311,65 @@ function PeerActions({ node, canWrite, onClose, onThread, onRevoke, onReview }) 
   )
 }
 
-export default function MapPanel() {
+function skillTarget(data, skill) {
+  const peerId = skill.peerId || ''
+  const list = peerId ? (data.dir.peers || {})[peerId] : data.dir.owner
+  const agent = (list || []).find((item) => item.id === skill.agentId) || {}
+  return {
+    title: agent.name || skill.agentId,
+    runtime: agent.runtime || '',
+    skills: liveSkills(data, { peerId, agentId: skill.agentId, skills: agent.skills || [] }),
+    agentId: skill.agentId,
+    peerId,
+  }
+}
+
+export default function MapPanel({ place, onPlace }) {
   const { client, me, showError } = useDash()
   const canWrite = Boolean(me.writes) && can(me.role, 'operator')
   const who = me.user || 'user'
   const [nodes, setNodes, onNodesChange] = useNodesState([])
   const [edges, setEdges, onEdgesChange] = useEdgesState([])
   const [data, setData] = useState(null)
+  const [error, setError] = useState('')
   const [showConvs, setShowConvs] = useStored('sl.map.convs.' + who, false)
   const [top, setTop] = useStored('sl.map.top.' + who, 4)
   const [localAgents, setLocalAgents] = useStored('sl.map.agents.' + who, [])
   const [inviteOpen, setInviteOpen] = useState(false)
   const [agentOpen, setAgentOpen] = useState(false)
-  const [thread, setThread] = useState(null)
   const [peerNode, setPeerNode] = useState(null)
   const [bind, setBind] = useState(null)
   const [unpairAgent, setUnpairAgent] = useState(null)
-  const [skillView, setSkillView] = useState(null)
   const [revokeId, setRevokeId] = useState('')
+  const skill = place && place.skill
+  const thread = place && place.thread
+  const move = useCallback((patch) => {
+    if (onPlace) onPlace({ tab: 'map', peer: '', pairing: '', logPeer: '', ...patch })
+  }, [onPlace])
   const [reviewId, setReviewId] = useState('')
 
-  const load = useCallback(() => Promise.all([
-    client.api('hub/peers'),
-    client.api('hub/conversations', { limit: '200' }),
-    client.api('hub/invites', { limit: '100' }),
-    client.api('hub/bindings'),
-    client.api('hub/agents').catch(() => ({ owner: [], peers: {} })),
-    client.api('hub/pairings', { limit: '100' }).catch(() => ({ pairings: [] })),
-  ]).then(([p, c, i, b, ag, pr]) => {
-    setData({
-      peers: p.peers || [],
-      convs: c.conversations || [],
-      invites: (i.invites || []).filter((x) => x.state === 'pending'),
-      bindings: b.bindings || [],
-      strict: !!b.strict,
-      dir: { owner: ag.owner || [], peers: ag.peers || {} },
-      pending: (pr.pairings || []).filter((x) => x.state === 'pending_a_approval'),
-    })
-  }).catch((error) => showError(error.message)), [client, showError])
+  const load = useCallback(() => {
+    setError('')
+    return Promise.all([
+      client.api('hub/peers'),
+      client.api('hub/conversations', { limit: '200' }),
+      client.api('hub/invites', { limit: '100' }),
+      client.api('hub/bindings'),
+      client.api('hub/agents').catch(() => ({ owner: [], peers: {} })),
+      client.api('hub/pairings', { limit: '100' }).catch(() => ({ pairings: [] })),
+    ]).then(([p, c, i, b, ag, pr]) => {
+      setData({
+        peers: p.peers || [],
+        convs: c.conversations || [],
+        invites: (i.invites || []).filter((x) => x.state === 'pending'),
+        bindings: b.bindings || [],
+        strict: !!b.strict,
+        dir: { owner: ag.owner || [], peers: ag.peers || {} },
+        pending: (pr.pairings || []).filter((x) => x.state === 'pending_a_approval'),
+      })
+      setError('')
+    }).catch((err) => setError(err.message || 'Gagal memuat peta'))
+  }, [client])
 
   useEffect(() => { load() }, [load])
 
@@ -385,13 +406,13 @@ export default function MapPanel() {
     } else if (node.type === 'peer') {
       setPeerNode(node)
     } else if (node.type === 'conv' || node.id.startsWith('m:')) {
-      setThread({ peerId: node.data.peerId, convId: node.data.convId || '', title: node.data.label })
+      move({ thread: { peerId: node.data.peerId, convId: node.data.convId || '' }, skill: null })
     } else if (node.type === 'agent' && canWrite) {
       setUnpairAgent(node.data.agentId)
     } else if (node.type === 'ragent') {
-      setSkillView({ title: node.data.label, runtime: node.data.runtime, skills: node.data.skills, agentId: node.data.agentId, peerId: node.data.peerId })
+      move({ skill: { peerId: node.data.peerId || '', agentId: node.data.agentId, kind: 'list', tab: '', mode: '' }, thread: null })
     }
-  }, [canWrite, nodes])
+  }, [canWrite, move])
 
   const onEdgeClick = useCallback((_event, edge) => {
     if (canWrite && edge.data && edge.data.binding) setBind({ agentId: edge.data.agentId, peerId: edge.data.peerId, remove: true })
@@ -403,7 +424,16 @@ export default function MapPanel() {
     broken: edges.filter((e) => e.className === 'edge-broken').length,
   }), [nodes, edges])
 
-  if (!data) return <Skeleton />
+  if (!data && error) return <LoadGate error={error} onRetry={load} label="Memuat peta…" />
+  if (!data) {
+    return (
+      <>
+        <Skeleton label="Memuat peta…" />
+        {skill ? <Modal title={skill.agentId} onClose={() => move({ skill: null })} wide><Skeleton label="Membuka layar yang sama…" /></Modal> : null}
+        {thread ? <Modal title="Percakapan" onClose={() => move({ thread: null })} wide><Skeleton label="Membuka percakapan…" /></Modal> : null}
+      </>
+    )
+  }
   return (
     <div className="mapwrap">
       <div className="maptools">
@@ -446,7 +476,17 @@ export default function MapPanel() {
           onAdd={(id) => { setLocalAgents([...localAgents, id]); setAgentOpen(false) }}
         />
       ) : null}
-      {skillView ? <SkillsModal {...skillView} skills={liveSkills(data, skillView)} runtimeLabel={runtimeLabel} canManage={canWrite} onChanged={load} onClose={() => setSkillView(null)} /> : null}
+      {skill && data ? (
+        <SkillsModal
+          {...skillTarget(data, skill)}
+          view={{ kind: skill.kind || 'list', tab: skill.tab || '', mode: skill.mode || '' }}
+          runtimeLabel={runtimeLabel}
+          canManage={canWrite}
+          onChanged={load}
+          onView={(view) => move({ skill: { peerId: skill.peerId || '', agentId: skill.agentId, kind: view.kind, tab: view.tab || '', mode: view.mode || '' }, thread: null })}
+          onClose={() => move({ skill: null })}
+        />
+      ) : null}
       {unpairAgent && data ? (
         <AgentUnpair
           agentId={unpairAgent}
@@ -459,8 +499,7 @@ export default function MapPanel() {
           runtime={(data.dir.owner.find((a) => a.id === unpairAgent) || {}).runtime || ''}
           skills={(data.dir.owner.find((a) => a.id === unpairAgent) || {}).skills || []}
           onSkills={() => {
-            const a = data.dir.owner.find((x) => x.id === unpairAgent) || {}
-            setSkillView({ title: unpairAgent, runtime: a.runtime, skills: a.skills || [], agentId: unpairAgent, peerId: '' })
+            move({ skill: { peerId: '', agentId: unpairAgent, kind: 'list', tab: '', mode: '' }, thread: null })
             setUnpairAgent(null)
           }}
           onClose={() => setUnpairAgent(null)}
@@ -479,7 +518,7 @@ export default function MapPanel() {
         <PeerActions
           node={peerNode} canWrite={canWrite}
           onClose={() => setPeerNode(null)}
-          onThread={() => { setThread({ peerId: peerNode.data.peerId, convId: '', title: peerNode.data.label }); setPeerNode(null) }}
+          onThread={() => { move({ thread: { peerId: peerNode.data.peerId, convId: '' }, skill: null }); setPeerNode(null) }}
           onRevoke={() => { setRevokeId(peerNode.data.peerId); setPeerNode(null) }}
           onReview={() => { setReviewId(peerNode.data.pairingId); setPeerNode(null) }}
         />
@@ -487,7 +526,7 @@ export default function MapPanel() {
       {reviewId ? <PairingDialog id={reviewId} onClose={() => setReviewId('')} onChanged={load} /> : null}
       {revokeId ? <BulkRevoke ids={[revokeId]} onClose={() => setRevokeId('')} onDone={() => { setRevokeId(''); load() }} /> : null}
       {thread ? (
-        <Modal title={thread.title} onClose={() => setThread(null)} wide>
+        <Modal title="Percakapan" onClose={() => move({ thread: null })} wide>
           <PeerThread peerId={thread.peerId} focusId={thread.convId} />
         </Modal>
       ) : null}

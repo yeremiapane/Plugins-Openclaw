@@ -10,7 +10,7 @@ import type { Envelope } from "../protocol/envelope.js";
 import type { PeerConnection, PeerConnectionConfig } from "./wss-client.js";
 import { ENV_A2A_BASE_URL } from "./a2a-adapter.js";
 import { ENV_A2A_BEARER } from "./run-config.js";
-import { parseFlags, runCli, type CliDeps } from "./cli.js";
+import { parseFlags, runCli, shouldStartRunAfterJoin, type CliDeps } from "./cli.js";
 
 function tmpStore(): { store: PeerIdentityStore; dir: string } {
   const dir = mkdtempSync(join(tmpdir(), "superlink-cli-"));
@@ -199,6 +199,14 @@ function questionEnvelope(): Envelope {
   };
 }
 
+test("join starts a background run only outside a supervisor", () => {
+  assert.equal(shouldStartRunAfterJoin("join", 0, {}), true);
+  assert.equal(shouldStartRunAfterJoin("join", 1, {}), false);
+  assert.equal(shouldStartRunAfterJoin("run", 0, {}), false);
+  assert.equal(shouldStartRunAfterJoin("join", 0, { OPENCLAW_SUPERLINK_SUPERVISED: "1" }), false);
+  assert.equal(shouldStartRunAfterJoin("join", 0, { OPENCLAW_SUPERLINK_NO_AUTORUN: "1" }), false);
+});
+
 test("run before join: errors 'not paired' and returns 1", async () => {
   const { store, dir } = tmpStore();
   try {
@@ -234,6 +242,43 @@ test("run with --a2a-url but no bearer env: returns 2, names the bearer env var,
     const joined = err.join("\n");
     assert.match(joined, new RegExp(ENV_A2A_BEARER));
     assert.doesNotMatch(joined, /--bearer/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a second run does not open another connection while the first is alive", async () => {
+  const { store, dir } = tmpStore();
+  try {
+    pairedStore(store);
+    const firstConn = makeFakeConnection();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const card = async () => new Response(JSON.stringify({ name: "Hermes" }), { status: 200, headers: { "content-type": "application/json" } });
+    const { d } = deps(store, {
+      makeConnection: firstConn.makeConnection,
+      waitForShutdown: () => gate,
+      reportFetch: card,
+      env: { [ENV_A2A_BEARER]: "secret-token", ...HUB_PIN, OPENCLAW_SUPERLINK_AUTOSTART: "0" },
+    });
+    const first = runCli(["run", "--a2a-url", "http://127.0.0.1:4000"], d);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const secondConn = makeFakeConnection();
+    const { d: d2, out } = deps(store, {
+      makeConnection: secondConn.makeConnection,
+      waitForShutdown: () => Promise.resolve(),
+      reportFetch: card,
+      env: { [ENV_A2A_BEARER]: "secret-token", ...HUB_PIN, OPENCLAW_SUPERLINK_AUTOSTART: "0" },
+    });
+    const code = await runCli(["run", "--a2a-url", "http://127.0.0.1:4000"], d2);
+    assert.equal(code, 0);
+    assert.match(out.join("\n"), /already running/);
+    assert.deepEqual(secondConn.calls, []);
+    release();
+    assert.equal(await first, 0);
+    assert.deepEqual(firstConn.calls, ["start", "stop"]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

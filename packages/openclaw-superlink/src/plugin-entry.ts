@@ -3,6 +3,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { HubClient } from "./hub-client/client.js";
+import type { GuardAction } from "./crypto/messages.js";
 import { LiveGuardSigner } from "./owner/guard.js";
 import { OwnerConversations } from "./owner/conversation.js";
 import { OwnerCommands } from "./owner/commands.js";
@@ -60,15 +61,21 @@ function ownerHub(env: Env): HubClient {
   return new HubClient({ baseUrl: config.hubBaseUrl, bearer: config.bearer });
 }
 
-function wireOwner(env: Env): { conversations: OwnerConversations; commands: OwnerCommands; wssConfig: OwnerWssConfig } {
+function wireOwner(env: Env): { conversations: OwnerConversations; commands: OwnerCommands; wssConfig: OwnerWssConfig; skillHub: HubClient } {
   const config = resolveOwnerConfig({ defaultConfigDir: defaultConfigDir(), env });
   const identity = loadOrCreateOwnerIdentity(ownerKeyPath(config.configDir));
   const client = new HubClient({ baseUrl: config.hubBaseUrl, bearer: config.bearer });
   const guard = new LiveGuardSigner({ signer: identity });
+  const skillHub = new HubClient({
+    baseUrl: config.hubBaseUrl,
+    bearer: config.bearer,
+    guard: (action, resource) => guard.mint(action as GuardAction, resource).token,
+  });
   return {
     conversations: new OwnerConversations({ client, guard }),
     commands: new OwnerCommands({ client, identity, guard }),
     wssConfig: { hubBaseUrl: config.hubBaseUrl, bearer: config.bearer },
+    skillHub,
   };
 }
 
@@ -88,7 +95,12 @@ class HostHubAttachmentUploader implements PeerAttachmentUploader {
 
 export function wirePeer(host: OpenClawHost, env: Env, runtime?: PeerRuntime): PeerRuntime {
   const configDir = resolveConfigDir({ env });
-  const peer = runtime ?? new PeerRuntime({ store: new PeerIdentityStore(configDir), env });
+  // Inside OpenClaw the peer runtime is this gateway. A copy keeps the caller's env unchanged.
+  const peerEnv: Env = { ...env };
+  if (peerEnv["OPENCLAW_SUPERLINK_RUNTIME"] === undefined || peerEnv["OPENCLAW_SUPERLINK_RUNTIME"] === "") {
+    peerEnv["OPENCLAW_SUPERLINK_RUNTIME"] = "openclaw";
+  }
+  const peer = runtime ?? new PeerRuntime({ store: new PeerIdentityStore(configDir), env: peerEnv });
   host.services.registerService(peer);
   host.commands.registerCommand({
     name: PEER_COMMAND_NAME,
@@ -133,12 +145,12 @@ function coachAgentsMd(section: Parameters<typeof ensureAgentsMdSection>[0], env
 export function activate(host: OpenClawHost, env: Env = process.env): SuperlinkRole {
   const role = resolveSuperlinkRole(env);
   if (role === "owner") {
-    const { conversations, commands, wssConfig } = wireOwner(env);
+    const { conversations, commands, wssConfig, skillHub } = wireOwner(env);
     const ownerReporter = new OwnerAgentReporter({ hub: ownerHub(env), ...((env["OPENCLAW_SUPERLINK_CONFIG_FILE"] ?? env["OPENCLAW_CONFIG_PATH"]) ? { configFile: (env["OPENCLAW_SUPERLINK_CONFIG_FILE"] ?? env["OPENCLAW_CONFIG_PATH"])! } : {}), log: (l) => console.warn(`superlink: ${l}`) });
     host.services.registerService(ownerReporter);
     // Changing skills follows the Hub's admin setting; OPENCLAW_SUPERLINK_SKILL_WRITE=0 vetoes it on this machine.
     host.services.registerService(
-      new OwnerSkillExecutor({ hub: ownerHub(env), log: (l) => console.warn(`superlink: ${l}`), ...writeOverride(env), ...((env["OPENCLAW_CONFIG_PATH"] ?? env["OPENCLAW_SUPERLINK_CONFIG_FILE"]) ? { configFile: (env["OPENCLAW_SUPERLINK_CONFIG_FILE"] ?? env["OPENCLAW_CONFIG_PATH"])! } : {}), afterWrite: () => ownerReporter.reportOnce() }),
+      new OwnerSkillExecutor({ hub: skillHub, log: (l) => console.warn(`superlink: ${l}`), ...writeOverride(env), ...((env["OPENCLAW_CONFIG_PATH"] ?? env["OPENCLAW_SUPERLINK_CONFIG_FILE"]) ? { configFile: (env["OPENCLAW_SUPERLINK_CONFIG_FILE"] ?? env["OPENCLAW_CONFIG_PATH"])! } : {}), afterWrite: () => ownerReporter.reportOnce() }),
     );
     const tracker = new ConversationTracker();
     registerAskTool(host, conversations, wssConfig, tracker);

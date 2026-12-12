@@ -70,7 +70,7 @@ func TestSkillCommandLifecycle(t *testing.T) {
 
 	// The wrong runtime sees nothing; the right one claims it exactly once.
 	claim := func(rt string) []domain.SkillCommand {
-		w := h.do(http.MethodGet, "/v1/skill-commands/pending?runtime="+rt, testOwnerToken, nil)
+		w := h.claimOwnerSkills(rt)
 		var out struct {
 			Commands []domain.SkillCommand `json:"commands"`
 		}
@@ -87,10 +87,10 @@ func TestSkillCommandLifecycle(t *testing.T) {
 	if len(claim("claude")) != 0 {
 		t.Fatal("a command is delivered once")
 	}
-	if c := h.do(http.MethodPost, "/v1/skill-commands/"+got[0].ID+"/result", testOwnerToken, map[string]any{"ok": true, "message": "written"}).Code; c != http.StatusOK {
+	if c := h.finishOwnerSkill(got[0].ID, map[string]any{"ok": true, "message": "written"}).Code; c != http.StatusOK {
 		t.Fatalf("result: %d", c)
 	}
-	if c := h.do(http.MethodPost, "/v1/skill-commands/"+got[0].ID+"/result", testOwnerToken, map[string]any{"ok": true}).Code; c != http.StatusNotFound {
+	if c := h.finishOwnerSkill(got[0].ID, map[string]any{"ok": true}).Code; c != http.StatusNotFound {
 		t.Fatalf("second result: %d", c)
 	}
 	w := h.do(http.MethodGet, "/v1/skill-commands", testOwnerToken, nil)
@@ -106,6 +106,19 @@ func TestSkillCommandLifecycle(t *testing.T) {
 func TestSkillGuardResourceVector(t *testing.T) {
 	if got := SkillGuardResource("peer_1", "claude-code", "put", "notes", "hello"); got != "81182525449adc262bc53c97491f3c687cd89fade952117f66b0817a1543c52d" {
 		t.Fatalf("resource = %s", got)
+	}
+}
+
+func TestOwnerSkillExecGuardRequired(t *testing.T) {
+	h := newAPIHarness(t)
+	if c := h.do(http.MethodGet, "/v1/skill-commands/pending?runtime=claude", testOwnerToken, nil).Code; c != http.StatusForbidden {
+		t.Fatalf("claim without guard: %d", c)
+	}
+	if c := h.do(http.MethodPost, "/v1/skill-commands/cmd_x/result", testOwnerToken, map[string]any{"ok": true, "message": "x"}).Code; c != http.StatusForbidden {
+		t.Fatalf("finish without guard: %d", c)
+	}
+	if c := h.claimOwnerSkills("claude").Code; c != http.StatusOK {
+		t.Fatalf("claim with guard: %d", c)
 	}
 }
 
@@ -126,7 +139,7 @@ func TestSkillGetReturnsBodyOnce(t *testing.T) {
 	if c := h.do(http.MethodPost, "/v1/skill-commands", testOwnerToken, b).Code; c != http.StatusBadRequest {
 		t.Fatalf("get with content: %d", c)
 	}
-	w := h.do(http.MethodGet, "/v1/skill-commands/pending?runtime=claude", testOwnerToken, nil)
+	w := h.claimOwnerSkills("claude")
 	var out struct {
 		Commands []domain.SkillCommand `json:"commands"`
 	}
@@ -134,7 +147,7 @@ func TestSkillGetReturnsBodyOnce(t *testing.T) {
 	if len(out.Commands) != 1 || out.Commands[0].Op != "get" {
 		t.Fatalf("claim: %+v", out.Commands)
 	}
-	if c := h.do(http.MethodPost, "/v1/skill-commands/"+out.Commands[0].ID+"/result", testOwnerToken, map[string]any{"ok": true, "message": "read", "content": goodSkill}).Code; c != http.StatusOK {
+	if c := h.finishOwnerSkill(out.Commands[0].ID, map[string]any{"ok": true, "message": "read", "content": goodSkill}).Code; c != http.StatusOK {
 		t.Fatalf("result: %d", c)
 	}
 	w = h.do(http.MethodGet, "/v1/skill-commands", testOwnerToken, nil)
@@ -169,7 +182,7 @@ func TestSkillCommandWakesTheTargetPeer(t *testing.T) {
 
 func TestOwnerClaimNeverSetsPollInterval(t *testing.T) {
 	h := newAPIHarness(t)
-	w := h.do(http.MethodGet, "/v1/skill-commands/pending?runtime=claude", testOwnerToken, nil)
+	w := h.claimOwnerSkills("claude")
 	var out map[string]any
 	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)
@@ -252,11 +265,11 @@ func TestSkillCommandStreamsStatusAndWakesExecutors(t *testing.T) {
 	if s := status(); s != "pending" {
 		t.Fatalf("first status %q", s)
 	}
-	h.do(http.MethodGet, "/v1/skill-commands/pending?runtime=claude", testOwnerToken, nil)
+	h.claimOwnerSkills("claude")
 	if s := status(); s != "claimed" {
 		t.Fatalf("after claim %q", s)
 	}
-	h.do(http.MethodPost, "/v1/skill-commands/"+q.ID+"/result", testOwnerToken, map[string]any{"ok": true, "message": "read", "content": goodSkill})
+	h.finishOwnerSkill(q.ID, map[string]any{"ok": true, "message": "read", "content": goodSkill})
 	if s := status(); s != "done" {
 		t.Fatalf("after result %q", s)
 	}
@@ -300,11 +313,11 @@ func TestSkillInspectReturnsItsResultBriefly(t *testing.T) {
 	}
 	var made struct{ ID string }
 	_ = json.Unmarshal(rec.Body.Bytes(), &made)
-	if c := h.do(http.MethodGet, "/v1/skill-commands/pending?runtime=claude", testOwnerToken, nil).Code; c != http.StatusOK {
+	if c := h.claimOwnerSkills("claude").Code; c != http.StatusOK {
 		t.Fatalf("claim: %d", c)
 	}
 	list := `[{"path":"a","name":"a"}]`
-	if c := h.do(http.MethodPost, "/v1/skill-commands/"+made.ID+"/result", testOwnerToken, map[string]any{"ok": true, "message": "1 skills", "content": list}).Code; c != http.StatusOK {
+	if c := h.finishOwnerSkill(made.ID, map[string]any{"ok": true, "message": "1 skills", "content": list}).Code; c != http.StatusOK {
 		t.Fatalf("finish: %d", c)
 	}
 	body := h.do(http.MethodGet, "/v1/skill-commands", testOwnerToken, nil).Body.String()
@@ -371,8 +384,20 @@ func TestAgentConfigCommands(t *testing.T) {
 	if c := queue("secret-key", "config", ""); c != http.StatusOK {
 		t.Fatalf("secret-key: %d", c)
 	}
-	if c := queue("model-install", "config", `{"provider":"xai","label":"x","sealed":"AAAA"}`); c != http.StatusOK {
+	if c := queue("model-install", "config", `{"provider":"xai","label":"x","sealed":"`+strings.Repeat("A", 32)+`"}`); c != http.StatusOK {
 		t.Fatalf("model-install: %d", c)
+	}
+	if c := queue("model-install", "config", `{"provider":"xai","label":"x","sealed":"`+strings.Repeat("B", 700)+`"}`); c != http.StatusOK {
+		t.Fatalf("long sealed model-install: %d", c)
+	}
+	if c := queue("model-install", "config", `{"provider":"xai","apiKey":"sk-plaintext"}`); c != http.StatusBadRequest {
+		t.Errorf("plaintext model key: %d", c)
+	}
+	if c := queue("model-install", "config", `{"provider":"xai","sealed":"short"}`); c != http.StatusBadRequest {
+		t.Errorf("short sealed model key: %d", c)
+	}
+	if c := queue("model-install", "config", `{"provider":"xai","sealed":"`+strings.Repeat("C", 1025)+`"}`); c != http.StatusBadRequest {
+		t.Errorf("oversized sealed model key: %d", c)
 	}
 	if c := queue("model-install", "config", `{"provider":{"a":1}}`); c != http.StatusBadRequest {
 		t.Errorf("model-install nested: %d", c)
@@ -396,7 +421,7 @@ func TestAgentConfigCommands(t *testing.T) {
 		t.Errorf("secret-key body: %d", c)
 	}
 	// A claim reports whether the admin allows writes.
-	rec := h.do(http.MethodGet, "/v1/skill-commands/pending?runtime=claude", testOwnerToken, nil)
+	rec := h.claimOwnerSkills("claude")
 	if !strings.Contains(rec.Body.String(), `"writeEnabled":true`) {
 		t.Fatalf("claim: %s", rec.Body.String())
 	}

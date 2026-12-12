@@ -476,6 +476,26 @@ func (h *apiHarness) liveGuardProof(action, resource string) auth.GuardProof {
 	return auth.GuardProof{Nonce: b64(nonce), IssuedAt: issued, Signature: b64(sig)}
 }
 
+func (h *apiHarness) ownerSkillGuard(action, resource string) string {
+	return auth.EncodeGuardToken(h.liveGuardProof(action, resource))
+}
+
+func (h *apiHarness) claimOwnerSkills(runtime string) *httptest.ResponseRecorder {
+	h.t.Helper()
+	return h.doRaw(http.MethodGet, "/v1/skill-commands/pending?runtime="+runtime, testOwnerToken, nil, map[string]string{
+		headerLiveGuardProof: h.ownerSkillGuard("skill.exec", "claim:"+runtime),
+	})
+}
+
+func (h *apiHarness) finishOwnerSkill(id string, body map[string]any) *httptest.ResponseRecorder {
+	h.t.Helper()
+	ok, _ := body["ok"].(bool)
+	msg, _ := body["message"].(string)
+	content, _ := body["content"].(string)
+	body["liveGuard"] = h.liveGuardProof("skill.exec", SkillFinishResource(id, ok, msg, content))
+	return h.do(http.MethodPost, "/v1/skill-commands/"+id+"/result", testOwnerToken, body)
+}
+
 // do issues a request. If bearer is non-empty it is sent as the owner token.
 func (h *apiHarness) do(method, path, bearer string, body any) *httptest.ResponseRecorder {
 	h.t.Helper()

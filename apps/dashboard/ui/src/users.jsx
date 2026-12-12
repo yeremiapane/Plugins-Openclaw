@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { fmt } from './api.js'
-import { Field, Modal, Pending, Pill, Skeleton, useDash } from './ui.jsx'
+import { Field, LoadGate, Modal, Pending, Pill, Skeleton, useDash } from './ui.jsx'
 import { FactList, ResizableTh, defaultColWidth, useColumnWidths } from './widgets.jsx'
 
 const USER_COLS = [
@@ -14,28 +14,31 @@ const USER_COLS = [
 export default function UsersPanel() {
   const { client, me, showError, showOk } = useDash()
   const [items, setItems] = useState(null)
+  const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
   const [adding, setAdding] = useState(false)
   const [dialog, setDialog] = useState(null)
   const layout = useColumnWidths('users')
 
   function reload() {
-    return client.api('users').then((body) => setItems(body.items || []))
+    return client.api('users').then((body) => { setItems(body.items || []); setError('') })
   }
 
   useEffect(() => {
     let alive = true
     if (!me.userMgmt) return undefined
-    reload().catch((error) => {
-      if (alive) showError(error.message)
+    reload().catch((err) => {
+      if (alive) setError(err.message)
     })
     return () => { alive = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [me.userMgmt])
+  }, [me.userMgmt, attempt])
 
   if (!me.userMgmt) {
     return <p className="note">Manajemen user belum aktif: set DASH_USERS_FILE pada dashboard.</p>
   }
-  if (!items) return <Skeleton rows={5} />
+  if (!items && error) return <LoadGate error={error} onRetry={() => { setError(''); setAttempt((n) => n + 1) }} rows={5} label="Memuat user…" />
+  if (!items) return <Skeleton rows={5} label="Memuat user…" />
 
   return (
     <div className="stack">

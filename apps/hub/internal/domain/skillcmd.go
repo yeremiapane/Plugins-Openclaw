@@ -56,6 +56,9 @@ const (
 	MaxSkillContent = 16 << 10
 	// SkillCommandTTL is how long a command may wait for its executor.
 	SkillCommandTTL = 10 * time.Minute
+	// SkillClaimLease is how long a claimed command stays invisible. A lost
+	// response can be claimed again after this; a fresh claim cannot.
+	SkillClaimLease = 45 * time.Second
 	// SkillResultTTL is how long a read result stays retrievable.
 	SkillResultTTL = 10 * time.Minute
 	PrefixSkillCmd = "skc"
@@ -114,13 +117,44 @@ func ValidConfigPatch(s string) bool {
 		}
 		switch x := v.(type) {
 		case string:
-			if len(x) > 512 || strings.ContainsAny(x, "\x00\r\n") {
+			// A sealed credential is ciphertext, longer than an ordinary setting.
+			limit := 512
+			if k == "sealed" {
+				limit = 1024
+			}
+			if len(x) > limit || strings.ContainsAny(x, "\x00\r\n") {
 				return false
 			}
 		case float64, bool:
 		default:
 			return false
 		}
+	}
+	return true
+}
+
+var modelProviderRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+
+// ValidModelInstall accepts only a sealed credential. A plaintext apiKey is refused
+// so the queue never stores a provider secret.
+func ValidModelInstall(s string) bool {
+	if !ValidConfigPatch(s) {
+		return false
+	}
+	var m map[string]any
+	if err := json.Unmarshal([]byte(s), &m); err != nil {
+		return false
+	}
+	if _, ok := m["apiKey"]; ok {
+		return false
+	}
+	sealed, ok := m["sealed"].(string)
+	if !ok || len(sealed) < 16 {
+		return false
+	}
+	provider, ok := m["provider"].(string)
+	if !ok || !modelProviderRe.MatchString(provider) {
+		return false
 	}
 	return true
 }

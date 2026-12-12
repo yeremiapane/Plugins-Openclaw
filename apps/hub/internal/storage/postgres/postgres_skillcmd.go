@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/openclaw/superlink/hub/internal/domain"
 )
 
@@ -23,8 +25,21 @@ func (s *Store) ClaimSkillCommands(ctx context.Context, owner, peer, runtime str
 	}
 	if _, err := s.q.Exec(ctx,
 		`UPDATE skill_commands SET status='expired', content='', updated_at=$5
-		  WHERE owner_id=$1 AND peer_id=$2 AND runtime=$3 AND status='pending' AND created_at < $4`,
+		  WHERE owner_id=$1 AND peer_id=$2 AND runtime=$3 AND status IN ('pending','claimed') AND created_at < $4`,
 		owner, peer, runtime, now.Add(-domain.SkillCommandTTL), now); err != nil {
+		return nil, mapErr(err)
+	}
+	// Redeliver a claim whose response was lost. A claim newer than the lease stays with its holder.
+	stale, err := s.q.Query(ctx,
+		`UPDATE skill_commands SET updated_at=$4
+		  WHERE owner_id=$1 AND peer_id=$2 AND runtime=$3 AND status='claimed' AND updated_at < $5
+		RETURNING id, peer_id, agent_id, runtime, op, skill, content, status, created_at, updated_at`,
+		owner, peer, runtime, now, now.Add(-domain.SkillClaimLease))
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	out, err := collectSkillCmds(stale)
+	if err != nil {
 		return nil, mapErr(err)
 	}
 	rows, err := s.q.Query(ctx,
@@ -35,16 +50,24 @@ func (s *Store) ClaimSkillCommands(ctx context.Context, owner, peer, runtime str
 	if err != nil {
 		return nil, mapErr(err)
 	}
+	fresh, err := collectSkillCmds(rows)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return append(out, fresh...), nil
+}
+
+func collectSkillCmds(rows pgx.Rows) ([]domain.SkillCommand, error) {
 	defer rows.Close()
 	out := []domain.SkillCommand{}
 	for rows.Next() {
 		var c domain.SkillCommand
 		if err := rows.Scan(&c.ID, &c.PeerID, &c.AgentID, &c.Runtime, &c.Op, &c.Skill, &c.Content, &c.Status, &c.CreatedAt, &c.UpdatedAt); err != nil {
-			return nil, mapErr(err)
+			return nil, err
 		}
 		out = append(out, c)
 	}
-	return out, mapErr(rows.Err())
+	return out, rows.Err()
 }
 
 func (s *Store) FinishSkillCommand(ctx context.Context, owner, peer, id string, ok bool, message, result string, now time.Time) (bool, error) {

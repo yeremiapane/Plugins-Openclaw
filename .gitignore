@@ -2,6 +2,7 @@
 .env
 *.env.local
 deploy/.env
+deploy/env
 .env.bak*
 **/.env.bak*
 deploy/admin-tls/ca.key
@@ -33,6 +34,15 @@ coverage.*
 # Local scratch from dashboard experiments. Contains passwords, tokens, and logs.
 scratch-dash/
 .old-certs/
+/build-openclaw.log
+/inventory-watch.log
+/inventory-watch.err
+/watcher.log
+/watcher.pid
+
+# Local Docker trial. Generated keys, the password hash, and the agent home.
+deploy/local/secrets/
+deploy/local/agent-home/
 
 # Go workspace sum (keep go.work; drop the generated sum)
 go.work.sum

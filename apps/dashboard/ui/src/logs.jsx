@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { fmt } from './api.js'
 import { LEVEL_LABEL, SOURCE_LABEL, SOURCES, mergeEntries, toEntry } from './integrate.js'
 import { FactList, TimeRange, dayEndRFC3339, dayStartRFC3339, useNames } from './widgets.jsx'
-import { Pending, useDash } from './ui.jsx'
+import { LoadGate, Pending, useDash } from './ui.jsx'
 
 export function LogList({ entries, onOpenPeer, empty }) {
   const names = useNames()
@@ -76,6 +76,8 @@ export function LogsPanel({ onOpenPeer, peerId, onClearPeer }) {
   const [entries, setEntries] = useState([])
   const [cursors, setCursors] = useState({})
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
+  const [attempt, setAttempt] = useState(0)
   const [pulling, setPulling] = useState(false)
   const [live, setLive] = useState(false)
   const [stamp, setStamp] = useState('')
@@ -117,19 +119,21 @@ export function LogsPanel({ onOpenPeer, peerId, onClearPeer }) {
     request.current = token
     let alive = true
     setLoading(true)
+    setLoadError('')
     setEntries([])
     setCursors({})
     Promise.all(active.map((item) => fetchSource(item, ''))).then((pages) => {
       if (!alive || request.current !== token) return
       absorb(pages, true, true)
+      setLoadError('')
     }).catch((error) => {
-      if (alive && request.current === token) showError(error.message)
+      if (alive && request.current === token) setLoadError(error.message)
     }).finally(() => {
       if (alive && request.current === token) setLoading(false)
     })
     return () => { alive = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [source, since, before, peerId])
+  }, [source, since, before, peerId, attempt])
 
   useEffect(() => {
     if (!live) return undefined
@@ -272,7 +276,8 @@ export function LogsPanel({ onOpenPeer, peerId, onClearPeer }) {
       </div>
       {loading ? <Pending label="Menggabungkan audit, pengiriman, dan percakapan…" /> : null}
       {pulling ? <Pending label="Menarik halaman berikutnya…" /> : null}
-      {loading ? null : (
+      {!loading && loadError ? <LoadGate error={loadError} onRetry={() => { setLoadError(''); setAttempt((n) => n + 1) }} label="Memuat log…" /> : null}
+      {loading || loadError ? null : (
         <div className="log-pane">
           <LogList
             entries={pageRows}

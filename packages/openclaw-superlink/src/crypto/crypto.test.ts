@@ -179,18 +179,28 @@ test("verify fails closed on malformed inputs rather than throwing", () => {
 });
 
 const PEER_ATTACHMENT_AUTH_HEX =
-  "6f70656e636c61772d73757065726c696e6b3a706565722d6174746163686d656e742d617574683a76310a706565722d6162630a504f53540a2f76312f706565722d6174746163686d656e74730a303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030300a31373030303030303030";
+  "6f70656e636c61772d73757065726c696e6b3a706565722d6174746163686d656e742d617574683a76310a706565722d6162630a504f53540a2f76312f706565722d6174746163686d656e74730a0a303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030300a31373030303030303030";
 
-// Go Hub peer-auth known-answer vector.
+// Go Hub peer-auth known-answer vector. The empty line is the query.
 test("peerAttachmentAuthMessage matches the Hub byte-for-byte", () => {
   const bodySha256 = Buffer.from("00".repeat(32), "hex");
-  const got = peerAttachmentAuthMessage("peer-abc", "POST", "/v1/peer-attachments", bodySha256, 1700000000);
+  const got = peerAttachmentAuthMessage("peer-abc", "POST", "/v1/peer-attachments", "", bodySha256, 1700000000);
   assert.equal(hex(got), PEER_ATTACHMENT_AUTH_HEX);
 });
 
 test("peerAttachmentAuthMessage rejects a newline-injecting peerId", () => {
   assert.throws(() =>
-    peerAttachmentAuthMessage("peer\nabc", "POST", "/v1/peer-attachments", new Uint8Array(32), 1700000000),
+    peerAttachmentAuthMessage("peer\nabc", "POST", "/v1/peer-attachments", "", new Uint8Array(32), 1700000000),
+  );
+});
+
+test("peerAttachmentAuthMessage binds the query so a rewritten runtime does not verify", () => {
+  const body = new Uint8Array(32);
+  const openclaw = peerAttachmentAuthMessage("peer-abc", "GET", "/v1/peer/skill-commands/pending", "runtime=openclaw", body, 1700000000);
+  const hermes = peerAttachmentAuthMessage("peer-abc", "GET", "/v1/peer/skill-commands/pending", "runtime=hermes", body, 1700000000);
+  assert.notEqual(hex(openclaw), hex(hermes));
+  assert.throws(() =>
+    peerAttachmentAuthMessage("peer-abc", "GET", "/v1/peer/skill-commands/pending", "runtime=openclaw\nruntime=hermes", body, 1700000000),
   );
 });
 

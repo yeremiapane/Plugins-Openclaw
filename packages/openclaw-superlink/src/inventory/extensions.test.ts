@@ -3,7 +3,7 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { extAct, extGet } from "./extensions.js";
+import { allowListOk, extAct, extGet, hermesChannelItems, hermesMcpAddStdin, hermesMcpCredentialKeys, hermesMcpHeaderAuth, hermesMcpItems, hermesMcpLoginDone, hermesMcpLoginFailure, hermesMcpNotSaved, hermesMcpTokenSummary, markHermesMcpSignIn, mcpUrlAllowed, whatsappPublicIdentity } from "./extensions.js";
 import { lastQr } from "./secrets.js";
 
 test("grant adds and removes a plugin on the chosen agents only, keeps the rest, refuses unknown agents", async () => {
@@ -35,6 +35,100 @@ test("lastQr returns the latest block picture only", () => {
   const q = (c: string): string => Array.from({ length: 12 }, () => c.repeat(20)).join("\n");
   assert.equal(lastQr("scan this\n" + q("█") + "\nwaiting\n" + q("▀") + "\n"), q("▀"));
   assert.equal(lastQr("no picture here"), undefined);
+});
+
+test("hermes mcp list json sets aktif or nonaktif and ignores the empty table", () => {
+  const on = hermesMcpItems(JSON.stringify([{ name: "apify", transport: "http", target: "https://mcp.apify.com/", enabled: true }]));
+  assert.equal(on.length, 1);
+  assert.equal(on[0]?.kind, "mcp");
+  assert.equal(on[0]?.enabled, true);
+  assert.equal(on[0]?.status, "aktif");
+  assert.equal(on[0]?.description, "https://mcp.apify.com/");
+  const off = hermesMcpItems(JSON.stringify([{ name: "apify", enabled: false, target: "https://mcp.apify.com/" }]));
+  assert.equal(off[0]?.enabled, false);
+  assert.equal(off[0]?.status, "nonaktif");
+  assert.deepEqual(hermesMcpItems("No MCP servers configured."), []);
+  assert.deepEqual(hermesMcpItems("  Name             Transport                      Tools        Status\n"), []);
+});
+
+test("hermes channel rows read the live env flag and never the token value", () => {
+  const rows = hermesChannelItems('WHATSAPP_ENABLED=true\nWHATSAPP_MODE=bot\nTELEGRAM_BOT_TOKEN=\nDISCORD_BOT_TOKEN="abc"\n');
+  const wa = rows.find((r) => r.name === "whatsapp");
+  assert.equal(wa?.enabled, true);
+  assert.equal(wa?.status, "qr");
+  assert.equal(wa?.detail, "tersambung · bot");
+  assert.equal(rows.find((r) => r.name === "telegram")?.enabled, false);
+  assert.equal(rows.find((r) => r.name === "telegram")?.detail, "belum tersambung");
+  const discord = rows.find((r) => r.name === "discord");
+  assert.equal(discord?.enabled, true);
+  assert.equal(discord?.status, "token");
+  assert.equal(discord?.detail, "tersambung · token tersimpan, nama bot tidak disimpan di mesin · belum ada id yang diizinkan");
+  assert.equal(JSON.stringify(discord).includes("abc"), false);
+  assert.equal(rows.some((r) => r.name === "signal"), false);
+  const off = hermesChannelItems("WHATSAPP_ENABLED=false\nWHATSAPP_MODE=bot\n");
+  assert.equal(off.find((r) => r.name === "whatsapp")?.enabled, false);
+  assert.equal(off.find((r) => r.name === "whatsapp")?.detail, "belum tersambung");
+  assert.equal(hermesChannelItems('WHATSAPP_ENABLED="yes"\n').find((r) => r.name === "whatsapp")?.enabled, true);
+  assert.equal(hermesChannelItems("WHATSAPP_ENABLED=1\n").find((r) => r.name === "whatsapp")?.enabled, true);
+  const linked = hermesChannelItems('WHATSAPP_ENABLED=true\nWHATSAPP_MODE=bot\nWHATSAPP_ALLOWED_USERS=*\n', { whatsapp: whatsappPublicIdentity('{"me":{"id":"6281234567890:14@s.whatsapp.net","name":"Toko"},"noiseKey":{"private":{"data":"secret"}}}') });
+  assert.equal(linked.find((r) => r.name === "whatsapp")?.detail, "tersambung · bot · Toko · +6281234567890 · terbuka untuk semua orang, kurang aman");
+  assert.equal(JSON.stringify(linked).includes("secret"), false);
+  assert.deepEqual(hermesMcpTokenSummary('{"access_token":"hidden","expires_at":1893456000,"scope":"tools"}'), { signedIn: true, expires: "2030-01-01 00:00", scope: "tools" });
+  assert.equal(hermesMcpTokenSummary('{"access_token":"hidden"}').signedIn, true);
+  assert.equal(JSON.stringify(hermesMcpTokenSummary('{"access_token":"hidden-value"}')).includes("hidden-value"), false);
+  const listed = hermesChannelItems("WHATSAPP_ENABLED=true\nWHATSAPP_MODE=bot\nWHATSAPP_ALLOWED_USERS=628111111111,628222222222\nTELEGRAM_BOT_TOKEN=hidden-token\nTELEGRAM_ALLOWED_USERS=111,222\n");
+  const listedWa = listed.find((r) => r.name === "whatsapp");
+  assert.deepEqual(listedWa?.allow, ["628111111111", "628222222222"]);
+  assert.match(listedWa?.detail ?? "", /diizinkan: 628111111111, 628222222222/);
+  assert.deepEqual(listed.find((r) => r.name === "telegram")?.allow, ["111", "222"]);
+  assert.equal(JSON.stringify(listed.find((r) => r.name === "telegram")).includes("hidden-token"), false);
+  assert.equal(allowListOk("whatsapp", "628111111111,628222222222"), true);
+  assert.equal(allowListOk("whatsapp", "abc"), false);
+  assert.equal(allowListOk("discord", "111,222"), true);
+  assert.equal(allowListOk("telegram", ""), true);
+  assert.equal(allowListOk("slack", "bad id"), false);
+});
+
+test("an MCP address must be https and must not carry a credential", async () => {
+  assert.equal(mcpUrlAllowed("https://mcp.apify.com/"), true);
+  assert.equal(mcpUrlAllowed("http://mcp.apify.com/"), false);
+  assert.equal(mcpUrlAllowed("https://user:token@mcp.apify.com/mcp"), false);
+  assert.equal(mcpUrlAllowed("https://mcp.apify.com/mcp?api_key=sk-live"), false);
+  assert.equal(mcpUrlAllowed("https://mcp.apify.com/mcp?token=abc"), false);
+  assert.equal(mcpUrlAllowed("file:///etc/passwd"), false);
+  const f = join(await mkdtemp(join(tmpdir(), "ext-")), "config.yaml");
+  const refused = async (url: string): Promise<boolean> => (await extAct("hermes", f, JSON.stringify({ action: "install", kind: "mcp", name: "apify", url }))).ok;
+  assert.equal(await refused("http://mcp.apify.com/"), false);
+  assert.equal(await refused("https://user:pw@mcp.apify.com/mcp"), false);
+});
+
+test("hermes mcp add answers the wizard and treats a cancelled add as a failure", () => {
+  assert.equal(hermesMcpAddStdin({ url: true, oauth: false, exists: false }), "n\ny\n");
+  assert.equal(hermesMcpAddStdin({ url: true, oauth: false, exists: true }), "y\nn\ny\n");
+  assert.equal(hermesMcpAddStdin({ url: true, oauth: true, exists: false }), "y\ny\n");
+  assert.equal(hermesMcpAddStdin({ url: true, oauth: true, exists: true }), "y\ny\ny\n");
+  assert.equal(hermesMcpAddStdin({ url: false, oauth: false, exists: false }), "y\n");
+  assert.equal(hermesMcpAddStdin({ url: false, oauth: false, exists: true }), "y\ny\n");
+  assert.equal(hermesMcpNotSaved("  Cancelled.\n"), true);
+  assert.equal(hermesMcpNotSaved("  Cancelled — server not saved.\n"), true);
+  assert.equal(hermesMcpNotSaved("  Failed to connect: 401\n"), true);
+  assert.equal(hermesMcpNotSaved("  ✓ Saved 'apify' to /home/hermes/.hermes/config.yaml (3/3 tools enabled)\n"), false);
+  assert.equal(hermesMcpNotSaved("  ✓ Saved 'apify' to config (disabled)\n"), false);
+  assert.equal(hermesMcpLoginDone("  Authentication failed: denied\n", 0), false);
+  assert.equal(hermesMcpLoginDone("  no OAuth token was obtained — authentication did not complete.\n", 0), false);
+  assert.equal(hermesMcpLoginDone("  ✓ Authenticated — 4 tool(s) available\n  ✓ Saved auth: oauth for 'github'\n", 0), true);
+  assert.equal(hermesMcpLoginDone("Authentication failed: Server has no registration endpoint; configure oauth.client_id", 0), false);
+  assert.match(hermesMcpLoginFailure("Server has no registration endpoint; configure oauth.client_id") ?? "", /token akses/);
+  assert.equal(hermesMcpLoginFailure("Authentication failed: denied"), undefined);
+  assert.deepEqual(hermesMcpCredentialKeys("github", "token"), [{ key: "mcp_servers.github.headers.Authorization", source: "token" }]);
+  assert.deepEqual(hermesMcpCredentialKeys("github", "oauth")?.map((s) => s.key), ["mcp_servers.github.auth", "mcp_servers.github.oauth.client_id", "mcp_servers.github.oauth.client_secret"]);
+  assert.equal(hermesMcpCredentialKeys("git.hub", "token"), undefined);
+  assert.equal(hermesMcpCredentialKeys("../x", "oauth"), undefined);
+  const yaml = "model:\n  provider: xai\nmcp_servers:\n  apify:\n    url: https://mcp.apify.com/\n    auth: oauth\n  github:\n    url: https://api.githubcopilot.com/mcp/\n    headers:\n      Authorization: Bearer hidden\n";
+  assert.deepEqual(hermesMcpHeaderAuth(yaml), ["github"]);
+  const marked = markHermesMcpSignIn(hermesMcpItems(JSON.stringify([{ name: "apify", enabled: true, target: "https://mcp.apify.com/" }, { name: "github", enabled: true, target: "https://api.githubcopilot.com/mcp/" }])), new Set(["apify"]));
+  assert.equal(marked[0]?.signedIn, true);
+  assert.equal(marked[1]?.signedIn, false);
 });
 
 test("requests are validated before any command runs", async () => {

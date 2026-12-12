@@ -23,12 +23,22 @@ func (s *Store) ClaimSkillCommands(_ context.Context, owner, peer, runtime strin
 	defer s.mu.Unlock()
 	var out []domain.SkillCommand
 	for id, c := range s.skillCmds {
-		if c.OwnerID != owner || c.PeerID != peer || c.Runtime != runtime || c.Status != domain.SkillPending {
+		if c.OwnerID != owner || c.PeerID != peer || c.Runtime != runtime {
 			continue
 		}
-		if now.Sub(c.CreatedAt) > domain.SkillCommandTTL {
-			c.Status, c.UpdatedAt = domain.SkillExpired, now
+		if (c.Status == domain.SkillPending || c.Status == domain.SkillClaimed) && now.Sub(c.CreatedAt) > domain.SkillCommandTTL {
+			c.Status, c.Content, c.UpdatedAt = domain.SkillExpired, "", now
 			s.skillCmds[id] = c
+			continue
+		}
+		// A claim whose response was lost is invisible until the lease ends, then the same caller can take it again.
+		if c.Status == domain.SkillClaimed && now.Sub(c.UpdatedAt) >= domain.SkillClaimLease {
+			c.UpdatedAt = now
+			s.skillCmds[id] = c
+			out = append(out, c)
+			continue
+		}
+		if c.Status != domain.SkillPending {
 			continue
 		}
 		c.Status, c.UpdatedAt = domain.SkillClaimed, now

@@ -1,0 +1,13 @@
+# syntax=docker/dockerfile:1
+# Trial-only inventory watcher. It reports Claude and Codex files in the
+# mounted home and applies skill commands from the Hub.
+FROM node:22-alpine
+RUN apk add --no-cache wget
+WORKDIR /opt/superlink
+COPY packages/openclaw-superlink/package.json packages/openclaw-superlink/package-lock.json packages/openclaw-superlink/tsconfig.json ./
+RUN npm ci --include=dev
+COPY packages/openclaw-superlink/src ./src
+RUN npx tsc
+COPY deploy/local/agent-entrypoint.sh /usr/local/bin/agent-entrypoint.sh
+RUN chmod +x /usr/local/bin/agent-entrypoint.sh
+ENTRYPOINT ["/usr/local/bin/agent-entrypoint.sh"]

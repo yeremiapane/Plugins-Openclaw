@@ -34,6 +34,31 @@ test("PeerAgentReporter fetches the card with bearer and reports it", async () =
   assert.deepEqual(reported, [{ id: "hermes", name: "hermes" }]);
 });
 
+test("a runtime whose program is missing reports no agent and does not read the card", async () => {
+  const { privateKey } = generateKeyPairSync("ed25519");
+  let fetched = false;
+  let reported: unknown;
+  const logs: string[] = [];
+  const r = new PeerAgentReporter({
+    a2aBaseUrl: "http://h",
+    bearer: "t",
+    peerId: "p",
+    privateKey,
+    runtime: "hermes",
+    env: { PATH: "/no/such/bin" },
+    hub: { reportPeerAgents: async (p) => void (reported = p.agents) },
+    fetch: (async () => {
+      fetched = true;
+      return new Response(JSON.stringify({ name: "Hermes" }), { status: 200 });
+    }) as unknown as typeof fetch,
+    log: (l) => logs.push(l),
+  });
+  await r.reportOnce();
+  assert.equal(fetched, false);
+  assert.deepEqual(reported, []);
+  assert.match(logs.join("\n"), /hermes is not installed/);
+});
+
 test("PeerAgentReporter logs and swallows failures", async () => {
   const { privateKey } = generateKeyPairSync("ed25519");
   const logs: string[] = [];

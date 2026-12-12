@@ -103,7 +103,7 @@ func (f peerAuthFixture) signedRequest(t *testing.T, method, path string, body [
 	t.Helper()
 	r := httptest.NewRequest(method, path, io.NopCloser(strings.NewReader(string(body))))
 	sum := sha256.Sum256(body)
-	msg := PeerAuthMessage(f.peerID, method, path, sum[:], issuedAt.Unix())
+	msg := PeerAuthMessage(f.peerID, method, r.URL.Path, r.URL.RawQuery, sum[:], issuedAt.Unix())
 	sig := f.signer.Sign(msg)
 	r.Header.Set(HeaderPeerID, f.peerID)
 	r.Header.Set(HeaderPeerTimestamp, strconv.FormatInt(issuedAt.Unix(), 10))
@@ -113,14 +113,32 @@ func (f peerAuthFixture) signedRequest(t *testing.T, method, path string, body [
 
 func TestPeerAuthMessageIsDeterministicAndPositional(t *testing.T) {
 	body := sha256.Sum256([]byte("body"))
-	m1 := PeerAuthMessage("peer_1", "POST", "/v1/peer-attachments", body[:], 1000)
-	m2 := PeerAuthMessage("peer_1", "POST", "/v1/peer-attachments", body[:], 1000)
+	m1 := PeerAuthMessage("peer_1", "POST", "/v1/peer-attachments", "", body[:], 1000)
+	m2 := PeerAuthMessage("peer_1", "POST", "/v1/peer-attachments", "", body[:], 1000)
 	if string(m1) != string(m2) {
 		t.Fatalf("PeerAuthMessage must be deterministic for identical inputs")
 	}
-	m3 := PeerAuthMessage("peer_2", "POST", "/v1/peer-attachments", body[:], 1000)
+	m3 := PeerAuthMessage("peer_2", "POST", "/v1/peer-attachments", "", body[:], 1000)
 	if string(m1) == string(m3) {
 		t.Fatalf("PeerAuthMessage must depend on peerID")
+	}
+	m4 := PeerAuthMessage("peer_1", "GET", "/v1/peer/skill-commands/pending", "runtime=hermes", body[:], 1000)
+	m5 := PeerAuthMessage("peer_1", "GET", "/v1/peer/skill-commands/pending", "runtime=openclaw", body[:], 1000)
+	if string(m4) == string(m5) {
+		t.Fatalf("PeerAuthMessage must depend on the query string")
+	}
+}
+
+func TestPeerAuthenticatorRejectsARewrittenRuntimeQuery(t *testing.T) {
+	f := newPeerAuthFixture(t, domain.PeerActive)
+	signed := f.signedRequest(t, http.MethodGet, "/v1/peer/skill-commands/pending?runtime=openclaw", nil, f.clock.Now())
+	swapped := f.signedRequest(t, http.MethodGet, "/v1/peer/skill-commands/pending?runtime=openclaw", nil, f.clock.Now().Add(-time.Second))
+	swapped.URL.RawQuery = "runtime=hermes"
+	if _, err := f.auth.Authenticate(swapped); err == nil {
+		t.Fatal("a rewritten runtime query must not authenticate")
+	}
+	if _, err := f.auth.Authenticate(signed); err != nil {
+		t.Fatalf("matching query: %v", err)
 	}
 }
 
@@ -219,7 +237,7 @@ func TestPeerAuthenticatorRejections(t *testing.T) {
 		signer := enrollment.NewEd25519Signer(priv)
 		body := []byte("this body is longer than 4 bytes")
 		sum := sha256.Sum256(body)
-		msg := PeerAuthMessage(peerID, http.MethodPost, "/v1/peer-attachments", sum[:], clock.Now().Unix())
+		msg := PeerAuthMessage(peerID, http.MethodPost, "/v1/peer-attachments", "", sum[:], clock.Now().Unix())
 		sig := signer.Sign(msg)
 		r := httptest.NewRequest(http.MethodPost, "/v1/peer-attachments", io.NopCloser(strings.NewReader(string(body))))
 		r.Header.Set(HeaderPeerID, peerID)

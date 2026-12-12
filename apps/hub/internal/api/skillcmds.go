@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/openclaw/superlink/hub/internal/auth"
@@ -13,7 +14,10 @@ import (
 	"github.com/openclaw/superlink/hub/internal/enrollment"
 )
 
-const actionSkillManage = "skill.manage"
+const (
+	actionSkillManage = "skill.manage"
+	actionSkillExec   = "skill.exec"
+)
 
 // PeerWaker nudges a connected peer's live socket. It reports whether a
 // nudge was sent; a peer that is offline simply keeps polling on its timer.
@@ -27,6 +31,17 @@ type PeerWaker interface {
 func SkillGuardResource(peerID, agentID, op, skill, content string) string {
 	sum := sha256.Sum256([]byte(peerID + "\n" + agentID + "\n" + op + "\n" + skill + "\n" + content))
 	return hex.EncodeToString(sum[:])
+}
+
+// SkillFinishResource binds an owner-side result to the exact command and body.
+// The peer path does not use it; the peer signature already covers that body.
+func SkillFinishResource(id string, ok bool, message, content string) string {
+	flag := "false"
+	if ok {
+		flag = "true"
+	}
+	sum := sha256.Sum256([]byte(id + "\n" + flag + "\n" + message + "\n" + content))
+	return "finish:" + id + ":" + hex.EncodeToString(sum[:])
 }
 
 type skillCommandRequest struct {
@@ -72,7 +87,9 @@ func (rt *Router) handleCreateSkillCommand(w http.ResponseWriter, r *http.Reques
 		badContent = !domain.ValidSkillSource(req.Content) // content carries the source URL
 	case domain.SkillOpConfigPut:
 		badContent = req.Skill != domain.SkillConfigName || !domain.ValidConfigPatch(req.Content)
-	case domain.SkillOpModelInstall, domain.SkillOpModelLogin:
+	case domain.SkillOpModelInstall:
+		badContent = req.Skill != domain.SkillConfigName || !domain.ValidModelInstall(req.Content)
+	case domain.SkillOpModelLogin:
 		badContent = req.Skill != domain.SkillConfigName || !domain.ValidConfigPatch(req.Content)
 	case domain.SkillOpExtGet, domain.SkillOpExtAct:
 		badContent = req.Skill != domain.SkillExtName || !domain.ValidConfigPatch(req.Content)
@@ -166,9 +183,10 @@ func (rt *Router) handleListSkillCommands(w http.ResponseWriter, r *http.Request
 }
 
 type skillResultRequest struct {
-	OK      bool   `json:"ok"`
-	Message string `json:"message"`
-	Content string `json:"content"`
+	OK        bool            `json:"ok"`
+	Message   string          `json:"message"`
+	Content   string          `json:"content"`
+	LiveGuard auth.GuardProof `json:"liveGuard"`
 }
 
 func clipMessage(s string) string {
@@ -217,6 +235,14 @@ func (rt *Router) finishSkill(w http.ResponseWriter, r *http.Request, owner, pee
 		writeProblem(w, http.StatusBadRequest)
 		return
 	}
+	if peer == "" {
+		token := auth.EncodeGuardToken(req.LiveGuard)
+		resource := SkillFinishResource(id, req.OK, req.Message, req.Content)
+		if !rt.guard.VerifyLiveGuard(r.Context(), owner, token, enrollment.GuardBinding{Action: actionSkillExec, PairingID: resource}) {
+			writeProblem(w, http.StatusForbidden)
+			return
+		}
+	}
 	ok, err := rt.skillCmds.FinishSkillCommand(r.Context(), owner, peer, id, req.OK, clipMessage(req.Message), req.Content, time.Now().UTC())
 	if err != nil {
 		writeError(w, err)
@@ -231,6 +257,18 @@ func (rt *Router) finishSkill(w http.ResponseWriter, r *http.Request, owner, pee
 }
 
 func (rt *Router) handleOwnerClaimSkillCommands(w http.ResponseWriter, r *http.Request) {
+	runtime := r.URL.Query().Get("runtime")
+	if !domain.ValidRuntime(runtime) {
+		writeProblem(w, http.StatusBadRequest)
+		return
+	}
+	// The long-lived bearer travels on the public edge. Claiming returns command
+	// bodies, so the owner key must sign this exact runtime.
+	token := strings.TrimSpace(r.Header.Get(headerLiveGuardProof))
+	if !rt.guard.VerifyLiveGuard(r.Context(), sessionOwner(r), token, enrollment.GuardBinding{Action: actionSkillExec, PairingID: "claim:" + runtime}) {
+		writeProblem(w, http.StatusForbidden)
+		return
+	}
 	rt.claimSkills(w, r, sessionOwner(r), "")
 }
 

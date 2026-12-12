@@ -33,6 +33,7 @@ import {
   ENV_A2A_BEARER,
 } from "./run-config.js";
 import { runCli, stdinConfirm, stdoutDisplay } from "./cli.js";
+import { startPeerSession, type PeerSession } from "./session.js";
 
 export const PEER_SERVICE_NAME = "superlink-peer";
 export const PEER_COMMAND_NAME = "superlink";
@@ -52,6 +53,8 @@ export interface PeerRuntimeDeps {
   makeConnection?: (cfg: PeerConnectionConfig) => PeerConnectionHandle;
   a2aFetch?: A2aFetchLike;
   makeHub?: (baseUrl: string) => HubClient;
+  /** Card fetch used when this runtime reports its agent. Tests pass this so nothing dials the network. */
+  reportFetch?: typeof fetch;
   confirm?: ConfirmFn;
   display?: DisplayFn;
   out?: (line: string) => void;
@@ -100,6 +103,7 @@ export class PeerRuntime implements BackgroundService {
   readonly #makeConnection: (cfg: PeerConnectionConfig) => PeerConnectionHandle;
   readonly #a2aFetch: A2aFetchLike | undefined;
   readonly #makeHub: (baseUrl: string) => HubClient;
+  readonly #reportFetch: typeof fetch | undefined;
   readonly #confirm: ConfirmFn;
   readonly #display: DisplayFn;
   readonly #out: (line: string) => void;
@@ -111,6 +115,7 @@ export class PeerRuntime implements BackgroundService {
   #pollHandle: unknown = null;
   #conn: PeerConnectionHandle | null = null;
   #connKey: string | null = null;
+  #session: PeerSession | null = null;
   #lastIdleReason: string | null = null;
 
   constructor(deps: PeerRuntimeDeps) {
@@ -119,6 +124,7 @@ export class PeerRuntime implements BackgroundService {
     this.#makeConnection = deps.makeConnection ?? ((cfg) => new PeerConnection(cfg));
     this.#a2aFetch = deps.a2aFetch;
     this.#makeHub = deps.makeHub ?? ((baseUrl) => new HubClient({ baseUrl }));
+    this.#reportFetch = deps.reportFetch;
     this.#out = deps.out ?? ((line) => void process.stdout.write(`${line}\n`));
     this.#err = deps.err ?? ((line) => void process.stderr.write(`${line}\n`));
     this.#confirm = deps.confirm ?? stdinConfirm();
@@ -263,12 +269,29 @@ export class PeerRuntime implements BackgroundService {
       backoff: resolveBackoffConfig({ env: this.#env }),
       onInbound,
       onConnected: () => this.#out(`superlink peer: connected (peerId=${meta.peerId})`),
+      onWake: () => this.#session?.poke(),
       onInvalidInbound: (reason) => this.#err(`superlink peer: invalid inbound: ${reason}`),
     });
     this.#conn = conn;
     this.#connKey = key;
     this.#lastIdleReason = null;
     conn.start();
+    const rt = this.#env["OPENCLAW_SUPERLINK_RUNTIME"];
+    if ((rt === "hermes" || rt === "openclaw") && a2aBaseUrl && bearer) {
+      this.#session = startPeerSession({
+        env: this.#env,
+        configDir: this.#store.configDir,
+        peerId: meta.peerId,
+        privateKey: keyPair.privateKey,
+        hubBaseUrl: meta.hubBaseUrl,
+        makeHub: this.#makeHub,
+        a2aBaseUrl,
+        bearer,
+        out: this.#out,
+        err: this.#err,
+        ...(this.#reportFetch ? { reportFetch: this.#reportFetch } : {}),
+      });
+    }
     this.#out(`superlink peer: connection started (peerId=${meta.peerId} pairingId=${meta.pairingId})`);
   }
 
@@ -300,6 +323,9 @@ export class PeerRuntime implements BackgroundService {
   }
 
   #teardown(): void {
+    const session = this.#session;
+    this.#session = null;
+    session?.stop();
     const conn = this.#conn;
     this.#conn = null;
     this.#connKey = null;

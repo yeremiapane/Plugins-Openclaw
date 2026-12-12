@@ -53,6 +53,8 @@ export interface HubClientConfig {
   bearer?: string;
   /** Backoff delays (ms) between retries of transient transport failures; [] disables retry. */
   retryDelaysMs?: readonly number[];
+  /** Mints an owner live-guard token. Required to claim or finish skill commands. */
+  guard?: (action: string, resource: string) => string;
 }
 
 /** Secret-free error for non-2xx and transport failures. */
@@ -155,6 +157,27 @@ interface RequestOptions {
   ids?: readonly string[];
   auth: boolean;
   bearer?: string | undefined;
+  /** Minted again on each attempt. A single-use proof must not be replayed. */
+  liveGuardMint?: () => string;
+}
+
+function skillFinishResource(id: string, ok: boolean, message: string, content: string): string {
+  const flag = ok ? "true" : "false";
+  const sum = createHash("sha256").update(`${id}\n${flag}\n${message}\n${content}`).digest("hex");
+  return `finish:${id}:${sum}`;
+}
+
+function proofFromToken(token: string): { nonce: string; issuedAt: number; signature: string } {
+  let parsed: { nonce?: unknown; issuedAt?: unknown; signature?: unknown };
+  try {
+    parsed = JSON.parse(Buffer.from(token, "base64url").toString("utf8")) as { nonce?: unknown; issuedAt?: unknown; signature?: unknown };
+  } catch {
+    throw new HubError(0, "owner key is required to claim or finish skill commands");
+  }
+  if (typeof parsed.nonce !== "string" || typeof parsed.issuedAt !== "number" || typeof parsed.signature !== "string") {
+    throw new HubError(0, "owner key is required to claim or finish skill commands");
+  }
+  return { nonce: parsed.nonce, issuedAt: parsed.issuedAt, signature: parsed.signature };
 }
 
 export class HubClient {
@@ -162,6 +185,7 @@ export class HubClient {
   private readonly fetchImpl: FetchLike;
   private readonly defaultBearer: string | undefined;
   private readonly retryDelaysMs: readonly number[];
+  private readonly guard: ((action: string, resource: string) => string) | undefined;
 
   /** Open the owner's server-sent "a skill command was queued" stream. The caller reads and closes it. */
   openSkillWake(signal: AbortSignal): Promise<Response> {
@@ -177,6 +201,12 @@ export class HubClient {
     this.fetchImpl = config.fetch ?? ((input, init) => fetch(input, init));
     this.defaultBearer = config.bearer;
     this.retryDelaysMs = config.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
+    this.guard = config.guard;
+  }
+
+  #skillExecToken(resource: string): string {
+    if (!this.guard) throw new HubError(0, "owner key is required to claim or finish skill commands");
+    return this.guard("skill.exec", resource);
   }
 
   mintInvite(body: MintInviteRequest, bearer?: string): Promise<MintInviteResponse> {
@@ -360,16 +390,19 @@ export class HubClient {
       method: "GET",
       path: `/v1/skill-commands/pending?runtime=${runtime}`,
       auth: true,
+      liveGuardMint: () => this.#skillExecToken(`claim:${runtime}`),
     });
     return withLimits(r);
   }
 
   async finishSkillCommand(id: string, ok: boolean, message: string, content?: string): Promise<void> {
+    const bodyContent = content ?? "";
+    const liveGuard = proofFromToken(this.#skillExecToken(skillFinishResource(id, ok, message, bodyContent)));
     await this.request<unknown>({
       method: "POST",
       path: `/v1/skill-commands/${encodeURIComponent(id)}/result`,
       auth: true,
-      body: content === undefined ? { ok, message } : { ok, message, content },
+      body: content === undefined ? { ok, message, liveGuard } : { ok, message, content, liveGuard },
     });
   }
 
@@ -378,7 +411,8 @@ export class HubClient {
     const ts = Math.floor(Date.now() / 1000);
     const body = p.body === undefined ? "" : JSON.stringify(p.body);
     const bodySha256 = createHash("sha256").update(body).digest();
-    const signature = sign(p.privateKey, peerAttachmentAuthMessage(p.peerId, p.method, p.path, bodySha256, ts));
+    const rawQuery = (p.query ?? "").replace(/^\?/, "");
+    const signature = sign(p.privateKey, peerAttachmentAuthMessage(p.peerId, p.method, p.path, rawQuery, bodySha256, ts));
     let res: Response;
     try {
       res = await this.fetchImpl(`${this.baseUrl}${p.path}${p.query ?? ""}`, {
@@ -445,7 +479,7 @@ export class HubClient {
     const ts = Math.floor(now() / 1000);
     const body = JSON.stringify(params.runtime === undefined ? { agents: params.agents } : { runtime: params.runtime, agents: params.agents });
     const bodySha256 = createHash("sha256").update(body).digest();
-    const msg = peerAttachmentAuthMessage(params.peerId, "POST", PEER_AGENTS_PATH, bodySha256, ts);
+    const msg = peerAttachmentAuthMessage(params.peerId, "POST", PEER_AGENTS_PATH, "", bodySha256, ts);
     const signature = sign(params.privateKey, msg);
     let res: Response;
     try {
@@ -479,7 +513,7 @@ export class HubClient {
     const now = params.now ?? Date.now;
     const timestampUnixSeconds = Math.floor(now() / 1000);
     const bodySha256 = Buffer.from(params.sha256, "hex");
-    const msg = peerAttachmentAuthMessage(params.peerId, "POST", PEER_ATTACHMENT_PATH, bodySha256, timestampUnixSeconds);
+    const msg = peerAttachmentAuthMessage(params.peerId, "POST", PEER_ATTACHMENT_PATH, "", bodySha256, timestampUnixSeconds);
     const signature = sign(params.privateKey, msg);
 
     const headers: Record<string, string> = {
@@ -550,7 +584,7 @@ export class HubClient {
     const now = params.now ?? Date.now;
     const timestampUnixSeconds = Math.floor(now() / 1000);
     const path = `/v1/attachments/${params.id}`;
-    const msg = peerAttachmentAuthMessage(params.peerId, "GET", path, EMPTY_BODY_SHA256, timestampUnixSeconds);
+    const msg = peerAttachmentAuthMessage(params.peerId, "GET", path, "", EMPTY_BODY_SHA256, timestampUnixSeconds);
     const signature = sign(params.privateKey, msg);
 
     const headers: Record<string, string> = {
@@ -593,18 +627,23 @@ export class HubClient {
       if (!bearer) throw new HubError(401, "missing owner bearer");
       headers["Authorization"] = `Bearer ${bearer}`;
     }
-
     const init: RequestInit = { method: opts.method, headers };
     if (serialisedBody !== undefined) init.body = serialisedBody;
 
     // Retry transient transport failures with short backoff. HTTP error responses are never retried.
+    // A live-guard proof is single-use, so it is minted per attempt and an error after the
+    // request may have left the machine is not retried: the Hub may already have spent it.
     let res: Response | undefined;
     for (let attempt = 0; res === undefined; attempt++) {
+      if (opts.liveGuardMint) headers[HEADER_LIVE_GUARD_PROOF] = opts.liveGuardMint();
       try {
         res = await this.fetchImpl(this.baseUrl + opts.path, init);
       } catch (err) {
         const delay = this.retryDelaysMs[attempt];
-        if (delay === undefined || !isRetryableTransportError(err, opts.method)) {
+        const retryable = opts.liveGuardMint
+          ? errorCode(err) !== undefined && PRE_SEND_ERROR_CODES.has(errorCode(err)!)
+          : isRetryableTransportError(err, opts.method);
+        if (delay === undefined || !retryable) {
           throw new HubError(0, "transport error");
         }
         await new Promise<void>((resolve) => setTimeout(resolve, delay));

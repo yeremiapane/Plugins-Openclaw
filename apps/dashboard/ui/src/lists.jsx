@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { can, fmt } from './api.js'
 import { TABS } from './catalog.js'
-import { Field, Modal, Pending, Pill, Skeleton, useDash } from './ui.jsx'
+import { Field, LoadGate, Modal, Pending, Pill, Skeleton, useDash } from './ui.jsx'
 import { ColumnPicker, FactList, HELP, HelpTip, ResizableTh, cellText, defaultColWidth, readable, useColumnWidths, useNames } from './widgets.jsx'
 
 export function ListPanel({ tab, onOpen }) {
@@ -12,6 +12,7 @@ export function ListPanel({ tab, onOpen }) {
   const [cursor, setCursor] = useState('')
   const [filters, setFilters] = useState({})
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
   const [more, setMore] = useState(false)
   const [inviteOpen, setInviteOpen] = useState(false)
   const [hidden, setHidden] = useState({})
@@ -40,6 +41,7 @@ export function ListPanel({ tab, onOpen }) {
       const incoming = body[spec.key] || []
       setRows((current) => (append ? current.concat(incoming) : incoming))
       setCursor(body.nextCursor || '')
+      setLoadError('')
     })
   }
 
@@ -53,8 +55,9 @@ export function ListPanel({ tab, onOpen }) {
     setStatuses(tab === 'invites' ? ['pending'] : [])
     setPeerFind({ label: '', description: '', name: '', id: '' })
     setLoading(true)
+    setLoadError('')
     load({}, '', false).catch((error) => {
-      if (alive) showError(error.message)
+      if (alive) setLoadError(error.message)
     }).finally(() => {
       if (alive) setLoading(false)
     })
@@ -66,7 +69,7 @@ export function ListPanel({ tab, onOpen }) {
     const next = { ...filters, [key]: value.trim() }
     setFilters(next)
     setLoading(true)
-    load(next, '', false).catch((error) => showError(error.message)).finally(() => setLoading(false))
+    load(next, '', false).catch((error) => setLoadError(error.message)).finally(() => setLoading(false))
   }
 
   function loadMore() {
@@ -149,7 +152,9 @@ export function ListPanel({ tab, onOpen }) {
           ))}
         </div>
       </div>
-      {loading ? <Skeleton /> : tab === 'pairings' ? (
+      {loading ? <Skeleton label="Memuat daftar…" /> : loadError && shown.length === 0 ? (
+        <LoadGate error={loadError} onRetry={() => { setLoading(true); load(filters, '', false).catch((error) => setLoadError(error.message)).finally(() => setLoading(false)) }} label="Memuat daftar…" />
+      ) : tab === 'pairings' ? (
         <PairingTable rows={shown} onOpen={(row) => onOpen('pairing', row)} />
       ) : (
         <div className="card table-wrap">

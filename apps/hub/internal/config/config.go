@@ -78,9 +78,11 @@ type Config struct {
 	// SkillMaxReadBytes caps a SKILL.md body returned to the dashboard. Writes
 	// stay at domain.MaxSkillContent.
 	SkillMaxReadBytes int `env:"HUB_SKILL_MAX_READ_BYTES" envDefault:"131072"`
-	// SkillPollFallback is how often executors poll for skill commands when no
-	// wake-up arrives (peers on a live socket are woken instead).
-	SkillPollFallback time.Duration `env:"HUB_SKILL_POLL_FALLBACK" envDefault:"1m"`
+	// SkillPollFallback is how often an executor checks the queue when a wake-up
+	// was missed. The dashboard gives up after a minute, so the default stays
+	// inside that window. A connected peer is woken at once and does not wait
+	// for this timer.
+	SkillPollFallback time.Duration `env:"HUB_SKILL_POLL_FALLBACK" envDefault:"15s"`
 	// SkillWrite lets executors add, edit, delete and install skills. A machine
 	// can still refuse locally (OPENCLAW_SUPERLINK_SKILL_WRITE=0).
 	SkillWrite bool `env:"HUB_SKILL_WRITE" envDefault:"true"`

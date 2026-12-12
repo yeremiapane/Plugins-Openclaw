@@ -57,17 +57,39 @@ test("model-install refuses bad input and unsupported runtimes without leaking t
   assert.equal(await readFile(cfg, "utf8"), "x: 1\n");
 });
 
-import { parseLoginOutput } from "./secrets.js";
+import { loginHint, loginReplyAccepted, parseLoginOutput } from "./secrets.js";
 
 test("login output: codex device code, hermes user_code url, claude OSC link", () => {
   const codex = "Follow these steps\n\n1. Open this link\n   \x1b[94mhttps://auth.openai.com/codex/device\x1b[0m\n\n2. Enter this one-time code \x1b[90m(expires in 15 minutes)\x1b[0m\n   \x1b[94mTVWQ-DPDAK\x1b[0m\n";
   assert.deepEqual(parseLoginOutput(codex), { url: "https://auth.openai.com/codex/device", code: "TVWQ-DPDAK" });
   const hermes = "To continue:\n  1. Open: https://accounts.x.ai/oauth2/device?user_code=SKMK-3WWE\n  2. If prompted, enter code: SKMK-3WWE\n";
   assert.deepEqual(parseLoginOutput(hermes), { url: "https://accounts.x.ai/oauth2/device?user_code=SKMK-3WWE", code: "SKMK-3WWE" });
+  assert.deepEqual(parseLoginOutput("MCP OAuth: open https://github.com/login/device on any device.\n  Code: ABCD-EFGH\n"), { url: "https://github.com/login/device", code: "ABCD-EFGH" });
   const u = "https://platform.claude.com/oauth/authorize?T-8jmUdJ";
   const claude = `If the browser didn't open, visit:\n\x1b]8;;${u}\x1b\\${u}\x1b]8;;\x1b\\\nPaste code here if prompted > `;
   assert.deepEqual(parseLoginOutput(claude), { url: u });
   assert.deepEqual(parseLoginOutput("nothing here"), {});
+  assert.equal(loginReplyAccepted("ABCD-EFGH"), true);
+  assert.equal(loginReplyAccepted("http://127.0.0.1:27890/callback?code=abc123XY&state=statevalue&iss=https%3A%2F%2Fexample.com"), true);
+  assert.equal(loginReplyAccepted("http://localhost:9/callback?code=abc123XY&state=s"), true);
+  assert.equal(loginReplyAccepted("code=abc123XY&state=s"), true);
+  assert.equal(loginReplyAccepted("https://evil.example/callback?code=abc123XY&state=s"), false);
+  assert.equal(loginReplyAccepted("http://127.0.0.1:9/callback?state=only"), false);
+  assert.equal(loginReplyAccepted("http://127.0.0.1:9/callback?code=abc123XY\nmore"), false);
+  assert.equal(loginHint("Paste code here if prompted >"), "code");
+  assert.equal(loginHint("Open this URL\nhttp://127.0.0.1:54545/callback?code=abc"), "callback");
+  assert.equal(loginHint("Server has no registration endpoint; configure oauth.client_id"), "client");
+  assert.equal(loginHint("set a personal access token"), "token");
+  assert.equal(loginHint("waiting"), "wait");
+});
+
+test("qrOutcome reports a linked device and hides a later failure only when it is newer", async () => {
+  const { qrOutcome } = await import("./secrets.js");
+  assert.equal(qrOutcome("Waiting for scan...\n"), undefined);
+  assert.deepEqual(qrOutcome("✅ WhatsApp connected!\n✅ Pairing complete. Credentials saved.\n"), { status: "done", message: "WhatsApp berhasil dipasangkan." });
+  assert.equal(qrOutcome("logged out.\nthen ✅ WhatsApp paired successfully!\n")?.status, "done");
+  assert.equal(qrOutcome("✅ WhatsApp connected!\n⚠ Pairing may not have completed.")?.status, "failed");
+  assert.equal(qrOutcome("Pairing complete")?.message, "Perangkat berhasil dipasangkan.");
 });
 
 test("lastQr recognises a terminal QR whose rows contain spaces", async () => {

@@ -2,13 +2,12 @@
 // Peer CLI with injected configuration and secret-free status output.
 
 import { pathToFileURL } from "node:url";
+import { spawn } from "node:child_process";
+import { closeSync, constants, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import { HubClient } from "../hub-client/client.js";
-import { collectHostInventory, hostSkillTargets } from "../inventory/host.js";
-import { startSkillPoller, writeOverride, type SkillPoller, type SkillTarget } from "../inventory/executor.js";
-import type { AgentRuntime, ReportedAgent } from "../hub-client/types.js";
-import { listProfiles } from "../inventory/hermesprofiles.js";
 import { joinPairing, type ConfirmFn, type DisplayFn, type PairingVerification } from "./join.js";
 import {
   PeerIdentityStore,
@@ -30,9 +29,8 @@ import {
   type FetchLike as A2aFetchLike,
 } from "./a2a-adapter.js";
 import { FileA2aContextStore } from "./a2a-context-store.js";
-import { PeerAgentReporter } from "./agent-report.js";
+import { startPeerSession } from "./session.js";
 import {
-  createReconciler,
   currentCtx,
   defaultExec,
   installService,
@@ -292,112 +290,56 @@ async function cmdRun(flags: Record<string, string>, deps: CliDeps): Promise<num
     return 1;
   }
 
-  // The Hub wakes this peer the moment a skill command is queued; the timer below is only a fallback.
-  let skillPoller: SkillPoller | undefined;
-  const makeConnection = deps.makeConnection ?? ((cfg: PeerConnectionConfig) => new PeerConnection(cfg));
-  const conn = makeConnection({
-    hubBaseUrl: meta.hubBaseUrl,
-    peerId: meta.peerId,
-    privateKey: keyPair.privateKey,
-    heartbeatIntervalMs,
-    backoff,
-    onInbound,
-    onConnected: () => deps.out("connected"),
-    onWake: () => skillPoller?.poke(),
-    onInvalidInbound: (reason) => deps.err(`invalid inbound: ${reason}`),
-  });
-
-  conn.start();
-  const hermesProfiles = env["OPENCLAW_SUPERLINK_RUNTIME"] === "hermes" && env["OPENCLAW_SUPERLINK_AGENT_ADMIN"] === "1" && !!env["OPENCLAW_SUPERLINK_CONFIG_FILE"];
-  const reporter = new PeerAgentReporter({
-    a2aBaseUrl,
-    bearer,
-    peerId: meta.peerId,
-    privateKey: keyPair.privateKey,
-    hub: deps.makeHub(meta.hubBaseUrl),
-    ...(["openclaw", "hermes", "claude", "codex"].includes(env["OPENCLAW_SUPERLINK_RUNTIME"] ?? "")
-      ? { runtime: env["OPENCLAW_SUPERLINK_RUNTIME"] as AgentRuntime }
-      : {}),
-    ...(env["OPENCLAW_SUPERLINK_SKILLS_DIR"] ? { skillsDir: env["OPENCLAW_SUPERLINK_SKILLS_DIR"] } : {}),
-    ...(env["OPENCLAW_SUPERLINK_HOST_INVENTORY"] === "1" || hermesProfiles
-      ? {
-          extraAgents: async () => {
-            const out: ReportedAgent[] = [];
-            if (env["OPENCLAW_SUPERLINK_HOST_INVENTORY"] === "1") {
-              const inv = await collectHostInventory();
-              out.push(...inv.claude, ...inv.codex);
-            }
-            if (hermesProfiles) {
-              // The default profile is the card agent itself; every other profile is its own agent on the map.
-              for (const p of await listProfiles(env["OPENCLAW_SUPERLINK_CONFIG_FILE"]!)) {
-                if (p.id !== "default") out.push({ id: p.id, name: p.id, description: "Hermes profile", runtime: "hermes" });
-              }
-            }
-            return out;
-          },
-        }
-      : {}),
-    ...(deps.reportFetch ? { fetch: deps.reportFetch } : {}),
-    log: (line) => deps.err(line),
-  });
-  // Tests that inject a2aFetch do not want a background card fetch unless they opt in via reportFetch.
-  if (!deps.a2aFetch || deps.reportFetch) reporter.start();
-  if (!deps.a2aFetch || deps.reportFetch) {
-    const hub = deps.makeHub(meta.hubBaseUrl);
-    const targets: SkillTarget[] = [];
-    const rt = env["OPENCLAW_SUPERLINK_RUNTIME"];
-    const dir = env["OPENCLAW_SUPERLINK_SKILLS_DIR"];
-    const afterWrite = (): Promise<void> => reporter.reportOnce();
-    const over = writeOverride(env);
-    if (dir && (rt === "hermes" || rt === "openclaw")) targets.push({ runtime: rt, rootFor: () => dir, afterWrite, ...(env["OPENCLAW_SUPERLINK_CONFIG_FILE"] ? { configFile: env["OPENCLAW_SUPERLINK_CONFIG_FILE"] } : {}), ...(rt === "hermes" && env["OPENCLAW_SUPERLINK_AGENT_ADMIN"] === "1" ? { agentAdmin: true } : {}), ...over });
-    if (env["OPENCLAW_SUPERLINK_HOST_INVENTORY"] === "1") targets.push(...hostSkillTargets().map((t) => ({ ...t, afterWrite, ...over })));
-    if (targets.length > 0) {
-      const base = { peerId: meta.peerId, privateKey: keyPair.privateKey };
-      // Peer signatures are deterministic per second and the Hub rejects replays, so two runtimes claiming the same path within one second would collide (401). Space the calls out.
-      let lastCall = 0;
-      let chain: Promise<unknown> = Promise.resolve();
-      const spaced = <T,>(fn: () => Promise<T>): Promise<T> => {
-        const run = chain.then(async () => {
-          const wait = 1100 - (Date.now() - lastCall);
-          if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-          lastCall = Date.now();
-          return fn();
-        });
-        chain = run.then(() => undefined, () => undefined);
-        return run;
-      };
-      // The Hub's switch (default on) installs or removes this machine's autostart service.
-      const reconcile = createReconciler({
-        ctx: () => deps.serviceCtx ?? currentCtx(deps.store.configDir, meta.peerId),
-        env,
-        io: deps.serviceIO ?? { exec: defaultExec },
-        log: (l) => deps.err(l),
-        report: (state) => void hub.reportPeerServiceState({ ...base, state }).catch((e: unknown) => deps.err(`service state not reported: ${e instanceof Error ? e.message : "error"}`)),
-      });
-      skillPoller = startSkillPoller(
-        {
-          claim: (runtime) => spaced(() => hub.claimPeerSkillCommands({ ...base, runtime })),
-          finish: (id, ok, message, content) => spaced(() => hub.finishPeerSkillCommand({ ...base, id, ok, message, content })),
-        },
-        () => targets,
-        (l) => deps.err(l),
-        60_000,
-        (want) => void reconcile(want),
-      );
-      deps.out(`skill management for: ${targets.map((t) => t.runtime).join(", ")}`);
-    }
+  // One live process per config dir. A second `run` (the container supervisor racing a
+  // just-finished join, or a second shell) must not open another Hub connection.
+  const releaseLock = acquireRunLock(deps.store.configDir);
+  if (releaseLock === null) {
+    deps.out("peer is already running");
+    return 0;
   }
-  deps.out("peer running; press Ctrl+C to stop");
 
+  // The Hub wakes this peer the moment a skill command is queued; the timer inside the session is only a fallback.
+  let session: ReturnType<typeof startPeerSession> | undefined;
+  let conn: PeerConnection | undefined;
   try {
+    session = startPeerSession({
+      env,
+      configDir: deps.store.configDir,
+      peerId: meta.peerId,
+      privateKey: keyPair.privateKey,
+      hubBaseUrl: meta.hubBaseUrl,
+      makeHub: deps.makeHub,
+      a2aBaseUrl,
+      bearer,
+      out: deps.out,
+      err: deps.err,
+      ...(deps.reportFetch ? { reportFetch: deps.reportFetch } : {}),
+      pauseBackground: Boolean(deps.a2aFetch) && !deps.reportFetch,
+      ...(deps.serviceIO ? { serviceIO: deps.serviceIO } : {}),
+      ...(deps.serviceCtx ? { serviceCtx: deps.serviceCtx } : {}),
+    });
+    const makeConnection = deps.makeConnection ?? ((cfg: PeerConnectionConfig) => new PeerConnection(cfg));
+    conn = makeConnection({
+      hubBaseUrl: meta.hubBaseUrl,
+      peerId: meta.peerId,
+      privateKey: keyPair.privateKey,
+      heartbeatIntervalMs,
+      backoff,
+      onInbound,
+      onConnected: () => deps.out("connected"),
+      onWake: () => session?.poke(),
+      onInvalidInbound: (reason) => deps.err(`invalid inbound: ${reason}`),
+    });
+    conn.start();
+    deps.out("peer running; press Ctrl+C to stop");
     await (deps.waitForShutdown ?? defaultWaitForShutdown)();
+    deps.out("stopped");
+    return 0;
   } finally {
-    skillPoller?.stop();
-    reporter.stop();
-    conn.stop();
+    session?.stop();
+    conn?.stop();
+    releaseLock();
   }
-  deps.out("stopped");
-  return 0;
 }
 
 // Require explicit out-of-band confirmation.
@@ -421,6 +363,70 @@ export function stdinConfirm(): ConfirmFn {
     });
 }
 
+/** A container supervisor owns `run`. A normal install starts it right after join. */
+export function shouldStartRunAfterJoin(command: string | undefined, code: number, env: NodeJS.ProcessEnv = process.env): boolean {
+  return command === "join" && code === 0 && env["OPENCLAW_SUPERLINK_SUPERVISED"] !== "1" && env["OPENCLAW_SUPERLINK_NO_AUTORUN"] !== "1";
+}
+
+const RUN_LOCK = "peer.run.pid";
+
+/** Exclusive pid file. Null when another live process already holds it. */
+function acquireRunLock(dir: string): (() => void) | null {
+  const path = join(dir, RUN_LOCK);
+  const take = (): (() => void) | null => {
+    try {
+      const fd = openSync(path, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o600);
+      writeFileSync(fd, String(process.pid));
+      closeSync(fd);
+      return () => {
+        try {
+          if (readFileSync(path, "utf8").trim() === String(process.pid)) unlinkSync(path);
+        } catch {
+          // The file is already gone.
+        }
+      };
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      return null;
+    }
+  };
+  const got = take();
+  if (got) return got;
+  let pid = 0;
+  try {
+    pid = Number(readFileSync(path, "utf8"));
+  } catch {
+    pid = 0;
+  }
+  if (Number.isInteger(pid) && pid > 0 && pidAlive(pid)) return null;
+  try {
+    unlinkSync(path);
+  } catch {
+    return null;
+  }
+  return take();
+}
+
+function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function startRunInBackground(out: (line: string) => void, err: (line: string) => void): void {
+  const script = process.argv[1];
+  if (!script) {
+    err("join saved, but this process has no script path to start the connection");
+    return;
+  }
+  const child = spawn(process.execPath, [script, "run"], { detached: true, stdio: "ignore", env: process.env });
+  child.unref();
+  out("join saved; peer connection started in the background");
+}
+
 export async function main(argv: readonly string[], loc: ConfigLocationOptions = {}): Promise<number> {
   // `--env-file` (used by the autostart service) must be applied before the config dir and Hub URL are resolved.
   try {
@@ -437,7 +443,7 @@ export async function main(argv: readonly string[], loc: ConfigLocationOptions =
     process.stderr.write(`${line}\n`);
   };
   const envHub = resolveHubBaseUrl(loc);
-  return runCli(argv, {
+  const code = await runCli(argv, {
     store,
     makeHub: (baseUrl) => new HubClient({ baseUrl: baseUrl || envHub || "" }),
     confirm: stdinConfirm(),
@@ -445,6 +451,8 @@ export async function main(argv: readonly string[], loc: ConfigLocationOptions =
     out,
     err,
   });
+  if (shouldStartRunAfterJoin(argv[0], code)) startRunInBackground(out, err);
+  return code;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { can, fmt } from './api.js'
-import { Field, Modal, Pending, Pill, Skeleton, useDash } from './ui.jsx'
+import { Field, LoadGate, Modal, Pending, Pill, Skeleton, useDash } from './ui.jsx'
 import { FactList, ResizableTh, defaultColWidth, useColumnWidths } from './widgets.jsx'
 
 const ARCHIVE_COLS = [
@@ -14,6 +14,8 @@ const ARCHIVE_COLS = [
 export function ArchivePanel() {
   const { client, me, showError, showOk } = useDash()
   const [rows, setRows] = useState(null)
+  const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
   const [picked, setPicked] = useState({})
   const [detail, setDetail] = useState(null)
   const [purge, setPurge] = useState(null)
@@ -23,17 +25,19 @@ export function ArchivePanel() {
   function load() {
     return client.api('hub/peers').then((body) => {
       setRows((body.peers || []).filter((peer) => peer.status === 'revoked'))
+      setError('')
     })
   }
 
   useEffect(() => {
     let alive = true
-    load().catch((error) => { if (alive) showError(error.message) })
+    load().catch((err) => { if (alive) setError(err.message) })
     return () => { alive = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [attempt])
 
-  if (!rows) return <Skeleton />
+  if (!rows && error) return <LoadGate error={error} onRetry={() => { setError(''); setAttempt((n) => n + 1) }} label="Memuat arsip…" />
+  if (!rows) return <Skeleton label="Memuat arsip…" />
   const ids = rows.map((row) => row.id)
   const selected = ids.filter((id) => picked[id])
   const canWrite = me.writes && can(me.role, 'admin')

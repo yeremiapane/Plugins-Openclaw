@@ -95,6 +95,23 @@ test("a missing parent directory is not created", async () => {
   }
 });
 
+test("runSkillCommands refuses a command aimed at another runtime", async () => {
+  const results: Array<[string, boolean, string]> = [];
+  const cmds = [
+    { id: "x", agentId: "a", runtime: "hermes" as const, op: "put" as const, skill: "notes", content: body("notes") },
+    { id: "y", agentId: "a", op: "get" as const, skill: "notes" } as SkillCommand,
+  ];
+  const n = await runSkillCommands(
+    { claim: async () => cmds, finish: async (id, ok, message) => void results.push([id, ok, message]) },
+    [{ runtime: "claude", readOnly: false, rootFor: () => undefined }],
+  );
+  assert.equal(n, 2);
+  assert.deepEqual(results, [
+    ["x", false, "command is for a different runtime"],
+    ["y", false, "agent is not managed on this machine"],
+  ]);
+});
+
 test("runSkillCommands reports unmanaged agents and per-command results", async () => {
   const { root, base } = await sandbox();
   try {
@@ -204,6 +221,19 @@ test("a read-only target answers get and refuses put and delete", async () => {
   } finally {
     await rm(base, { recursive: true, force: true });
   }
+});
+
+test("a settings read in the same claim finishes before a model catalog", async () => {
+  const order: string[] = [];
+  const cmds = [
+    { id: "m", agentId: "a", runtime: "claude" as const, op: "config-models" as const, skill: "config" },
+    { id: "g", agentId: "a", runtime: "claude" as const, op: "config-get" as const, skill: "config" },
+  ];
+  await runSkillCommands(
+    { claim: async () => Object.assign([...cmds]), finish: async (id) => void order.push(id) },
+    [{ runtime: "claude", rootFor: () => "/tmp/superlink-no-such-root" }],
+  );
+  assert.deepEqual(order, ["g", "m"]);
 });
 
 test("watchSkillWake pokes on wake events, ignores keepalives, and reconnects", async () => {

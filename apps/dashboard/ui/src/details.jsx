@@ -160,7 +160,7 @@ function PeerEditor({ peer, onSaved }) {
         </p>
         <p className="note">
           Aktif: peer memasang dirinya sebagai service OS (Windows Scheduled Task, macOS LaunchAgent, Linux systemd) sehingga hidup lagi setelah mesin atau terminal restart.
-          Dijeda: pendaftaran itu dilepas pada polling berikutnya (sekitar semenit). Peer yang sedang berjalan tidak dimatikan.
+          Dijeda: pendaftaran itu dilepas pada pemeriksaan berikutnya. Mesin yang tersambung menerima perintah itu segera; kalau bangunnya terlewat, paling lama sekitar 15 detik. Peer yang sedang berjalan tidak dimatikan.
         </p>
         <button type="button" className={peer.autostart === false ? 'primary' : 'ghost'} disabled={busy !== ''}
           onClick={() => save('/autostart', { autostart: peer.autostart === false ? 'on' : 'off' }, peer.autostart === false ? 'Jalan otomatis diaktifkan' : 'Jalan otomatis dijeda')}>

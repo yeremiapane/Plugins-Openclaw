@@ -1,4 +1,4 @@
-import { chmod, chown, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { chmod, chown, readFile, readdir, rename, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { AgentRuntime } from "../hub-client/types.js";
 import type { ConfigResult } from "./agentconfig.js";
@@ -38,6 +38,7 @@ interface Req {
   repair?: unknown;
   allowed?: unknown;
   code?: unknown;
+  clientId?: unknown;
 }
 
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._@/-]{0,127}$/;
@@ -74,14 +75,23 @@ interface ChannelDef {
   auth: ChannelAuth;
   /** what to ask for, shown to the person */
   hint: string;
-  /** Hermes: the setting in its .env that holds the token */
+  /** Hermes: the .env variable that holds the token. Present and non-empty means connected. */
   hermesEnv?: string;
+  /** Hermes: a flag such as WHATSAPP_ENABLED. Connected when the value is true. */
+  hermesFlag?: string;
+  /** Hermes: optional .env variable shown as the current mode. */
+  hermesMode?: string;
+  /** Hermes: comma-separated user ids allowed to talk to the bot. `*` means everyone. */
+  hermesAllow?: string;
+  /** Hermes: a flag that opens the bot to everyone even when the list is empty. */
+  hermesAllowAll?: string;
 }
+/** One catalog of chat channels. Add a row here to offer another channel; connection state is read from the machine, not stored in this list. */
 const CHANNELS: readonly ChannelDef[] = [
-  { id: "whatsapp", label: "WhatsApp", auth: "qr", hint: "Scan the QR code from WhatsApp > Linked devices." },
-  { id: "telegram", label: "Telegram", auth: "token", hint: "Bot token from @BotFather.", hermesEnv: "TELEGRAM_BOT_TOKEN" },
-  { id: "discord", label: "Discord", auth: "token", hint: "Bot token from the Discord developer portal.", hermesEnv: "DISCORD_BOT_TOKEN" },
-  { id: "slack", label: "Slack", auth: "token", hint: "Bot token (xoxb-...) from your Slack app.", hermesEnv: "SLACK_BOT_TOKEN" },
+  { id: "whatsapp", label: "WhatsApp", auth: "qr", hint: "Scan the QR code from WhatsApp > Linked devices.", hermesFlag: "WHATSAPP_ENABLED", hermesMode: "WHATSAPP_MODE", hermesAllow: "WHATSAPP_ALLOWED_USERS" },
+  { id: "telegram", label: "Telegram", auth: "token", hint: "Bot token from @BotFather.", hermesEnv: "TELEGRAM_BOT_TOKEN", hermesAllow: "TELEGRAM_ALLOWED_USERS", hermesAllowAll: "TELEGRAM_ALLOW_ALL_USERS" },
+  { id: "discord", label: "Discord", auth: "token", hint: "Bot token from the Discord developer portal.", hermesEnv: "DISCORD_BOT_TOKEN", hermesAllow: "DISCORD_ALLOWED_USERS", hermesAllowAll: "DISCORD_ALLOW_ALL_USERS" },
+  { id: "slack", label: "Slack", auth: "token", hint: "Bot token (xoxb-...) from your Slack app.", hermesEnv: "SLACK_BOT_TOKEN", hermesAllow: "SLACK_ALLOWED_USERS", hermesAllowAll: "SLACK_ALLOW_ALL_USERS" },
   { id: "signal", label: "Signal", auth: "qr", hint: "Link the device by scanning the QR code in Signal." },
   { id: "matrix", label: "Matrix", auth: "token", hint: "Access token of the bot account." },
   { id: "mattermost", label: "Mattermost", auth: "token", hint: "Bot access token." },
@@ -119,6 +129,12 @@ interface Item {
   status?: string;
   source?: string;
   description?: string;
+  /** Live connection text. For a channel this is not the sign-in method; that stays in status. */
+  detail?: string;
+  /** User ids allowed to message this channel. Not a secret. Empty means nobody is listed. */
+  allow?: string[];
+  /** An MCP server already has a saved token. Survives a dashboard reload. */
+  signedIn?: boolean;
 }
 const short = (s: unknown, n = 240): string | undefined => (typeof s === "string" && s.trim() ? s.replace(/\s+/g, " ").trim().slice(0, n) : undefined);
 const asArray = (v: unknown, ...keys: string[]): unknown[] => {
@@ -217,16 +233,259 @@ async function fanout(targets: Array<string | undefined>, fn: (profile: string |
 // ---- listing --------------------------------------------------------------------------------
 
 async function listHermes(configFile: string, profile?: string): Promise<Item[]> {
+  const home = dirname(configFile);
+  const [p, m, local] = await Promise.all([
+    cli("hermes", hp(profile, ["plugins", "list", "--json"]), configFile, 60_000),
+    cli("hermes", hp(profile, ["mcp", "list", "--json"]), configFile, 60_000),
+    hermesMcpLocal(home, configFile),
+  ]);
   const items: Item[] = [];
-  const p = await cli("hermes", hp(profile, ["plugins", "list", "--json"]), configFile, 60_000);
   for (const e of asArray(jsonOf(p.out), "plugins")) {
     const r = rec(e);
     if (typeof r.name === "string") items.push({ kind: "plugin", name: r.name, ...(short(r.version, 40) ? { version: short(r.version, 40)! } : {}), enabled: r.status === "enabled", status: String(r.status ?? ""), ...(short(r.source, 60) ? { source: short(r.source, 60)! } : {}), ...(short(r.description) ? { description: short(r.description)! } : {}) });
   }
-  const m = await cli("hermes", hp(profile, ["mcp", "list"]), configFile, 60_000);
-  for (const ln of cleanOut(m.out).split("\n")) {
-    const mm = /^\s{1,4}([A-Za-z0-9][\w.-]{0,63})\s{2,}(\S.*)$/.exec(ln);
-    if (mm && !/^(Name|Add|hermes)\b/.test(mm[1]!)) items.push({ kind: "mcp", name: mm[1]!, description: short(mm[2], 160)! });
+  items.push(...markHermesMcpSignIn(hermesMcpItems(m.out), local.signed, local.detail));
+  return items;
+}
+
+/** Local MCP facts. Token values are never copied; Hermes does not store an account email. */
+async function hermesMcpLocal(home: string, configFile: string): Promise<{ signed: Set<string>; detail: Map<string, string> }> {
+  const signed = new Set<string>();
+  const detail = new Map<string, string>();
+  let files: string[] = [];
+  try {
+    files = await readdir(join(home, "mcp-tokens"));
+  } catch {
+    /* none yet */
+  }
+  await Promise.all(files.map(async (file) => {
+    const m = /^([A-Za-z0-9][A-Za-z0-9_-]*)\.json$/.exec(file);
+    if (!m?.[1]) return;
+    let raw = "";
+    try {
+      raw = await readFile(join(home, "mcp-tokens", file), "utf8");
+    } catch {
+      return;
+    }
+    const sum = hermesMcpTokenSummary(raw);
+    if (!sum.signedIn) return;
+    signed.add(m[1]);
+    detail.set(m[1], ["OAuth", sum.expires ? `berlaku sampai ${sum.expires}` : "", sum.scope ? `cakupan ${sum.scope}` : "", "nama akun tidak disimpan di mesin"].filter(Boolean).join(" · "));
+  }));
+  let cfg = "";
+  try {
+    cfg = await readFile(configFile, "utf8");
+  } catch {
+    /* unreadable */
+  }
+  for (const name of hermesMcpHeaderAuth(cfg)) {
+    signed.add(name);
+    detail.set(name, "token akses tersimpan · nilai tidak ditampilkan");
+  }
+  for (const name of hermesMcpOauthNames(cfg)) if (!detail.has(name)) detail.set(name, "OAuth dipilih · token belum ada");
+  return { signed, detail };
+}
+
+/** Public fields of one OAuth token file. The access token itself is ignored. */
+export function hermesMcpTokenSummary(raw: string): { signedIn: boolean; expires?: string; scope?: string } {
+  let doc: unknown;
+  try {
+    doc = JSON.parse(raw);
+  } catch {
+    return { signedIn: false };
+  }
+  const r = rec(doc);
+  const signedIn = typeof r.access_token === "string" && r.access_token.length > 0;
+  const exp = typeof r.expires_at === "number" ? r.expires_at : undefined;
+  const expires = exp !== undefined && exp > 1_000_000_000 && exp < 10_000_000_000 ? new Date(exp * 1000).toISOString().slice(0, 16).replace("T", " ") : undefined;
+  const scope = typeof r.scope === "string" && /^[A-Za-z0-9:_ ,.+-]{1,80}$/.test(r.scope) ? r.scope : undefined;
+  return { signedIn, ...(expires ? { expires } : {}), ...(scope ? { scope } : {}) };
+}
+
+/** Servers declared with `auth: oauth`. Values of other keys are ignored. */
+export function hermesMcpOauthNames(yaml: string): string[] {
+  const names: string[] = [];
+  let inMcp = false;
+  let name = "";
+  for (const line of yaml.split("\n")) {
+    if (/^mcp_servers:\s*$/.test(line)) { inMcp = true; name = ""; continue; }
+    if (inMcp && /^[A-Za-z]/.test(line)) break;
+    if (!inMcp) continue;
+    const server = /^ {2}([A-Za-z0-9][A-Za-z0-9_-]*):\s*$/.exec(line);
+    if (server?.[1]) { name = server[1]; continue; }
+    if (name && /^ {4}auth:\s*oauth\s*$/.test(line)) names.push(name);
+  }
+  return names;
+}
+
+/** The linked WhatsApp account in creds.json. Keys and signatures are ignored. */
+export function whatsappPublicIdentity(raw: string): { phone?: string; name?: string } {
+  let doc: unknown;
+  try {
+    doc = JSON.parse(raw);
+  } catch {
+    return {};
+  }
+  const me = rec(rec(doc).me);
+  const id = typeof me.id === "string" ? me.id : "";
+  const digits = /^(\d{8,15})/.exec(id)?.[1];
+  const name = typeof me.name === "string" ? me.name.replace(/[\u0000-\u001f]/g, "").trim().slice(0, 40) : "";
+  return { ...(digits ? { phone: `+${digits}` } : {}), ...(name ? { name } : {}) };
+}
+
+/** Who may message the bot. The ids themselves are included so they can be reviewed and edited. */
+export function audienceNote(allowed: string | undefined, openAll = false): string {
+  const ids = (allowed ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  if (openAll || ids.includes("*")) return "terbuka untuk semua orang, kurang aman";
+  if (ids.length === 0) return "belum ada id yang diizinkan";
+  const shown = ids.slice(0, 12).join(", ");
+  return ids.length > 12 ? `diizinkan: ${shown}, dan ${ids.length - 12} lainnya` : `diizinkan: ${shown}`;
+}
+
+const ALLOW_WA = /^(\*|\d{6,15}(,\d{6,15}){0,49})$/;
+const ALLOW_ID = /^(\*|[A-Za-z0-9_]{1,64}(,[A-Za-z0-9_]{1,64}){0,49})$/;
+
+/** A replacement allow list. Empty clears it. `*` opens the bot to everyone. */
+export function allowListOk(channelId: string, value: string): boolean {
+  if (value === "") return true;
+  return (channelId === "whatsapp" ? ALLOW_WA : ALLOW_ID).test(value);
+}
+
+/** Rows from `hermes mcp list --json`. A table or an empty-list message contributes nothing. */
+export function hermesMcpItems(raw: string): Item[] {
+  const rows = asArray(jsonOf(raw));
+  const items: Item[] = [];
+  for (const e of rows) {
+    const r = rec(e);
+    if (typeof r.name !== "string" || !NAME_RE.test(r.name)) continue;
+    const enabled = r.enabled === true;
+    const target = short(r.target ?? r.url ?? r.transport, 160);
+    items.push({ kind: "mcp", name: r.name, enabled, status: enabled ? "aktif" : "nonaktif", ...(target ? { description: target } : {}) });
+  }
+  return items;
+}
+
+/** Servers whose config has a headers block. Values are not returned. */
+export function hermesMcpHeaderAuth(yaml: string): string[] {
+  const names: string[] = [];
+  let inMcp = false;
+  let name = "";
+  for (const line of yaml.split("\n")) {
+    if (/^mcp_servers:\s*$/.test(line)) { inMcp = true; name = ""; continue; }
+    if (inMcp && /^[A-Za-z]/.test(line)) break;
+    if (!inMcp) continue;
+    const server = /^ {2}([A-Za-z0-9][A-Za-z0-9_-]*):\s*$/.exec(line);
+    if (server?.[1]) { name = server[1]; continue; }
+    if (name && /^ {4}headers:\s*$/.test(line)) names.push(name);
+  }
+  return names;
+}
+
+/** Marks servers that already have a saved login. Status stays aktif/nonaktif; signedIn is separate. */
+export function markHermesMcpSignIn(items: Item[], signedIn: ReadonlySet<string>, details?: ReadonlyMap<string, string>): Item[] {
+  return items.map((item) => {
+    if (item.kind !== "mcp") return item;
+    const detail = details?.get(item.name);
+    return { ...item, signedIn: signedIn.has(item.name), ...(detail ? { detail } : {}) };
+  });
+}
+
+/**
+ * Answers `hermes mcp add` reads from stdin, in the order that command asks.
+ * A URL without OAuth is asked whether it needs a token (no: the form did not give one).
+ * An existing name is asked to overwrite. The last yes enables every discovered tool,
+ * or saves a server whose probe failed so it still shows up as nonaktif.
+ */
+export function hermesMcpAddStdin(opts: { url: boolean; oauth: boolean; exists: boolean }): string {
+  const lines: string[] = [];
+  if (opts.exists) lines.push("y");
+  if (opts.url && opts.oauth) lines.push("y", "y");
+  else if (opts.url) lines.push("n", "y");
+  else lines.push("y");
+  return `${lines.join("\n")}\n`;
+}
+
+const MCP_SECRET_QUERY = /(?:^|[?&])(?:api_?key|token|secret|password|access_token|authorization)=/i
+
+/** An MCP web address the machine may store: https only, and no credential in the userinfo or the query. */
+export function mcpUrlAllowed(raw: string): boolean {
+  if (typeof raw !== "string" || raw.length < 12 || raw.length > 300 || /[\s"'`$;&|<>\\]/.test(raw)) return false;
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== "https:" || u.username !== "" || u.password !== "" || u.hostname === "") return false;
+  return !MCP_SECRET_QUERY.test(u.search);
+}
+
+/**
+ * Hermes `mcp login` returns exit 0 even when the person never approved.
+ * Only an explicit authentication line counts. A failure line never does.
+ */
+export function hermesMcpLoginDone(out: string, _code: number): boolean {
+  const text = out.replace(/\x1b\[[0-9;]*m/g, "");
+  if (/authentication failed|did not complete|not configured for oauth|no oauth token was obtained|no registration endpoint/i.test(text)) return false;
+  return /authenticated/i.test(text);
+}
+
+/** A short explanation when the server cannot register an OAuth app by itself. */
+export function hermesMcpLoginFailure(out: string): string | undefined {
+  if (/no registration endpoint|configure oauth\.client_id/i.test(out)) {
+    return "Server ini tidak mendaftarkan aplikasi OAuth sendiri. Buka Pengaturan, simpan token akses, atau isi client ID dan client secret dari OAuth App yang Anda buat, lalu login lagi.";
+  }
+  return undefined;
+}
+
+const MCP_CRED_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+
+/** Config keys for one MCP credential. The name is a single path segment, so it cannot escape mcp_servers. */
+export function hermesMcpCredentialKeys(name: string, mode: string): Array<{ key: string; source: "token" | "id" | "secret" | "oauth" }> | undefined {
+  if (!MCP_CRED_NAME.test(name)) return undefined;
+  const base = `mcp_servers.${name}`;
+  if (mode === "token") return [{ key: `${base}.headers.Authorization`, source: "token" }];
+  if (mode === "oauth") return [{ key: `${base}.auth`, source: "oauth" }, { key: `${base}.oauth.client_id`, source: "id" }, { key: `${base}.oauth.client_secret`, source: "secret" }];
+  return undefined;
+}
+
+/** True when Hermes exited without writing the server. Its add command still returns exit 0 after cancelling. */
+export function hermesMcpNotSaved(out: string): boolean {
+  const text = out.replace(/\x1b\[[0-9;]*m/g, "");
+  if (/server not saved/i.test(text) || /^\s*Cancelled\./im.test(text)) return true;
+  return !/Saved '[^']+' to /i.test(text);
+}
+
+const TRUE_ENV = /^(1|true|yes|on)$/i;
+
+function envMap(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const l of text.split("\n")) {
+    const m = /^([A-Z][A-Z0-9_]*)=(.*)$/.exec(l.trim());
+    if (!m || m[1] === undefined) continue;
+    out[m[1]] = (m[2] ?? "").replace(/^(["'])(.*)\1$/, "$2").trim();
+  }
+  return out;
+}
+
+/** Hermes channels from the catalog, with connection state read from the machine's .env. Token values are not copied. */
+export function hermesChannelItems(envText: string, facts?: { whatsapp?: { phone?: string; name?: string } }): Item[] {
+  const env = envMap(envText);
+  const items: Item[] = [];
+  for (const c of CHANNELS) {
+    if (c.hermesFlag === undefined && c.hermesEnv === undefined) continue;
+    const enabled = c.hermesFlag !== undefined ? TRUE_ENV.test(env[c.hermesFlag] ?? "") : (env[c.hermesEnv ?? ""] ?? "") !== "";
+    const mode = c.hermesMode !== undefined ? (env[c.hermesMode] ?? "") : "";
+    let detail = !enabled ? "belum tersambung" : mode !== "" ? `tersambung · ${mode}` : c.hermesEnv !== undefined ? "tersambung · token tersimpan, nama bot tidak disimpan di mesin" : "tersambung";
+    const allow = c.hermesAllow === undefined ? undefined : (env[c.hermesAllow] ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+    const openAll = c.hermesAllowAll !== undefined && TRUE_ENV.test(env[c.hermesAllowAll] ?? "");
+    if (enabled && c.id === "whatsapp") {
+      const bits = ["tersambung", mode, facts?.whatsapp?.name, facts?.whatsapp?.phone, env.WHATSAPP_ALLOWED_USERS !== undefined || openAll ? audienceNote(env.WHATSAPP_ALLOWED_USERS, openAll) : ""].filter(Boolean);
+      detail = bits.join(" · ");
+    } else if (enabled && allow !== undefined) {
+      detail = [detail, audienceNote(allow.join(","), openAll)].filter(Boolean).join(" · ");
+    }
+    items.push({ kind: "channel", name: c.id, enabled, status: c.auth, description: `${c.label}: ${c.hint}`, detail, ...(allow ? { allow } : {}) });
   }
   return items;
 }
@@ -241,14 +500,16 @@ async function listToolsets(configFile: string): Promise<Item[]> {
 }
 
 async function listOpenclaw(configFile: string): Promise<Item[]> {
+  const [p, m] = await Promise.all([
+    cli("openclaw", ["plugins", "list", "--json"], configFile, 90_000),
+    cli("openclaw", ["mcp", "list", "--json"], configFile, 60_000),
+  ]);
   const items: Item[] = [];
-  const p = await cli("openclaw", ["plugins", "list", "--json"], configFile, 90_000);
   for (const e of asArray(jsonOf(p.out), "plugins")) {
     const r = rec(e);
     const id = typeof r.id === "string" ? r.id : undefined;
     if (id) items.push({ kind: "plugin", name: id, ...(short(r.version, 40) ? { version: short(r.version, 40)! } : {}), enabled: r.enabled === true, ...(short(r.status, 40) ? { status: short(r.status, 40)! } : {}), ...(short(r.source, 80) ? { source: short(r.source, 80)! } : {}), ...(short(r.description ?? r.name) ? { description: short(r.description ?? r.name)! } : {}) });
   }
-  const m = await cli("openclaw", ["mcp", "list", "--json"], configFile, 60_000);
   const mj = jsonOf(m.out);
   const servers = Array.isArray(mj) ? mj : Object.entries(rec(rec(mj).servers ?? mj)).map(([k, v]) => ({ name: k, ...rec(v) }));
   for (const e of servers) {
@@ -261,7 +522,10 @@ async function listOpenclaw(configFile: string): Promise<Item[]> {
 async function listClaude(configFile: string, avail: boolean): Promise<{ items: Item[]; available: Item[] }> {
   const items: Item[] = [];
   const available: Item[] = [];
-  const p = await cli("claude", ["plugin", "list", "--json", ...(avail ? ["--available"] : [])], configFile, 90_000);
+  const [p, mcli] = await Promise.all([
+    cli("claude", ["plugin", "list", "--json", ...(avail ? ["--available"] : [])], configFile, 90_000),
+    cli("claude", ["mcp", "list"], configFile, 90_000),
+  ]);
   const j = jsonOf(p.out);
   for (const e of asArray(rec(j).installed ?? j, "installed")) {
     const r = rec(e);
@@ -272,8 +536,7 @@ async function listClaude(configFile: string, avail: boolean): Promise<{ items: 
     const id = typeof r.pluginId === "string" ? r.pluginId : typeof r.id === "string" ? r.id : typeof r.name === "string" ? r.name : undefined;
     if (id) available.push({ kind: "plugin", name: id, ...(short(r.description) ? { description: short(r.description)! } : {}), ...(short(r.marketplaceName, 60) ? { source: short(r.marketplaceName, 60)! } : {}) });
   }
-  const m = await cli("claude", ["mcp", "list"], configFile, 90_000);
-  for (const ln of cleanOut(m.out).split("\n")) {
+  for (const ln of cleanOut(mcli.out).split("\n")) {
     const mm = /^([A-Za-z0-9][\w.-]{0,63}):\s+(.+?)(?:\s+-\s+(.*))?$/.exec(ln.trim());
     if (mm) items.push({ kind: "mcp", name: mm[1]!, description: short(mm[2], 160)!, ...(mm[3] ? { status: short(mm[3], 40)! } : {}) });
   }
@@ -281,13 +544,15 @@ async function listClaude(configFile: string, avail: boolean): Promise<{ items: 
 }
 
 async function listCodex(configFile: string): Promise<Item[]> {
+  const [p, m] = await Promise.all([
+    cli("codex", ["plugin", "list"], configFile, 60_000),
+    cli("codex", ["mcp", "list", "--json"], configFile, 60_000),
+  ]);
   const items: Item[] = [];
-  const p = await cli("codex", ["plugin", "list"], configFile, 60_000);
   for (const ln of cleanOut(p.out).split("\n")) {
     const mm = /^([A-Za-z0-9][\w.-]*@[\w.-]+)\s+(installed(?:, (?:enabled|disabled))?|available|[\w ,-]+?)\s{2,}(\S+)\s+(.*)$/.exec(ln.trim());
     if (mm && /installed/.test(mm[2]!)) items.push({ kind: "plugin", name: mm[1]!, version: mm[3]!, enabled: /enabled/.test(mm[2]!), source: short(mm[4], 80)! });
   }
-  const m = await cli("codex", ["mcp", "list", "--json"], configFile, 60_000);
   for (const e of asArray(jsonOf(m.out))) {
     const r = rec(e);
     const tr = rec(r.transport);
@@ -297,20 +562,24 @@ async function listCodex(configFile: string): Promise<Item[]> {
 }
 
 async function channelItems(runtime: AgentRuntime, configFile: string): Promise<Item[]> {
-  const set = new Set<string>();
-  if (runtime === "openclaw") {
-    const j = rec(jsonOf((await cli("openclaw", ["channels", "list", "--json"], configFile, 60_000)).out));
-    for (const k of Object.keys(rec(j.chat))) set.add(k);
-  } else if (runtime === "hermes") {
-    const have = await envNamesSet(hermesEnvFile(configFile));
-    for (const c of CHANNELS) if (c.hermesEnv && have.has(c.hermesEnv)) set.add(c.id);
+  if (runtime === "hermes") {
+    const [text, creds] = await Promise.all([
+      readFile(hermesEnvFile(configFile), "utf8").catch(() => ""),
+      readFile(join(dirname(configFile), "whatsapp", "session", "creds.json"), "utf8").catch(() => ""),
+    ]);
+    return hermesChannelItems(text, { whatsapp: whatsappPublicIdentity(creds) });
   }
-  return CHANNELS.filter((c) => (runtime === "openclaw" ? true : runtime === "hermes" ? c.id === "whatsapp" || c.hermesEnv !== undefined : false)).map((c) => ({
+  if (runtime !== "openclaw") return [];
+  const set = new Set<string>();
+  const j = rec(jsonOf((await cli("openclaw", ["channels", "list", "--json"], configFile, 60_000)).out));
+  for (const k of Object.keys(rec(j.chat))) set.add(k);
+  return CHANNELS.map((c) => ({
     kind: "channel" as const,
     name: c.id,
     enabled: set.has(c.id),
     status: c.auth,
     description: `${c.label}: ${c.hint}`,
+    detail: set.has(c.id) ? "tersambung" : "belum tersambung",
   }));
 }
 
@@ -396,13 +665,18 @@ async function info(runtime: AgentRuntime, configFile: string, kind: ExtKind, na
   if (kind === "channel") {
     const c = channelDef(name);
     if (!c) return fail("unknown channel");
-    const have = runtime === "hermes" ? await envNamesSet(hermesEnvFile(configFile)) : new Set<string>();
-    return ok(c.label, { kind, name, label: c.label, auth: c.auth, hint: c.hint, ...(c.hermesEnv ? { envName: c.hermesEnv, envSet: have.has(c.hermesEnv) } : {}) });
+    if (runtime === "hermes") {
+      const row = (await channelItems(runtime, configFile)).find((i) => i.name === name);
+      return ok(c.label, { kind, name, label: c.label, auth: c.auth, hint: c.hint, enabled: row?.enabled === true, detail: row?.detail ?? "belum tersambung", ...(c.hermesEnv ? { envName: c.hermesEnv, envSet: row?.enabled === true } : {}) });
+    }
+    return ok(c.label, { kind, name, label: c.label, auth: c.auth, hint: c.hint });
   }
   let text = "";
   if (runtime === "hermes" && kind === "plugin") {
-    const a = await cli("hermes", ["plugins", "show", name], configFile, 60_000);
-    const b = await cli("hermes", ["plugins", "config", name], configFile, 60_000);
+    const [a, b] = await Promise.all([
+      cli("hermes", ["plugins", "show", name], configFile, 60_000),
+      cli("hermes", ["plugins", "config", name], configFile, 60_000),
+    ]);
     text = `${cleanOut(a.out)}\n${cleanOut(b.out)}`;
   } else if (runtime === "openclaw" && kind === "plugin") {
     text = cleanOut((await cli("openclaw", ["plugins", "inspect", name, "--json"], configFile, 60_000)).out);
@@ -411,7 +685,8 @@ async function info(runtime: AgentRuntime, configFile: string, kind: ExtKind, na
   } else if (runtime === "codex" && kind === "mcp") {
     text = cleanOut((await cli("codex", ["mcp", "get", name], configFile, 60_000)).out);
   } else if (runtime === "hermes" && kind === "mcp") {
-    text = cleanOut((await cli("hermes", ["mcp", "test", name], configFile, 60_000)).out);
+    const local = await hermesMcpLocal(dirname(configFile), configFile);
+    text = local.detail.get(name) || "Belum ada akun tersimpan. Tekan Uji koneksi untuk bertanya ke server.";
   }
   const have = runtime === "hermes" ? await envNamesSet(hermesEnvFile(configFile)) : new Set<string>();
   const env = envHints(text).map((n) => ({ name: n, set: have.has(n) }));
@@ -431,7 +706,11 @@ function loginSpecFor(runtime: AgentRuntime, kind: ExtKind, name: string, accoun
     return `signing in to ${name} is not supported for ${runtime}`;
   }
   if (kind === "mcp") {
-    if (runtime === "hermes") return { cmd: "hermes", args: ["mcp", "login", name], needsCode: false };
+    // Device flow prints a code the person can approve from another machine. A container has no browser,
+    // and Hermes still exits 0 when that login never finishes, so confirm() is what decides success.
+    // The provider redirects to 127.0.0.1 on the agent machine. The browser is somewhere else, so the
+    // operator pastes that failed address and Hermes completes the flow from the code in it.
+    if (runtime === "hermes") return { cmd: "hermes", args: ["mcp", "login", name], needsCode: true, confirm: hermesMcpLoginDone, failMessage: hermesMcpLoginFailure };
     if (runtime === "openclaw") return { ...inPty(`openclaw --no-color mcp login ${name}`), needsCode: false };
     if (runtime === "codex") return { cmd: "codex", args: ["mcp", "login", name], needsCode: false };
     return `${runtime} signs in to MCP servers inside its own session (use /mcp there)`;
@@ -496,6 +775,13 @@ export async function extAct(runtime: AgentRuntime, configFile: string | undefin
       if (!validName(q.name)) return fail("invalid name");
       const name = q.name;
       if (act === "setenv") return await setSecret(runtime, configFile, kind, name, q, profile);
+      if (act === "mcp-cred") return await setMcpCredential(runtime, configFile, kind, name, q, profile);
+      if (act === "allow" && kind === "channel" && runtime === "hermes") return await setChannelAllow(configFile, name, q, profile);
+      if (act === "probe" && kind === "mcp" && runtime === "hermes") {
+        const r = await cli("hermes", hp(profile, ["mcp", "test", name]), configFile, 60_000, "");
+        const detail = cleanOut(r.out).slice(0, 2500);
+        return r.code === 0 ? ok(`koneksi ${name} berhasil`, { detail }) : fail(detail || `uji koneksi gagal: exit ${String(r.code)}`);
+      }
       if (act === "remove" || act === "enable" || act === "disable") return await toggle(runtime, configFile, kind, act, name, profile);
       return fail("unknown action");
     };
@@ -510,6 +796,41 @@ async function secretOf(configFile: string, sealed: unknown): Promise<string | u
   const v = await openSealed(configFile, sealed);
   if (v.length < 4 || v.length > 300 || /[\x00-\x1f]/.test(v)) throw new Error("the credential does not look valid");
   return v;
+}
+
+async function setChannelAllow(configFile: string, name: string, q: Req, profile?: string): Promise<ConfigResult> {
+  const c = channelDef(name);
+  if (!c?.hermesAllow) return fail("this channel has no allow list");
+  const allowed = typeof q.allowed === "string" ? q.allowed.replace(/\s+/g, "") : "";
+  if (!allowListOk(c.id, allowed)) return fail("invalid allow list");
+  const r = await cli("hermes", hp(profile, ["config", "set", c.hermesAllow, allowed]), configFile, 60_000, "");
+  return r.code === 0 ? ok(allowed === "" ? `allow list for ${c.label} cleared` : allowed === "*" ? `${c.label} is open to everyone` : `allow list for ${c.label} saved`) : fail(`could not save the allow list: ${tidy(r.out) || `exit ${String(r.code)}`}`);
+}
+
+async function setMcpCredential(runtime: AgentRuntime, configFile: string, kind: ExtKind, name: string, q: Req, profile?: string): Promise<ConfigResult> {
+  if (runtime !== "hermes" || kind !== "mcp") return fail("this credential is saved through Hermes MCP settings");
+  const mode = q.mode === "token" || q.mode === "oauth" ? q.mode : "";
+  const plan = hermesMcpCredentialKeys(name, mode);
+  if (!plan) return fail("invalid server name");
+  const clientId = typeof q.clientId === "string" ? q.clientId : "";
+  if (mode === "oauth" && !/^[A-Za-z0-9][A-Za-z0-9._-]{7,80}$/.test(clientId)) return fail("invalid OAuth client id");
+  let secret: string | undefined;
+  try {
+    secret = await secretOf(configFile, q.sealed);
+  } catch (e) {
+    return fail(e instanceof Error && e.message.startsWith("the credential") ? e.message : "could not open the credential (sealed to another key?)");
+  }
+  if (secret === undefined) return fail("credential missing");
+  const token = secret.replace(/^Bearer\s+/i, "");
+  if (mode === "token" && (token.length < 8 || /\s/.test(token))) return fail("the token does not look valid");
+  if (mode === "oauth" && (secret.length < 8 || /\s/.test(secret))) return fail("the client secret does not look valid");
+  const hidden = mode === "token" ? `Bearer ${token}` : secret;
+  for (const step of plan) {
+    const value = step.source === "oauth" ? "oauth" : step.source === "id" ? clientId : step.source === "token" ? `Bearer ${token}` : secret;
+    const r = await cli("hermes", hp(profile, ["config", "set", step.key, value]), configFile, 60_000, "");
+    if (r.code !== 0) return fail(`could not save ${step.key}: ${tidy(r.out, hidden) || `exit ${String(r.code)}`}`);
+  }
+  return ok(mode === "token" ? `access token saved for ${name}` : `OAuth client saved for ${name}; sign in next`);
 }
 
 async function setSecret(runtime: AgentRuntime, configFile: string, kind: ExtKind, name: string, q: Req, profile?: string): Promise<ConfigResult> {
@@ -588,7 +909,7 @@ async function addMcp(runtime: AgentRuntime, configFile: string, q: Req, profile
   const url = typeof q.url === "string" && q.url !== "" ? q.url : undefined;
   const command = typeof q.command === "string" && q.command !== "" ? q.command : undefined;
   if ((url === undefined) === (command === undefined)) return fail("give either a web address or a command");
-  if (url !== undefined && !/^https?:\/\/[^\s"'`$;&|<>\\]{3,300}$/.test(url)) return fail("invalid web address");
+  if (url !== undefined && !mcpUrlAllowed(url)) return fail("invalid web address: use https and do not put a credential in the address");
   if (command !== undefined && !/^[A-Za-z0-9][\w./:@+-]{0,120}$/.test(command)) return fail("invalid command");
   const args = typeof q.args === "string" && q.args.trim() !== "" ? q.args.trim().split(/\s+/) : [];
   if (args.length > 20 || args.some((a) => a.length > 200 || /[\x00-\x1f]/.test(a))) return fail("invalid arguments");
@@ -604,9 +925,18 @@ async function addMcp(runtime: AgentRuntime, configFile: string, q: Req, profile
   } else {
     [cmd, argv] = ["codex", ["mcp", "add", name, ...(url ? ["--url", url] : ["--", command!, ...args])]];
   }
-  const r = await cli(cmd, argv, configFile, 120_000, "");
+  const exists = runtime === "hermes" ? hermesMcpItems((await cli("hermes", hp(profile, ["mcp", "list", "--json"]), configFile, 60_000)).out).some((i) => i.name === name) : false;
+  const stdin = runtime === "hermes" ? hermesMcpAddStdin({ url: url !== undefined, oauth, exists }) : "";
+  const r = await cli(cmd, argv, configFile, 120_000, stdin);
   const t = tidy(r.out);
-  return r.code === 0 ? ok(`MCP server ${name} added${t ? ` - ${t}` : ""}${oauth ? "; sign in next" : ""}`) : fail(`could not add it: ${t || `exit ${String(r.code)}`}`);
+  if (r.code !== 0 || (runtime === "hermes" && hermesMcpNotSaved(r.out))) return fail(`could not add it: ${t || "Hermes did not save the server"}`);
+  // A failed first connection is saved switched off. Turn it on so the server stays in the list.
+  if (runtime === "hermes" && /disabled/i.test(r.out)) {
+    const en = await cli("hermes", hp(profile, ["mcp", "enable", name]), configFile, 30_000, "");
+    if (en.code !== 0) return fail(`saved but could not switch it on: ${tidy(en.out) || `exit ${String(en.code)}`}`);
+  }
+  const needsSignIn = runtime === "hermes" && /failed to connect|save config anyway|disabled/i.test(r.out);
+  return ok(`MCP server ${name} added${t ? ` - ${t}` : ""}${needsSignIn || oauth ? "; sign in next" : ""}`);
 }
 
 async function addChannel(runtime: AgentRuntime, configFile: string, q: Req, profile?: string): Promise<ConfigResult> {

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseFrontmatter, scanAgentFiles, scanSkillsDir, type FsLike } from "./skills.js";
 import { collectHostInventory, reportHostInventory } from "./host.js";
-import { collectOwnerAgents } from "../owner/agent-report.js";
+import { collectOwnerAgents, workspaceSkillsDir } from "../owner/agent-report.js";
 import { agentsFromCard } from "../peer/agent-report.js";
 
 type Node = { dirs?: Record<string, Node>; files?: Record<string, string> };
@@ -86,6 +86,7 @@ test("collectHostInventory builds claude and codex agents and reports per runtim
   assert.equal(inv.claude[0]?.id, "claude-code");
   assert.deepEqual(inv.claude[0]?.skills, [{ name: "pg", description: "db" }]);
   assert.equal(inv.claude[1]?.id, "claude-qa-reviewer");
+  assert.deepEqual(inv.claude[1]?.skills, [{ name: "pg", description: "db" }]);
   assert.deepEqual(inv.codex[0]?.skills, [{ name: "fmt" }]);
   const calls: Array<[string | undefined, number]> = [];
   await reportHostInventory({ reportOwnerAgents: async (a, r) => void calls.push([r, a.length]) }, inv);
@@ -102,6 +103,12 @@ test("collectOwnerAgents attaches workspace skills and globally enabled ones", a
     { id: "main", name: "", skills: [{ name: "mine", description: "d" }, { name: "web" }] },
     { id: "other", name: "", skills: [{ name: "web" }] },
   ]);
+});
+
+test("an OpenClaw skill command uses that agent's workspace, not the shared folder", () => {
+  const config = { agents: { entries: { main: { workspace: "/w/main" }, bob: {} } } };
+  assert.equal(workspaceSkillsDir(config, "main", "/shared"), "/w/main/skills");
+  assert.equal(workspaceSkillsDir(config, "bob", "/shared"), "/shared");
 });
 
 test("agentsFromCard carries the card's skills", () => {

@@ -39,7 +39,11 @@ export async function collectHostInventory(home: string = homedir(), fs: FsLike 
   const codex: ReportedAgent[] = [
     { id: "codex", name: "Codex", description: "Skills di ~/.codex/skills", skills: codexSkills },
   ];
-  for (const a of claude) a.runtime = "claude";
+  for (const a of claude) {
+    a.runtime = "claude";
+    // Subagents use the same global skill folder. Showing it only on the first card hid every install.
+    if (a.id !== "claude-code") a.skills = claudeSkills.map((s) => ({ ...s }));
+  }
   for (const a of codex) a.runtime = "codex";
   return { claude, codex };
 }
@@ -65,7 +69,7 @@ export async function reportHostInventory(
  */
 export function hostSkillTargets(home: string = homedir(), runtimes: ReadonlySet<AgentRuntime> = new Set<AgentRuntime>(["claude", "codex"])): SkillTarget[] {
   const out: SkillTarget[] = [];
-  if (runtimes.has("claude")) out.push({ runtime: "claude", configFile: join(home, ".claude", "settings.json"), rootFor: (id) => (id === "claude-code" ? join(home, ".claude", "skills") : undefined) });
+  if (runtimes.has("claude")) out.push({ runtime: "claude", configFile: join(home, ".claude", "settings.json"), rootFor: (id) => (id === "claude-code" || id.startsWith("claude-") ? join(home, ".claude", "skills") : undefined) });
   if (runtimes.has("codex")) out.push({ runtime: "codex", configFile: join(home, ".codex", "config.toml"), rootFor: (id) => (id === "codex" ? join(home, ".codex", "skills") : undefined) });
   return out;
 }

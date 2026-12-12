@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { can, createClient } from './api.js'
 import { TABS } from './catalog.js'
 import { ActivityPanel } from './activity.jsx'
@@ -10,6 +10,7 @@ import { OverviewPanel } from './overview.jsx'
 import { DashContext, ErrorDialog, Pending, Skeleton, Toasts, useDash } from './ui.jsx'
 import { NamesProvider } from './widgets.jsx'
 import { OwnPassword } from './password.jsx'
+import { formatPlace, parsePlace } from './place.js'
 
 const ConfigPanel = lazy(() => import('./config.jsx'))
 const UsersPanel = lazy(() => import('./users.jsx'))
@@ -60,17 +61,23 @@ function Glyph({ name }) {
   )
 }
 
+function readPlace() {
+  return parsePlace(typeof window === 'undefined' ? '' : window.location.hash)
+}
+
 export default function App() {
   const [phase, setPhase] = useState('boot')
   const [me, setMe] = useState(null)
-  const [tab, setTab] = useState('overview')
+  const [place, setPlace] = useState(readPlace)
+  const placeRef = useRef(place)
+  placeRef.current = place
   const [alert, setAlert] = useState(null)
   const [toasts, setToasts] = useState([])
-  const [detail, setDetail] = useState(null)
   const [passwordOpen, setPasswordOpen] = useState(false)
   const [listKey, setListKey] = useState(0)
   const [menu, setMenu] = useState(false)
-  const [logPeer, setLogPeer] = useState('')
+  const tab = place.tab
+  const logPeer = place.logPeer
 
   const showError = useCallback((message) => {
     setAlert({ message: message || 'Terjadi kesalahan.' })
@@ -86,11 +93,41 @@ export default function App() {
   }, [])
   const leave = useCallback(() => {
     setMe(null)
-    setDetail(null)
     setPasswordOpen(false)
     setMenu(false)
-    setLogPeer('')
     setPhase('login')
+  }, [])
+
+  const go = useCallback((patch, mode = 'push') => {
+    const prev = placeRef.current
+    const next = {
+      tab: patch.tab !== undefined ? patch.tab : prev.tab,
+      peer: patch.peer !== undefined ? patch.peer : prev.peer,
+      pairing: patch.pairing !== undefined ? patch.pairing : prev.pairing,
+      logPeer: patch.logPeer !== undefined ? patch.logPeer : prev.logPeer,
+      skill: patch.skill !== undefined ? patch.skill : prev.skill,
+      thread: patch.thread !== undefined ? patch.thread : prev.thread,
+    }
+    if (!TABS[next.tab]) next.tab = 'overview'
+    if (next.tab !== 'map') {
+      next.skill = null
+      next.thread = null
+    } else {
+      next.peer = ''
+      next.pairing = ''
+    }
+    if (next.tab !== 'logs') next.logPeer = ''
+    if (next.tab !== 'pairings') next.pairing = ''
+    const hash = formatPlace(next)
+    const normalized = parsePlace(hash)
+    const here = window.location.pathname + window.location.search + window.location.hash
+    const there = window.location.pathname + window.location.search + hash
+    if (here !== there) {
+      if (mode === 'replace') history.replaceState(null, '', hash)
+      else history.pushState(null, '', hash)
+    }
+    placeRef.current = normalized
+    setPlace(normalized)
   }, [])
 
   const client = useMemo(() => createClient(() => {
@@ -107,6 +144,27 @@ export default function App() {
     })
     return () => { alive = false }
   }, [client, enter])
+
+  useEffect(() => {
+    const hash = formatPlace(readPlace())
+    if (window.location.hash !== hash) history.replaceState(null, '', hash)
+    function sync() {
+      const next = parsePlace(window.location.hash)
+      placeRef.current = next
+      setPlace(next)
+    }
+    window.addEventListener('hashchange', sync)
+    window.addEventListener('popstate', sync)
+    return () => {
+      window.removeEventListener('hashchange', sync)
+      window.removeEventListener('popstate', sync)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (phase !== 'app' || !me) return
+    if (place.tab === 'users' && !can(me.role, 'admin')) go({ tab: 'overview', peer: '', pairing: '', logPeer: '', skill: null, thread: null }, 'replace')
+  }, [phase, me, place.tab, go])
 
   useEffect(() => {
     if (!menu) return undefined
@@ -143,10 +201,8 @@ export default function App() {
   }, [phase, client, leave, showError])
 
   function openTab(key, peerId) {
-    setTab(key)
-    setDetail(null)
     setMenu(false)
-    setLogPeer(key === 'logs' && peerId ? peerId : '')
+    go({ tab: key, peer: '', pairing: '', logPeer: key === 'logs' && peerId ? peerId : '', skill: null, thread: null })
   }
 
   const context = {
@@ -211,45 +267,44 @@ export default function App() {
             <main className="page">
               <Suspense fallback={<Skeleton />}>
                 {tab === 'overview' ? (
-                  <OverviewPanel onNavigate={openTab} onOpenPeer={(id) => setDetail({ kind: 'peer', id })} />
+                  <OverviewPanel onNavigate={openTab} onOpenPeer={(id) => go({ peer: id, pairing: '' })} />
                 ) : null}
                 {tab === 'logs' ? (
                   <LogsPanel
                     key={logPeer || 'all'}
                     peerId={logPeer}
-                    onClearPeer={() => setLogPeer('')}
-                    onOpenPeer={(id) => setDetail({ kind: 'peer', id })}
+                    onClearPeer={() => go({ logPeer: '' })}
+                    onOpenPeer={(id) => go({ peer: id, pairing: '' })}
                   />
                 ) : null}
                 {tab === 'config' ? <ConfigPanel /> : null}
                 {tab === 'users' ? <UsersPanel /> : null}
-                {tab === 'map' ? <MapPanel /> : null}
+                {tab === 'map' ? <MapPanel place={place} onPlace={go} /> : null}
                 {tab === 'conversations' || tab === 'deliveries' || tab === 'audit' ? (
-                  <ActivityPanel key={tab + ':' + listKey} tab={tab} onOpenPeer={(id) => setDetail({ kind: 'peer', id })} />
+                  <ActivityPanel key={tab + ':' + listKey} tab={tab} onOpenPeer={(id) => go({ peer: id, pairing: '' })} />
                 ) : null}
                 {tab === 'archive' ? <ArchivePanel key={listKey} /> : null}
                 {tab === 'peers' || tab === 'invites' || tab === 'pairings' ? (
                   <ListPanel
                     key={tab + ':' + listKey}
                     tab={tab}
-                    onOpen={(kind, row) => setDetail({ kind, id: kind === 'pairing' ? row.pairingId : row.id, row })}
+                    onOpen={(kind, row) => (kind === 'pairing' ? go({ pairing: row.pairingId, peer: '' }) : go({ peer: row.id, pairing: '' }))}
                   />
                 ) : null}
               </Suspense>
             </main>
           </div>
         </div>
-        {detail && detail.kind === 'peer' ? (
+        {place.peer ? (
           <PeerDialog
-            id={detail.id}
-            seed={detail.row}
-            onClose={() => setDetail(null)}
+            id={place.peer}
+            onClose={() => go({ peer: '' })}
             onChanged={() => setListKey((value) => value + 1)}
             onOpenLogs={(id) => openTab('logs', id)}
           />
         ) : null}
-        {detail && detail.kind === 'pairing' ? (
-          <PairingDialog id={detail.id} onClose={() => setDetail(null)} onChanged={() => setListKey((value) => value + 1)} />
+        {place.pairing ? (
+          <PairingDialog id={place.pairing} onClose={() => go({ pairing: '' })} onChanged={() => setListKey((value) => value + 1)} />
         ) : null}
         {passwordOpen ? <OwnPassword /> : null}
         </NamesProvider>

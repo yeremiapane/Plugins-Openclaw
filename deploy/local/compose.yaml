@@ -1,0 +1,199 @@
+# Local trial stack. It does not use deploy/.env, deploy/env, or the production
+# project. Generated keys stay in deploy/local/secrets (gitignored).
+#
+#   ./deploy/local/up.sh
+#
+# Dashboard: https://127.0.0.1:18088  user admin  password superlink-local
+# The certificate is self-signed. Accept it in the browser.
+#
+# hermes and openclaw start the peer connection themselves once peer.json and
+# peer.key exist. install-plugin.sh is how the operator joins. They do not use the owner bearer.
+name: superlink-local
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: superlink
+      POSTGRES_PASSWORD: superlink-local
+      POSTGRES_DB: superlink
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U superlink -d superlink"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [trial]
+    restart: unless-stopped
+
+  hub:
+    build:
+      context: ../..
+      dockerfile: apps/hub/Dockerfile
+    env_file:
+      - ./secrets/hub.env
+    environment:
+      HUB_BIND_ADDR: 0.0.0.0:8080
+      HUB_PUBLIC_URL: http://localhost:8080
+      HUB_LOG_LEVEL: info
+      HUB_LOG_FORMAT: text
+      DATABASE_URL: postgres://superlink:superlink-local@postgres:5432/superlink?sslmode=disable
+      HUB_ATTACHMENT_STORAGE_DIR: /data/attachments
+      HUB_ADMIN_BIND_ADDR: 0.0.0.0:9443
+      HUB_ADMIN_TLS_CERT_FILE: /tls/server.pem
+      HUB_ADMIN_TLS_KEY_FILE: /tls/server.key
+      HUB_ADMIN_TLS_CLIENT_CA_FILE: /tls/ca.pem
+      HUB_PUBLIC_OWNER_ROUTES: "true"
+      HUB_SKILL_WRITE: "true"
+      HUB_SKILL_POLL_FALLBACK: 15s
+    ports:
+      - "127.0.0.1:18080:8080"
+    volumes:
+      - ./secrets/tls/hub:/tls:ro
+      - attachments:/data/attachments
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 15s
+    networks: [trial]
+    restart: unless-stopped
+
+  dashboard:
+    build:
+      context: ../..
+      dockerfile: apps/dashboard/Dockerfile
+    env_file:
+      - ./secrets/dashboard.env
+    environment:
+      DASH_BIND_ADDR: 0.0.0.0:8088
+      DASH_ALLOWED_HOSTS: localhost:18088,127.0.0.1:18088
+      DASH_TLS_CERT_FILE: /tls/dash.pem
+      DASH_TLS_KEY_FILE: /tls/dash.key
+      DASH_HUB_URL: https://hub:9443
+      DASH_HUB_CA_FILE: /run/hub-tls/ca.pem
+      DASH_HUB_CLIENT_CERT_FILE: /run/hub-tls/client.pem
+      DASH_HUB_CLIENT_KEY_FILE: /run/hub-tls/client.key
+      DASH_SIGN_KEY_FILE: /run/dash-key/sign.key
+      DASH_ADMIN_USER: admin
+    # The password hash contains "$", which Compose would interpolate in an env file.
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["export DASH_PASSWORD_HASH=\"$$(cat /run/dash-secret/password.hash)\" && exec /usr/local/bin/dashboard"]
+    ports:
+      - "127.0.0.1:18088:8088"
+    volumes:
+      - ./secrets/tls/dashboard:/tls:ro
+      - ./secrets/tls/hub-client:/run/hub-tls:ro
+      - ./secrets/dash-key:/run/dash-key:ro
+      - ./secrets/password.hash:/run/dash-secret/password.hash:ro
+    depends_on:
+      hub:
+        condition: service_healthy
+    networks: [trial]
+    restart: unless-stopped
+
+  agent:
+    build:
+      context: ../..
+      dockerfile: deploy/local/Dockerfile.agent
+    env_file:
+      - ./secrets/agent.env
+    environment:
+      HOME: /home/agent
+      SUPERLINK_CONFIG_DIR: /home/agent/superlink
+      SUPERLINK_HUB_URL: http://hub:8080
+      OPENCLAW_SUPERLINK_SKILL_WRITE: "1"
+    volumes:
+      - ./agent-home:/home/agent
+    depends_on:
+      hub:
+        condition: service_healthy
+    networks: [trial]
+    restart: unless-stopped
+
+  hermes:
+    image: superlink-local-peer:trial
+    build:
+      context: ../..
+      dockerfile: deploy/local/Dockerfile.peer
+    environment:
+      HOME: /home/hermes
+      PATH: /home/hermes/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      START_A2A_STUB: "1"
+      AGENT_CARD_NAME: Hermes
+      OPENCLAW_SUPERLINK_ALLOW_INSECURE_HUB: "1"
+      OPENCLAW_SUPERLINK_HUB_URL: http://hub:8080
+      OPENCLAW_SUPERLINK_CONFIG_DIR: /home/hermes/.superlink
+      OPENCLAW_SUPERLINK_A2A_URL: http://127.0.0.1:9900
+      OPENCLAW_SUPERLINK_A2A_BEARER: hermes-local
+      OPENCLAW_SUPERLINK_RUNTIME: hermes
+      OPENCLAW_SUPERLINK_CONFIG_FILE: /home/hermes/.hermes/config.yaml
+      OPENCLAW_SUPERLINK_SKILLS_DIR: /home/hermes/.hermes/skills
+      OPENCLAW_SUPERLINK_SKILL_WRITE: "1"
+      OPENCLAW_SUPERLINK_AGENT_ADMIN: "1"
+      OPENCLAW_SUPERLINK_AUTOSTART: "0"
+      OPENCLAW_SUPERLINK_SUPERVISED: "1"
+    volumes:
+      - hermes-home:/home/hermes
+    depends_on:
+      hub:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:9900/healthz').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    networks: [trial]
+    restart: unless-stopped
+
+  openclaw:
+    image: superlink-local-peer:trial
+    build:
+      context: ../..
+      dockerfile: deploy/local/Dockerfile.peer
+    environment:
+      HOME: /home/openclaw
+      PATH: /home/openclaw/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      SUPERLINK_ROLE: peer
+      START_A2A_STUB: "1"
+      AGENT_CARD_NAME: OpenClaw
+      OPENCLAW_SUPERLINK_ALLOW_INSECURE_HUB: "1"
+      OPENCLAW_SUPERLINK_HUB_URL: http://hub:8080
+      OPENCLAW_SUPERLINK_CONFIG_DIR: /home/openclaw/.openclaw/superlink
+      OPENCLAW_SUPERLINK_A2A_URL: http://127.0.0.1:9900
+      OPENCLAW_SUPERLINK_A2A_BEARER: openclaw-local
+      OPENCLAW_SUPERLINK_RUNTIME: openclaw
+      OPENCLAW_SUPERLINK_CONFIG_FILE: /home/openclaw/.openclaw/superlink-settings.json
+      OPENCLAW_SUPERLINK_SKILLS_DIR: /home/openclaw/.openclaw/skills
+      OPENCLAW_SUPERLINK_SKILL_WRITE: "1"
+      OPENCLAW_SUPERLINK_AUTOSTART: "0"
+      OPENCLAW_SUPERLINK_SUPERVISED: "1"
+    volumes:
+      - openclaw-home:/home/openclaw
+    depends_on:
+      hub:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:9900/healthz').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    networks: [trial]
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  attachments:
+  hermes-home:
+  openclaw-home:
+
+networks:
+  trial:
+    name: superlink-local

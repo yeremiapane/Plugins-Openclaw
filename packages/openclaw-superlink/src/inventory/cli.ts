@@ -1,15 +1,39 @@
 #!/usr/bin/env node
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import type { GuardAction } from "../crypto/messages.js";
 import { HubClient } from "../hub-client/client.js";
+import { LiveGuardSigner } from "../owner/guard.js";
+import { loadOwnerIdentity, ownerKeyPath } from "../owner/identity.js";
 import { collectHostInventory, hostSkillTargets, reportHostInventory } from "./host.js";
 import { startSkillPoller, watchSkillWake, writeOverride } from "./executor.js";
 
 /**
  * `superlink-inventory`: publish the Claude Code and Codex agents/skills on
- * this machine to the Hub, read-only. Config comes from the environment so no
- * secret is ever put on a command line:
+ * this machine to the Hub. Config comes from the environment so no secret is
+ * ever put on a command line:
  *   SUPERLINK_HUB_URL, SUPERLINK_OWNER_BEARER
- * `--watch` repeats every 10 minutes; without it the command runs once.
+ * `--watch` repeats every 10 minutes and applies queued skill commands. That
+ * needs the existing owner key at SUPERLINK_CONFIG_DIR/owner.key, or
+ * ~/.openclaw/superlink-owner/owner.key.
  */
+function skillWatchClient(url: string, bearer: string): HubClient | undefined {
+  const configDir = process.env["SUPERLINK_CONFIG_DIR"] || join(homedir(), ".openclaw", "superlink-owner");
+  const keyPath = ownerKeyPath(configDir);
+  if (!existsSync(keyPath)) {
+    process.stderr.write(`owner key is required to apply skill commands: ${keyPath}\n`);
+    return undefined;
+  }
+  const identity = loadOwnerIdentity(keyPath);
+  const guard = new LiveGuardSigner({ signer: identity });
+  return new HubClient({
+    baseUrl: url,
+    bearer,
+    guard: (action, resource) => guard.mint(action as GuardAction, resource).token,
+  });
+}
+
 async function main(): Promise<number> {
   const url = process.env["SUPERLINK_HUB_URL"];
   const bearer = process.env["SUPERLINK_OWNER_BEARER"];
@@ -17,7 +41,9 @@ async function main(): Promise<number> {
     process.stderr.write("set SUPERLINK_HUB_URL and SUPERLINK_OWNER_BEARER\n");
     return 2;
   }
-  const hub = new HubClient({ baseUrl: url, bearer });
+  const watching = process.argv.includes("--watch");
+  const hub = watching ? skillWatchClient(url, bearer) : new HubClient({ baseUrl: url, bearer });
+  if (!hub) return 2;
   const once = async (): Promise<void> => {
     const inv = await collectHostInventory();
     await reportHostInventory(hub, inv);

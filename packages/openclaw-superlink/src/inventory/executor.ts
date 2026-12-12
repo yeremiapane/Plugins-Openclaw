@@ -5,7 +5,7 @@ import { inspectSource, installSkill } from "./install.js";
 import { installModelCredential, modelLogin, secretKeyInfo } from "./secrets.js";
 import { extAct, extGet } from "./extensions.js";
 import { agentAdmin } from "./agents.js";
-import { listAgentModels, readAgentConfig, readRawConfig, writeAgentConfig, writeRawConfig } from "./agentconfig.js";
+import { clearOpenclawCatalog, listAgentModels, readAgentConfig, readRawConfig, writeAgentConfig, writeRawConfig } from "./agentconfig.js";
 import type { AgentRuntime, ClaimedSkillCommands, SkillCommand } from "../hub-client/types.js";
 
 const NAME_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -134,6 +134,8 @@ export interface SkillTarget {
   readOnly?: boolean;
   /** The agent's own settings file on this machine, for the settings commands. */
   configFile?: string;
+  /** Settings file for one agent. When it returns a path, that file is used instead of `configFile`. */
+  configFor?(agentId: string): string | undefined;
   /** This machine's gateway may add, rename and delete its own agents. Only the local gateway sets it; peers never do. */
   agentAdmin?: boolean;
   /** Runs after a put, delete or install succeeded, before the result is delivered, so the Hub lists the change by then. */
@@ -143,6 +145,13 @@ export interface SkillTarget {
 export interface SkillCommandIO {
   claim(runtime: AgentRuntime): Promise<ClaimedSkillCommands>;
   finish(id: string, ok: boolean, message: string, content?: string): Promise<void>;
+}
+
+// Catalog and source scans shell out or download. A settings read that shares
+// the claim must be finished first, or the dashboard sits behind that work.
+function commandRank(op: string): number {
+  if (op === "config-models" || op === "ext-get" || op === "inspect" || op === "install") return 2;
+  return 0;
 }
 
 /** Claim and apply everything pending for the given targets. Never throws. */
@@ -157,34 +166,42 @@ export async function runSkillCommands(io: SkillCommandIO, targets: readonly Ski
       continue;
     }
     onLimits?.({ ...(cmds.pollSeconds === undefined ? {} : { pollSeconds: cmds.pollSeconds }), ...(cmds.autostart === undefined ? {} : { autostart: cmds.autostart }) });
-    for (const c of cmds) {
+    const ordered = cmds.map((c, i) => ({ c, i })).sort((a, b) => commandRank(a.c.op) - commandRank(b.c.op) || a.i - b.i).map((x) => x.c);
+    for (const c of ordered) {
       let r: ApplyResult;
-      const root = t.rootFor(c.agentId);
-      if (root === undefined) r = { ok: false, message: "agent is not managed on this machine" };
-      else if (c.op !== "get" && c.op !== "config-get" && c.op !== "config-models" && c.op !== "config-raw-get" && c.op !== "secret-key" && c.op !== "ext-get" && (t.readOnly === true || (t.readOnly === undefined && cmds.writeEnabled !== true))) {
-        r = {
-          ok: false,
-          message: t.readOnly === true ? "writes are off on this machine (read-only)" : "skill changes are turned off in the admin settings",
-        };
-      }
-      else {
-        try {
-          if (c.op === "config-get") r = await readAgentConfig(t.runtime, t.configFile, c.agentId);
-          else if (c.op === "config-models") r = await listAgentModels(t.runtime, t.configFile, c.content ? (JSON.parse(c.content) as { provider?: string }).provider : undefined);
-          else if (c.op === "secret-key") r = await secretKeyInfo(t.configFile);
-          else if (c.op === "agent-add" || c.op === "agent-update" || c.op === "agent-delete") r = t.agentAdmin === true ? await agentAdmin(c.op, c.agentId, t.configFile, c.content ?? "", t.runtime) : { ok: false, message: "agents cannot be added or removed from here on this machine" };
-          else if (c.op === "ext-get") r = await extGet(t.runtime, t.configFile, c.content ?? "");
-          else if (c.op === "ext-act") r = await extAct(t.runtime, t.configFile, c.content ?? "");
-          else if (c.op === "model-login") r = await modelLogin(t.runtime, t.configFile, c.content ?? "");
-          else if (c.op === "model-install") r = await installModelCredential(t.runtime, t.configFile, c.content ?? "");
-          else if (c.op === "config-raw-get") r = await readRawConfig(t.runtime, t.configFile);
-          else if (c.op === "config-raw-put") r = await writeRawConfig(t.runtime, t.configFile, c.content ?? "");
-          else if (c.op === "config-put") r = await writeAgentConfig(t.runtime, t.configFile, c.content ?? "", c.agentId);
-          else r = await applySkillCommand(c, root, cmds.maxReadBytes);
-        } catch (e) {
-          r = { ok: false, message: e instanceof Error ? e.message.slice(0, 120) : "error" };
+      if (c.runtime && c.runtime !== t.runtime) {
+        r = { ok: false, message: "command is for a different runtime" };
+      } else {
+        const root = t.rootFor(c.agentId);
+        if (root === undefined) r = { ok: false, message: "agent is not managed on this machine" };
+        else if (c.op !== "get" && c.op !== "config-get" && c.op !== "config-models" && c.op !== "config-raw-get" && c.op !== "secret-key" && c.op !== "ext-get" && (t.readOnly === true || (t.readOnly === undefined && cmds.writeEnabled !== true))) {
+          r = {
+            ok: false,
+            message: t.readOnly === true ? "writes are off on this machine (read-only)" : "skill changes are turned off in the admin settings",
+          };
+        } else {
+          try {
+            // Agent add/remove talks to the install, not to one profile's settings file.
+            const installFile = t.configFile;
+            const file = c.op === "agent-add" || c.op === "agent-update" || c.op === "agent-delete" ? installFile : (t.configFor?.(c.agentId) ?? installFile);
+            if (c.op === "config-get") r = await readAgentConfig(t.runtime, file, c.agentId);
+            else if (c.op === "config-models") r = await listAgentModels(t.runtime, file, c.content ? (JSON.parse(c.content) as { provider?: string }).provider : undefined);
+            else if (c.op === "secret-key") r = await secretKeyInfo(file);
+            else if (c.op === "agent-add" || c.op === "agent-update" || c.op === "agent-delete") r = t.agentAdmin === true ? await agentAdmin(c.op, c.agentId, installFile, c.content ?? "", t.runtime) : { ok: false, message: "this machine has profile and agent changes turned off (OPENCLAW_SUPERLINK_AGENT_ADMIN is not 1)" };
+            else if (c.op === "ext-get") r = await extGet(t.runtime, file, c.content ?? "");
+            else if (c.op === "ext-act") r = await extAct(t.runtime, file, c.content ?? "");
+            else if (c.op === "model-login") r = await modelLogin(t.runtime, file, c.content ?? "");
+            else if (c.op === "model-install") r = await installModelCredential(t.runtime, file, c.content ?? "");
+            else if (c.op === "config-raw-get") r = await readRawConfig(t.runtime, file);
+            else if (c.op === "config-raw-put") r = await writeRawConfig(t.runtime, file, c.content ?? "");
+            else if (c.op === "config-put") r = await writeAgentConfig(t.runtime, file, c.content ?? "", c.agentId);
+            else r = await applySkillCommand(c, root, cmds.maxReadBytes);
+          } catch (e) {
+            r = { ok: false, message: e instanceof Error ? e.message.slice(0, 120) : "error" };
+          }
         }
       }
+      if (r.ok && (c.op === "model-install" || c.op === "config-put" || c.op === "config-raw-put" || c.op === "model-login")) clearOpenclawCatalog();
       log?.(`skill ${c.op} ${c.skill} (${c.agentId}): ${r.ok ? "ok" : "failed"} - ${r.message}`);
       if (r.ok && (c.op === "put" || c.op === "delete" || c.op === "install" || c.op === "agent-add" || c.op === "agent-update" || c.op === "agent-delete" || c.op === "ext-act") && t.afterWrite) {
         try {

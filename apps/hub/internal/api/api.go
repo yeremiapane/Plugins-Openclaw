@@ -401,7 +401,7 @@ func (rt *Router) skillPollSeconds() int {
 			return int(d.Seconds())
 		}
 	}
-	return 60
+	return 15
 }
 
 func (rt *Router) requestLimit() int64 {

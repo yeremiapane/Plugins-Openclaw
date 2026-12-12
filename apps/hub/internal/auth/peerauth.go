@@ -46,7 +46,9 @@ type peerAuthPeerStore interface {
 }
 
 // PeerAuthMessage returns the canonical request-bound signing payload.
-func PeerAuthMessage(peerID, method, path string, bodySHA256 []byte, timestamp int64) []byte {
+// rawQuery is the undecoded query string (no leading "?"), so a parameter such
+// as runtime cannot be swapped after the signature is made.
+func PeerAuthMessage(peerID, method, path, rawQuery string, bodySHA256 []byte, timestamp int64) []byte {
 	var b strings.Builder
 	b.WriteString(peerAuthTag)
 	b.WriteByte('\n')
@@ -55,6 +57,8 @@ func PeerAuthMessage(peerID, method, path string, bodySHA256 []byte, timestamp i
 	b.WriteString(method)
 	b.WriteByte('\n')
 	b.WriteString(path)
+	b.WriteByte('\n')
+	b.WriteString(rawQuery)
 	b.WriteByte('\n')
 	b.WriteString(hex.EncodeToString(bodySHA256))
 	b.WriteByte('\n')
@@ -135,7 +139,10 @@ func (a *PeerAuthenticator) Authenticate(r *http.Request) (string, error) {
 	r.Body = io.NopCloser(strings.NewReader(string(body)))
 
 	sum := sha256.Sum256(body)
-	msg := PeerAuthMessage(peerID, r.Method, r.URL.Path, sum[:], ts)
+	if strings.ContainsAny(r.URL.RawQuery, "\r\n") {
+		return "", ErrPeerUnauthenticated
+	}
+	msg := PeerAuthMessage(peerID, r.Method, r.URL.Path, r.URL.RawQuery, sum[:], ts)
 
 	peer, err := a.peers.GetPeer(r.Context(), peerID)
 	if err != nil {

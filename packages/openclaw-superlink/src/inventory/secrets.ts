@@ -2,7 +2,7 @@ import { createDecipheriv, createHash, createPrivateKey, createPublicKey, diffie
 import { chmod, chown, readFile, stat, writeFile } from "node:fs/promises";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { AgentRuntime } from "../hub-client/types.js";
 import { OAUTH_PROVIDERS, type ConfigResult } from "./agentconfig.js";
 
@@ -70,6 +70,15 @@ export async function openSealed(configFile: string, sealedB64: string): Promise
 }
 
 const PROVIDER_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+const PROFILE_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+
+/** `-p <profile>` when the settings file lives in a Hermes profile directory. */
+export function hermesProfileFlag(configFile: string | undefined): string[] {
+  if (configFile === undefined) return [];
+  const id = basename(dirname(configFile));
+  if (basename(dirname(dirname(configFile))) !== "profiles" || id === "default" || !PROFILE_ID.test(id)) return [];
+  return ["-p", id];
+}
 const LABEL_RE = /^[A-Za-z0-9][A-Za-z0-9 ._@+-]{0,63}$/;
 
 export type Owner = { uid: number; gid: number; home: string };
@@ -165,13 +174,14 @@ export async function installModelCredential(runtime: AgentRuntime, configFile: 
   if (runtime === "openclaw") return openclawInstall(configFile, provider, label as string | undefined, key, as);
   // A key that came from an environment variable (.env) is the first credential Hermes tries; adding a second one
   // to the pool would never be used while that stale value exists. Update the variable itself in that case.
-  const envName = await hermesEnvSource(provider, as);
+  const profile = hermesProfileFlag(configFile);
+  const envName = await hermesEnvSource(provider, as, profile);
   if (envName !== undefined) {
-    const s = await run("hermes", ["config", "set", envName, key], { timeoutMs: 60_000, as });
+    const s = await run("hermes", [...profile, "config", "set", envName, key], { timeoutMs: 60_000, as });
     const st = tidy(s.out, key);
     return s.code === 0 ? { ok: true, message: `key for ${provider} saved in ${envName}${st ? ` - ${st}` : ""}` } : { ok: false, message: `hermes refused it: ${st || "error"}` };
   }
-  const args = ["auth", "add", provider, "--type", "api-key", "--api-key", key, ...(label ? ["--label", label as string] : [])];
+  const args = [...profile, "auth", "add", provider, "--type", "api-key", "--api-key", key, ...(label ? ["--label", label as string] : [])];
   const r = await run("hermes", args, { timeoutMs: 60_000, as });
   const t = tidy(r.out, key);
   return r.code === 0 ? { ok: true, message: `credential added for ${provider}${t ? ` - ${t}` : ""}` } : { ok: false, message: `hermes refused it: ${t || "error"}` };
@@ -194,8 +204,8 @@ export function parseEnvSource(listing: string, provider: string): string | unde
   return undefined;
 }
 
-async function hermesEnvSource(provider: string, as: Awaited<ReturnType<typeof asOwner>>): Promise<string | undefined> {
-  const r = await run("hermes", ["auth", "list"], { timeoutMs: 60_000, as });
+async function hermesEnvSource(provider: string, as: Awaited<ReturnType<typeof asOwner>>, profile: string[]): Promise<string | undefined> {
+  const r = await run("hermes", [...profile, "auth", "list"], { timeoutMs: 60_000, as });
   return r.code === 0 ? parseEnvSource(r.out, provider) : undefined;
 }
 
@@ -230,7 +240,11 @@ interface Login {
   /** latest terminal QR picture, refreshed as the CLI redraws it */
   screen?: string | undefined;
   qr?: boolean;
+  /** the wizard already said the device is linked; the QR must not be shown again */
+  paired?: boolean;
   needsCode: boolean;
+  /** what the CLI is asking for, read from its own output */
+  hint?: "callback" | "code" | "client" | "token" | "wait";
   at: number;
   kill: () => void;
   send: (text: string) => void;
@@ -249,6 +263,10 @@ export interface LoginSpec {
   stdin?: string;
   /** the CLI may spend minutes preparing (installing a bridge) before it shows anything: keep it running and let the caller poll */
   patient?: boolean;
+  /** when set, exit code 0 is not enough: the output has to show that the login really finished */
+  confirm?: (out: string, code: number) => boolean;
+  /** replaces the raw CLI tail when a login fails for a reason the person can act on */
+  failMessage?: (out: string) => string | undefined;
 }
 
 function loginSpec(runtime: AgentRuntime, provider: string, label: string | undefined, agent: string): LoginSpec | string {
@@ -268,12 +286,48 @@ function loginSpec(runtime: AgentRuntime, provider: string, label: string | unde
   return `provider login is not supported for ${runtime} yet`;
 }
 
+/**
+ * A reply the operator can send back to a waiting login: a short device code, or the loopback
+ * OAuth redirect the browser failed to open (Hermes reads the code and state from that URL).
+ */
+/**
+ * What a login CLI is asking for, taken from its own text. One rule covers MCP servers and model
+ * OAuth (Claude subscription included): a loopback callback, a code to paste, a missing OAuth app,
+ * or a token. Nothing here is a list of providers.
+ */
+export function loginHint(raw: string): "callback" | "code" | "client" | "token" | "wait" {
+  const text = raw.replace(/\x1b\[[0-9;]*m/g, "");
+  if (/no registration endpoint|configure oauth\.client_id/i.test(text)) return "client";
+  if (/127\.0\.0\.1|localhost:\d|\[::1\]|\/callback\?|paste the full url|paste (this|the) redirect/i.test(text)) return "callback";
+  if (/paste code here|paste the (authorization |oauth |sign-in )?code/i.test(text)) return "code";
+  if (/\b(api[_ -]?key|personal access token|bearer token)\b/i.test(text)) return "token";
+  return "wait";
+}
+
+export function loginReplyAccepted(value: string): boolean {
+  if (value.length < 4 || value.length > 2000 || /[\u0000-\u001f]/.test(value)) return false;
+  if (/^[A-Za-z0-9#_.~-]{4,300}$/.test(value)) return true;
+  let query = value;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(value)) {
+    let u: URL;
+    try {
+      u = new URL(value);
+    } catch {
+      return false;
+    }
+    const host = u.hostname.replace(/^\[|\]$/g, "");
+    if (u.protocol !== "http:" || u.username !== "" || u.password !== "" || (host !== "127.0.0.1" && host !== "localhost" && host !== "::1")) return false;
+    query = u.search.length > 0 ? u.search : value;
+  }
+  return /(?:^|[?&])code=[^&\s]{4,}/.test(query) || /(?:^|[?&])error=[^&\s]+/.test(query);
+}
+
 /** The address and one-time code a login CLI printed (colors and links stripped). */
 export function parseLoginOutput(raw: string): { url?: string; code?: string } {
   const out = clean(raw);
   const url = /https:\/\/[^\s"'<>\x00-\x1f]{8,400}/.exec(out)?.[0];
   if (!url) return {};
-  const code = /code[^\n:]*[:\n]\s*([A-Z0-9]{3,6}-[A-Z0-9]{3,8})\b/i.exec(out)?.[1] ?? /[?&]user_code=([A-Za-z0-9-]{4,24})/.exec(url)?.[1];
+  const code = /code[^\n:]*[:\n]\s*([A-Z0-9]{3,6}-[A-Z0-9]{3,8})\b/i.exec(out)?.[1] ?? /[?&]user_code=([A-Za-z0-9-]{4,24})/.exec(url)?.[1] ?? /^\s*Code:\s*([A-Za-z0-9-]{4,32})\s*$/im.exec(out)?.[1];
   return { url, ...(code ? { code } : {}) };
 }
 
@@ -320,17 +374,32 @@ export function lastQr(raw: string): string | undefined {
   return best.length > 0 ? best.join("\n") : undefined;
 }
 
+/**
+ * Whether a QR wizard's output says the device is linked, or that pairing failed.
+ * The latest phrase wins, so a repaired session that failed earlier can still succeed.
+ */
+export function qrOutcome(raw: string): { status: "done" | "failed"; message: string } | undefined {
+  const text = clean(raw);
+  const success = [...text.matchAll(/pairing complete|credentials saved|paired successfully|configured and paired|whatsapp connected/gi)].pop();
+  const failure = [...text.matchAll(/pairing may not have completed|logged out\./gi)].pop();
+  if (!success && !failure) return undefined;
+  const successAt = success?.index ?? -1;
+  const failureAt = failure?.index ?? -1;
+  if (failure && failureAt > successAt) return { status: "failed", message: "Pemadanan tidak selesai. Kode QR ditutup. Coba hubungkan lagi." };
+  return { status: "done", message: /whatsapp/i.test(text) ? "WhatsApp berhasil dipasangkan." : "Perangkat berhasil dipasangkan." };
+}
+
 export async function modelLogin(runtime: AgentRuntime, configFile: string | undefined, content: string, override?: (name: string) => LoginSpec | string): Promise<ConfigResult> {
   if (configFile === undefined) return { ok: false, message: "this machine has no settings directory for this agent" };
   const req = parseRequest(content);
   if (!req) return { ok: false, message: "invalid request" };
-  const view = (id: string, l: Login): ConfigResult => ({ ok: true, message: l.status === "waiting" ? "waiting for approval" : l.message, content: JSON.stringify({ loginId: id, status: l.status, provider: l.provider, message: l.message, needsCode: l.needsCode, ...(l.status === "waiting" ? { url: l.url, code: l.code, ...(l.qr ? { screen: l.screen } : {}) } : {}) }) });
+  const view = (id: string, l: Login): ConfigResult => ({ ok: true, message: l.status === "waiting" && !l.paired ? "waiting for approval" : l.message, content: JSON.stringify({ loginId: id, status: l.status, provider: l.provider, message: l.message, needsCode: l.needsCode, ...(l.hint ? { hint: l.hint } : {}), ...(l.status === "waiting" ? { url: l.url, code: l.code, ...(l.qr && !l.paired ? { screen: l.screen } : {}), ...(l.paired ? { paired: true } : {}) } : {}) }) });
   for (const [id, l] of logins) if (l.status !== "waiting" && Date.now() - l.at > 15 * 60_000) logins.delete(id);
   if (typeof req.loginId === "string") {
     const l = logins.get(req.loginId);
     if (!l) return { ok: false, message: "login not found or expired" };
     if (req.code !== undefined) {
-      if (typeof req.code !== "string" || !/^[A-Za-z0-9#_.~-]{4,300}$/.test(req.code) || !l.needsCode || l.status !== "waiting") return { ok: false, message: "this login is not waiting for a code" };
+      if (typeof req.code !== "string" || !loginReplyAccepted(req.code) || !l.needsCode || l.status !== "waiting") return { ok: false, message: "this login is not waiting for a code" };
       l.send(`${req.code}\n`);
       await new Promise((r) => setTimeout(r, 4000));
     }
@@ -340,8 +409,9 @@ export async function modelLogin(runtime: AgentRuntime, configFile: string | und
   const label = req.label === undefined || req.label === "" ? undefined : req.label;
   if (typeof provider !== "string" || !PROVIDER_RE.test(provider)) return { ok: false, message: "invalid provider id" };
   if (label !== undefined && (typeof label !== "string" || !LABEL_RE.test(label))) return { ok: false, message: "invalid label" };
-  const spec = override ? override(provider) : loginSpec(runtime, provider, label as string | undefined, runtime === "openclaw" ? await openclawAgent(configFile) : "");
-  if (typeof spec === "string") return { ok: false, message: spec };
+  const picked = override ? override(provider) : loginSpec(runtime, provider, label as string | undefined, runtime === "openclaw" ? await openclawAgent(configFile) : "");
+  if (typeof picked === "string") return { ok: false, message: picked };
+  const spec = runtime === "hermes" ? { ...picked, args: [...hermesProfileFlag(configFile), ...picked.args] } : picked;
   if ([...logins.values()].filter((l) => l.status === "waiting").length >= 3) return { ok: false, message: "too many logins in progress" };
 
   const as = await asOwner(configFile);
@@ -355,8 +425,22 @@ export async function modelLogin(runtime: AgentRuntime, configFile: string | und
   const onData = (b: Buffer): void => {
     out = (out + b.toString("utf8")).slice(-20_000);
     if (spec.qr) {
+      const outcome = l.status === "waiting" ? qrOutcome(out) : undefined;
+      if (outcome?.status === "failed") {
+        l.status = "failed";
+        l.message = outcome.message;
+        l.at = Date.now();
+        seen();
+      } else if (outcome?.status === "done" && !l.paired) {
+        // Hide the QR as soon as the wizard says the phone is linked. The process is left
+        // running so it can still save the session; the close handler records the final status.
+        l.paired = true;
+        l.message = outcome.message;
+        l.at = Date.now();
+        seen();
+      }
       const q = lastQr(out);
-      if (q !== undefined) {
+      if (q !== undefined && !l.paired) {
         const first = l.screen === undefined;
         l.screen = q;
         if (first) seen();
@@ -369,6 +453,12 @@ export async function modelLogin(runtime: AgentRuntime, configFile: string | und
         seen();
       }
     } else if (l.code === undefined) l.code = parseLoginOutput(out).code;
+    const hint = loginHint(out);
+    if (hint !== "wait") {
+      l.hint = hint;
+      if (hint === "callback" || hint === "code") l.needsCode = true;
+      seen();
+    }
   };
   child.stdout.on("data", onData);
   child.stderr.on("data", onData);
@@ -384,9 +474,27 @@ export async function modelLogin(runtime: AgentRuntime, configFile: string | und
   });
   child.on("close", (code) => {
     clearTimeout(timer);
-    if (l.status === "waiting") {
-      l.status = code === 0 ? "done" : "failed";
-      l.message = code === 0 ? `login complete for ${provider}` : `login did not finish: ${tidy(out) || `exit ${String(code)}`}`;
+    if (spec.qr) {
+      const outcome = qrOutcome(out);
+      if (outcome?.status === "failed") {
+        l.status = "failed";
+        l.message = outcome.message;
+      } else if (l.status === "waiting" && (outcome?.status === "done" || code === 0)) {
+        l.status = "done";
+        l.paired = true;
+        l.message = outcome?.message ?? (provider === "whatsapp" ? "WhatsApp berhasil dipasangkan." : "Perangkat berhasil dipasangkan.");
+      } else if (l.status === "waiting") {
+        l.status = "failed";
+        l.message = `login did not finish: ${tidy(out) || `exit ${String(code)}`}`;
+      } else if (outcome?.status === "done") {
+        l.status = "done";
+        l.paired = true;
+        l.message = outcome.message;
+      }
+    } else if (l.status === "waiting") {
+      const ok = spec.confirm ? spec.confirm(out, code ?? 1) : code === 0;
+      l.status = ok ? "done" : "failed";
+      l.message = ok ? `login complete for ${provider}` : (spec.failMessage?.(out) ?? `login did not finish: ${tidy(out) || `exit ${String(code)}`}`);
     }
     l.at = Date.now();
     seen();

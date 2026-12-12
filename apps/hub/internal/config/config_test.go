@@ -91,6 +91,9 @@ func TestLoadDegradedModeAppliesDefaultsAndSkipsOwnerChecks(t *testing.T) {
 	if c.OwnerID != "" || c.OwnerAPITokenSHA256 != "" {
 		t.Fatalf("degraded mode must not require owner fields to be set, got OwnerID=%q", c.OwnerID)
 	}
+	if c.SkillPollFallback != 15*time.Second {
+		t.Fatalf("SkillPollFallback default = %s, want 15s", c.SkillPollFallback)
+	}
 }
 
 func TestLoadNonDegradedRequiresOwnerFields(t *testing.T) {

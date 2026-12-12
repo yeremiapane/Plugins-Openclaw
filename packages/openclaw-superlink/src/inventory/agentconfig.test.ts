@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, writeFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readAgentConfig, writeAgentConfig } from "./agentconfig.js";
+import { chatPolicy, readAgentConfig, writeAgentConfig } from "./agentconfig.js";
 
 const dir = () => mkdtemp(join(tmpdir(), "agentcfg-"));
 const vals = async (rt: Parameters<typeof readAgentConfig>[0], f: string) => {
@@ -100,7 +100,7 @@ test("no change is reported and keeps only 3 backups", async () => {
   assert.ok((await readdir(join(f, ".."))).filter((n) => n.includes("superlink-bak")).length <= 3);
 });
 
-import { listAgentModels, readRawConfig, writeRawConfig } from "./agentconfig.js";
+import { clearOpenclawCatalog, fetchCatalogDocument, listAgentModels, primeOpenclawCatalog, readRawConfig, setHermesCatalogFetch, writeRawConfig } from "./agentconfig.js";
 
 test("risky values need an explicit confirmation", async () => {
   const f = join(await dir(), "config.toml");
@@ -122,13 +122,32 @@ test("model catalog: hermes, codex, claude from local files", async () => {
   const p = JSON.parse((await listAgentModels("hermes", f)).content!);
   assert.deepEqual(p.options.map((o: { id: string }) => o.id), ["openai", "xai"]);
   assert.deepEqual(JSON.parse((await listAgentModels("hermes", f, "xai")).content!).options, [{ id: "grok-1", name: "Grok 1" }]);
-  assert.equal((await listAgentModels("hermes", join(await dir(), "x.yaml"))).ok, false);
+  setHermesCatalogFetch(async () => { throw new Error("offline"); });
+  try {
+    const missing = await listAgentModels("hermes", join(await dir(), "x.yaml"));
+    assert.equal(missing.ok, false);
+    assert.match(missing.message, /tidak bisa diunduh/);
+  } finally {
+    setHermesCatalogFetch(undefined);
+  }
   const t = join(d, "config.toml");
   await writeFile(t, "model = \"a\"\n[model_providers.local]\nname = \"x\"\n");
   await writeFile(join(d, "models_cache.json"), JSON.stringify({ models: [{ slug: "m1", display_name: "M1", visibility: "list" }, { slug: "h", visibility: "hide" }] }));
   assert.deepEqual(JSON.parse((await listAgentModels("codex", t)).content!).options.map((o: { id: string }) => o.id), ["openai", "local"]);
   assert.deepEqual(JSON.parse((await listAgentModels("codex", t, "openai")).content!).options, [{ id: "m1", name: "M1" }]);
   assert.ok(JSON.parse((await listAgentModels("claude", undefined, "anthropic")).content!).options.some((o: { id: string }) => o.id === "sonnet"));
+});
+
+test("openclaw catalog answers providers and one provider from the same list", async () => {
+  primeOpenclawCatalog([{ id: "xai/grok", name: "Grok" }, { id: "openai/gpt", name: "GPT" }]);
+  try {
+    const providers = JSON.parse((await listAgentModels("openclaw", undefined)).content!) as { options: Array<{ id: string }> };
+    assert.deepEqual(providers.options.map((o) => o.id), ["openai", "xai"]);
+    const models = JSON.parse((await listAgentModels("openclaw", undefined, "xai")).content!) as { options: Array<{ id: string }> };
+    assert.deepEqual(models.options, [{ id: "xai/grok", name: "Grok" }]);
+  } finally {
+    clearOpenclawCatalog();
+  }
 });
 
 test("raw editor hides secrets and restores them on save", async () => {
@@ -170,6 +189,30 @@ test("raw editor for yaml and toml: comments kept, secrets hidden, tabs refused"
   assert.equal(await readFile(t, "utf8"), 'model = "b"\n[x]\ntoken = "t1"\n');
 });
 
+test("hermes catalog is downloaded once when the cache file is missing", async () => {
+  const d = await dir();
+  const f = join(d, "config.yaml");
+  await writeFile(f, "model:\n  default: stub\n");
+  let calls = 0;
+  setHermesCatalogFetch(async (url) => {
+    calls += 1;
+    assert.equal(url, "https://mirror.example/api.json");
+    return { local: { name: "Lokal", api: "http://127.0.0.1:9/v1", models: { stub: { name: "Stub" } } } };
+  });
+  try {
+    await writeFile(f, "model:\n  default: stub\nmodels_dev:\n  url: https://mirror.example/api.json\n");
+    const first = JSON.parse((await listAgentModels("hermes", f)).content!) as { options: Array<{ id: string; baseUrl?: string }> };
+    assert.equal(calls, 1);
+    assert.equal(first.options.find((o) => o.id === "local")?.baseUrl, undefined);
+    assert.equal(JSON.parse(await readFile(join(d, "models_dev_cache.json"), "utf8")).local.name, "Lokal");
+    const second = JSON.parse((await listAgentModels("hermes", f, "local")).content!) as { options: Array<{ id: string }> };
+    assert.equal(calls, 1, "the saved file is reused");
+    assert.deepEqual(second.options, [{ id: "stub", name: "Stub" }]);
+  } finally {
+    setHermesCatalogFetch(undefined);
+  }
+});
+
 test("hermes: base URL can be cleared and the catalog offers each provider's address", async () => {
   const d = await dir();
   const f = join(d, "config.yaml");
@@ -184,6 +227,60 @@ test("hermes: base URL can be cleared and the catalog offers each provider's add
   const o = (JSON.parse(r.content!) as { options: { id: string; baseUrl?: string }[] }).options;
   assert.equal(o.find((x) => x.id === "openrouter")?.baseUrl, "https://openrouter.ai/api/v1");
   assert.equal(o.find((x) => x.id === "xai")?.baseUrl, undefined);
+});
+
+test("raw editor refuses a secret placeholder moved onto another key", async () => {
+  const f = join(await dir(), "openclaw.json");
+  await writeFile(f, JSON.stringify({ gateway: { auth: { token: "tok-123" } }, name: "x" }, null, 2));
+  const shown = (await readRawConfig("openclaw", f)).content!;
+  const moved = shown.replace('"name": "x"', '"name": "__KEPT_SECRET_0__"');
+  assert.equal((await writeRawConfig("openclaw", f, moved)).ok, false);
+  const j = JSON.parse(await readFile(f, "utf8"));
+  assert.equal(j.name, "x");
+  assert.equal(j.gateway.auth.token, "tok-123");
+});
+
+test("raw editor masks a yaml block-scalar secret and writes it back", async () => {
+  const y = join(await dir(), "block.yaml");
+  await writeFile(y, "model:\n  api_key: |\n    sk-block-secret\n  default: a\n");
+  const shown = (await readRawConfig("hermes", y)).content!;
+  assert.equal(shown.includes("sk-block-secret"), false);
+  assert.match(shown, /__KEPT_SECRET_0__/);
+  assert.equal((await writeRawConfig("hermes", y, shown.replace("default: a", "default: b"))).ok, true);
+  const back = await readFile(y, "utf8");
+  assert.match(back, /sk-block-secret/);
+  assert.match(back, /default: b/);
+});
+
+test("hermes catalog refuses a redirect to a loopback address and a huge body", async () => {
+  const redirected = async (url: string) => {
+    if (url === "https://mirror.example/api.json") return new Response(null, { status: 302, headers: { location: "http://127.0.0.1/secret" } });
+    throw new Error(`followed redirect to ${url}`);
+  };
+  await assert.rejects(() => fetchCatalogDocument("https://mirror.example/api.json", redirected), /catalog redirect refused/);
+  const huge = async () => new Response("x".repeat(32), { status: 200, headers: { "content-type": "application/json" } });
+  await assert.rejects(() => fetchCatalogDocument("https://mirror.example/api.json", huge, 8), /catalog is too large/);
+});
+
+test("hermes catalog does not download a link-local or loopback url", async () => {
+  const d = await dir();
+  const f = join(d, "config.yaml");
+  let calls = 0;
+  setHermesCatalogFetch(async () => {
+    calls += 1;
+    return { local: { name: "Lokal", models: {} } };
+  });
+  try {
+    await writeFile(f, "models_dev:\n  url: https://169.254.169.254/latest/meta-data\n");
+    const linkLocal = await listAgentModels("hermes", f);
+    assert.equal(calls, 0);
+    assert.equal(linkLocal.ok, false);
+    await writeFile(f, "models_dev:\n  url: https://127.0.0.1/api.json\n");
+    await listAgentModels("hermes", f);
+    assert.equal(calls, 0);
+  } finally {
+    setHermesCatalogFetch(undefined);
+  }
 });
 
 test("fallback chain: hermes yaml block and openclaw string list round-trip, replace, and clear", async () => {
@@ -243,6 +340,13 @@ test("openclaw per-agent settings: own model wins, defaults are shown as inherit
   assert.equal((await writeAgentConfig("openclaw", f, '{"model":"a/b"}', "../x")).ok, false);
 });
 
+test("chat policy names how each runtime decides who may chat", () => {
+  assert.equal(chatPolicy("openclaw").kind, "binding");
+  assert.equal(chatPolicy("hermes").kind, "allow");
+  assert.equal(chatPolicy("claude").kind, "none");
+  assert.equal(chatPolicy("codex").kind, "none");
+});
+
 test("openclaw routes: add and remove need confirmation, clashes and broad routes are refused", async () => {
   const f = join(await dir(), "openclaw.json");
   const peer = { agentId: "bob", match: { channel: "whatsapp", peer: { kind: "direct", id: "+6281" } } };
@@ -250,6 +354,7 @@ test("openclaw routes: add and remove need confirmation, clashes and broad route
   const routes = async (id: string) => JSON.parse((await readAgentConfig("openclaw", f, id)).content!);
   assert.deepEqual((await routes("bob")).bindings.map((b: { key: string }) => b.key), ["whatsapp||direct:+6281"]);
   assert.deepEqual((await routes("bob")).channels, ["whatsapp"]);
+  assert.equal((await routes("bob")).chat.kind, "binding");
   assert.equal((await writeAgentConfig("openclaw", f, '{"bindAdd":"whatsapp||direct:+6282"}', "amy")).ok, false, "unconfirmed");
   const clash = await writeAgentConfig("openclaw", f, '{"bindAdd":"whatsapp||direct:+6281","confirmRisk":true}', "amy");
   assert.equal(clash.ok, false);

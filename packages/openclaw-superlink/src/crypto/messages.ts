@@ -25,7 +25,8 @@ export type GuardAction =
   | "conversation.ask"
   | "clarification.answer"
   | "attachment.upload"
-  | "peer.describe";
+  | "peer.describe"
+  | "skill.exec";
 const GUARD_ACTIONS = new Set<string>([
   "peer.invite",
   "pairing.approve",
@@ -36,6 +37,7 @@ const GUARD_ACTIONS = new Set<string>([
   "clarification.answer",
   "attachment.upload",
   "peer.describe",
+  "skill.exec",
 ]);
 
 // Reject delimiter injection without echoing input.
@@ -102,17 +104,21 @@ export function peerAuthMessage(peerId: string, nonce: Uint8Array): Uint8Array {
   return enc.encode(`${TAG_PEER_AUTH}\n${peerId}\n${lowerHex(nonce)}`);
 }
 
-/** Bind peer REST auth to method, path, body hash, and Unix timestamp. */
+/** Bind peer REST auth to method, path, raw query, body hash, and Unix timestamp. rawQuery has no leading "?". */
 export function peerAttachmentAuthMessage(
   peerId: string,
   method: string,
   path: string,
+  rawQuery: string,
   bodySha256: Uint8Array,
   timestampUnixSeconds: number,
 ): Uint8Array {
   assertNoNewline(peerId);
+  assertNoNewline(method);
+  assertNoNewline(path);
+  assertNoNewline(rawQuery);
   return enc.encode(
-    `${TAG_PEER_ATTACHMENT_AUTH}\n${peerId}\n${method}\n${path}\n${lowerHex(bodySha256)}\n${String(timestampUnixSeconds)}`,
+    `${TAG_PEER_ATTACHMENT_AUTH}\n${peerId}\n${method}\n${path}\n${rawQuery}\n${lowerHex(bodySha256)}\n${String(timestampUnixSeconds)}`,
   );
 }
 

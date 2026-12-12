@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { HubClient, HubError, type FetchLike } from "./client.js";
 import { ed25519FromSeed, sign, verify } from "../crypto/keys.js";
-import { peerAttachmentAuthMessage } from "../crypto/messages.js";
+import { peerAttachmentAuthMessage, type GuardAction } from "../crypto/messages.js";
+import { LiveGuardSigner } from "../owner/guard.js";
+import { ownerIdentityFromSeed } from "../owner/identity.js";
 
 interface Captured {
   url: string;
@@ -407,6 +409,7 @@ test("uploadPeerAttachment POSTs /v1/peer-attachments with the exact ADR-009 met
     "peer-abc",
     "POST",
     "/v1/peer-attachments",
+    "",
     Buffer.from(SHA256_FIXTURE, "hex"),
     1_700_000_000,
   );
@@ -534,6 +537,7 @@ test("downloadAttachmentAsPeer GETs /v1/attachments/{id} with a correctly-signed
     "peer-abc",
     "GET",
     "/v1/attachments/att_1",
+    "",
     Buffer.from(EMPTY_BODY_SHA256_HEX, "hex"),
     1_700_000_000,
   );
@@ -642,4 +646,82 @@ test("HTTP error responses are never retried", async () => {
   const client = new HubClient({ baseUrl: "https://hub.example.com", fetch, bearer: "b", retryDelaysMs: [0, 0] });
   await assert.rejects(() => client.listMessages("conv_1"), (e: unknown) => e instanceof HubError && e.status === 429);
   assert.equal(n, 1);
+});
+
+test("claimSkillCommands refuses to ask the Hub without an owner key", async () => {
+  const { fetch, seen } = fakeFetch(200, { commands: [] });
+  const client = new HubClient({ baseUrl: BASE, bearer: "tok", fetch });
+  await assert.rejects(() => client.claimSkillCommands("claude"), (e: unknown) => e instanceof HubError && e.status === 0);
+  assert.equal(seen.length, 0);
+});
+
+test("a guarded claim is not retried after the request may have reached the Hub", async () => {
+  const guards: string[] = [];
+  let n = 0;
+  const fetch: FetchLike = async (_url, init) => {
+    n += 1;
+    guards.push((init.headers as Record<string, string>)["X-SuperLink-Live-Guard"] ?? "");
+    const err = new TypeError("fetch failed");
+    (err as { cause?: unknown }).cause = { code: "ECONNRESET" };
+    throw err;
+  };
+  const client = new HubClient({
+    baseUrl: BASE,
+    bearer: "tok",
+    fetch,
+    retryDelaysMs: [0, 0],
+    guard: () => `proof-${guards.length + 1}`,
+  });
+  await assert.rejects(() => client.claimSkillCommands("claude"), (e: unknown) => e instanceof HubError && e.status === 0);
+  assert.equal(n, 1);
+  assert.deepEqual(guards, ["proof-1"]);
+});
+
+test("a guarded claim mints a fresh proof when the connection never opened", async () => {
+  const guards: string[] = [];
+  let n = 0;
+  const fetch: FetchLike = async (_url, init) => {
+    n += 1;
+    guards.push((init.headers as Record<string, string>)["X-SuperLink-Live-Guard"] ?? "");
+    if (n === 1) {
+      const err = new TypeError("fetch failed");
+      (err as { cause?: unknown }).cause = { code: "ECONNREFUSED" };
+      throw err;
+    }
+    return new Response(JSON.stringify({ commands: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+  const client = new HubClient({
+    baseUrl: BASE,
+    bearer: "tok",
+    fetch,
+    retryDelaysMs: [0],
+    guard: () => `proof-${n + 1}`,
+  });
+  await client.claimSkillCommands("claude");
+  assert.equal(n, 2);
+  assert.deepEqual(guards, ["proof-1", "proof-2"]);
+});
+
+test("claimSkillCommands and finishSkillCommand carry a skill.exec proof", async () => {
+  const { fetch, seen } = fakeFetch(200, { commands: [] });
+  const identity = ownerIdentityFromSeed(new Uint8Array(32).fill(3));
+  const signer = new LiveGuardSigner({ signer: identity, now: () => 1_700_000_000_000 });
+  const client = new HubClient({
+    baseUrl: BASE,
+    bearer: "tok",
+    fetch,
+    guard: (action, resource) => signer.mint(action as GuardAction, resource).token,
+  });
+  await client.claimSkillCommands("claude");
+  assert.equal(seen[0]!.url, `${BASE}/v1/skill-commands/pending?runtime=claude`);
+  assert.equal(typeof seen[0]!.headers["X-SuperLink-Live-Guard"], "string");
+  assert.ok(seen[0]!.headers["X-SuperLink-Live-Guard"]!.length > 20);
+  await client.finishSkillCommand("cmd_1", true, "written", "hello");
+  const body = seen[1]!.body as { ok: boolean; message: string; content: string; liveGuard: { nonce: string; signature: string } };
+  assert.equal(body.ok, true);
+  assert.equal(body.message, "written");
+  assert.equal(body.content, "hello");
+  assert.equal(typeof body.liveGuard.nonce, "string");
+  assert.equal(typeof body.liveGuard.signature, "string");
+  assert.equal(seen[1]!.headers["X-SuperLink-Live-Guard"], undefined);
 });

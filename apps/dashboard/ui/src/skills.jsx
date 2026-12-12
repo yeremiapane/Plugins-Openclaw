@@ -46,46 +46,49 @@ const TOOLS = [
   ['🔗', 'Tautan', (s) => ({ before: '[', after: '](https://)', ph: s || 'teks' })],
 ]
 
+// Wait for one queued command. Several installs can be queued first, then watched,
+// so the target machine claims them together instead of once per round trip.
+export async function watchSkillCommand(client, queued, { onStage, timeoutMs = 60000 } = {}) {
+  onStage?.('pending')
+  const final = (c) => c && (c.status === 'done' || c.status === 'failed' || c.status === 'expired')
+  const limit = Date.now() + timeoutMs
+  const once = () => new Promise((resolve) => {
+    if (typeof EventSource === 'undefined') { resolve(null); return }
+    const es = new EventSource('/api/hub/skills/' + encodeURIComponent(queued.id) + '/events')
+    const stop = (v) => { clearTimeout(timer); es.close(); resolve(v) }
+    const timer = setTimeout(() => stop(undefined), Math.max(0, limit - Date.now()))
+    es.addEventListener('status', (ev) => {
+      let c
+      try { c = JSON.parse(ev.data) } catch { return }
+      if (c.status === 'claimed') onStage?.('claimed')
+      if (final(c)) stop(c)
+    })
+    es.addEventListener('timeout', () => stop(undefined))
+    es.onerror = () => stop(null)
+  })
+  let pushed
+  do { pushed = await once() } while (pushed === undefined && Date.now() < limit)
+  if (pushed) return pushed
+  if (pushed === null) {
+    let tries = 0
+    while (Date.now() < limit) {
+      await new Promise((r) => setTimeout(r, tries++ < 12 ? 500 : 1500))
+      const body = await client.api('hub/skill-commands')
+      const c = (body.commands || []).find((x) => x.id === queued.id)
+      if (c && c.status === 'claimed') onStage?.('claimed')
+      if (final(c)) return c
+    }
+  }
+  throw new Error('Mesin target belum menjawab. Pastikan pengelolaan skill aktif di sana.')
+}
+
 export function useSkillApi(agentId, peerId) {
   const { client } = useDash()
-  // Queue one command and wait for the target machine to answer.
   return useCallback(async (op, skill, content, { wait = true, onStage, timeoutMs = 60000 } = {}) => {
     onStage?.('send')
     const queued = await client.post('hub/skills', { peerId: peerId || '', agentId, op, skill, content: content || '' })
     if (!wait) return queued
-    onStage?.('pending')
-    const final = (c) => c && (c.status === 'done' || c.status === 'failed' || c.status === 'expired')
-    const limit = Date.now() + timeoutMs
-    // Server-sent events: the Hub pushes each status change, so nothing polls.
-    const once = () => new Promise((resolve) => {
-      if (typeof EventSource === 'undefined') { resolve(null); return }
-      const es = new EventSource('/api/hub/skills/' + encodeURIComponent(queued.id) + '/events')
-      const stop = (v) => { clearTimeout(timer); es.close(); resolve(v) }
-      const timer = setTimeout(() => stop(undefined), Math.max(0, limit - Date.now()))
-      es.addEventListener('status', (ev) => {
-        let c
-        try { c = JSON.parse(ev.data) } catch { return }
-        if (c.status === 'claimed') onStage?.('claimed')
-        if (final(c)) stop(c)
-      })
-      es.addEventListener('timeout', () => stop(undefined))
-      es.onerror = () => stop(null) // stream unavailable: fall back to polling
-    })
-    let pushed
-    // The Hub ends each stream after 2 minutes; reconnect until the deadline (long installs).
-    do { pushed = await once() } while (pushed === undefined && Date.now() < limit)
-    if (pushed) return pushed
-    if (pushed === null) {
-      let tries = 0
-      while (Date.now() < limit) {
-        await new Promise((r) => setTimeout(r, tries++ < 12 ? 500 : 1500))
-        const body = await client.api('hub/skill-commands')
-        const c = (body.commands || []).find((x) => x.id === queued.id)
-        if (c && c.status === 'claimed') onStage?.('claimed')
-        if (final(c)) return c
-      }
-    }
-    throw new Error('Mesin target belum menjawab. Pastikan pengelolaan skill aktif di sana.')
+    return watchSkillCommand(client, queued, { onStage, timeoutMs })
   }, [client, agentId, peerId])
 }
 
@@ -111,8 +114,28 @@ function LoadState({ what, loading, options, note, onReload }) {
       <span className="pending load-state"><span className="spin" />Memuat {what} dari mesin… {secs} dtk{secs >= 8 ? ' (pemuatan pertama bisa lebih lama)' : ''}</span>
     )
   }
-  if (note) return <span className="note err load-state">Gagal memuat {what}: {note}{onReload ? <> <button type="button" className="ghost" onClick={onReload}>Muat ulang</button></> : null}</span>
+  if (note) return <span className="note err load-state" role="alert">Gagal memuat {what}: {note}{onReload ? <> <button type="button" className="ghost" onClick={onReload}>Muat ulang</button></> : null}</span>
   return <span className="note load-state">{options.length} {what} tersedia{onReload ? <> · <button type="button" className="ghost" onClick={onReload}>Muat ulang</button></> : null}</span>
+}
+
+function WaitLine({ active, stage, label }) {
+  const secs = useElapsed(active)
+  if (!active) return null
+  return (
+    <p className="pending" role="status">
+      <span className="spin" aria-hidden="true" />
+      <span>{label} · {STATUS_ID[stage] || 'mengirim'} · {secs} dtk</span>
+    </p>
+  )
+}
+
+function FailedLoad({ children, onRetry }) {
+  return (
+    <div className="load-fail" role="alert">
+      <p className="note err">{children}</p>
+      {onRetry ? <button type="button" className="ghost" onClick={onRetry}>Muat ulang</button> : null}
+    </div>
+  )
 }
 
 function Pick({ field, value, options, loading, disabled, onChange }) {
@@ -203,17 +226,97 @@ function ChainEditor({ value, providers, loadModels, disabled, onChange, onInsta
   )
 }
 
-function ConfigView({ agentId, peerId, canManage, onBack, initialTab, onChannels }) {
+function ModelAccounts({ providers, oauth, current }) {
+  const options = providers.options || []
+  const known = options.some((o) => o.connected !== undefined)
+  if (providers.loading) return <p className="note">Memeriksa akun penyedia…</p>
+  if (!known && oauth.length === 0) return null
+  const signed = options.filter((o) => o.connected)
+  const waiting = oauth.filter((o) => !options.some((p) => p.connected && (p.id === o.id || p.id === o.id.replace(/-oauth$/, '') || o.id === p.id + '-oauth')))
+  return (
+    <div className="field">
+      <span>Akun model</span>
+      <p className="note">Ini dibaca dari mesin, bukan dari layar login. Muat ulang tetap menampilkan akun yang benar-benar tersimpan.</p>
+      {current ? <p className="note">Penyedia yang dipilih di formulir: <b>{current}</b>{options.some((o) => o.id === current && o.connected) ? ' · sudah masuk' : known ? ' · belum tercatat sebagai akun tersambung' : ''}.</p> : null}
+      {signed.length === 0 && waiting.length === 0 ? <p className="note">Belum ada akun penyedia yang tersimpan.</p> : (
+        <ul className="list">
+          {signed.map((o) => <li key={o.id} className="row"><span><strong>{o.name || o.id}</strong><small className="block">{o.id}</small></span><span className="pill ok">Sudah masuk</span></li>)}
+          {waiting.map((o) => <li key={o.id} className="row"><span><strong>{o.name || o.id}</strong><small className="block">{o.id}</small></span><span className="pill warn">Belum masuk</span></li>)}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+function ChatRouting({ data, runtime, canManage, busy, rt, setRt, changeRoute, onChannels }) {
+  const chat = data.chat || (runtime === 'openclaw' ? { kind: 'binding' } : runtime === 'hermes' ? { kind: 'allow' } : { kind: 'none' })
+  if (chat.kind === 'binding' && data.scope) {
+    return (
+      <div className="field">
+        <span>Siapa yang boleh chat dengan agent ini</span>
+        <p className="note">{chat.note || 'Tiap agent OpenClaw punya routing sendiri: channel, akun, dan nomor atau id.'}</p>
+        {(data.bindings || []).length === 0 ? <p className="note">Belum ada routing: agent ini tidak menerima pesan dari channel mana pun.</p> : (
+          <ul className="plain">{data.bindings.map((b) => (
+            <li key={b.key}><code>{b.channel}{b.accountId ? ' · akun ' + b.accountId : ''}{b.peerId ? ' · ' + b.peerKind + ' ' + b.peerId : ''}</code>
+              {canManage ? <> <button type="button" className="ghost" disabled={busy || !rt.ok} title={rt.ok ? '' : 'Centang konfirmasi di bawah dulu'} onClick={() => changeRoute(b.key, true)}>Lepas</button></> : null}</li>
+          ))}</ul>
+        )}
+        {canManage ? (
+          <>
+            <div className="row">
+              <select value={rt.channel} onChange={(e) => setRt({ ...rt, channel: e.target.value })}>
+                <option value="">{(data.channels || []).length === 0 ? '— belum ada channel terhubung —' : '— pilih channel —'}</option>
+                {(data.channels || []).map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+              <select value={rt.kind} onChange={(e) => setRt({ ...rt, kind: e.target.value })}><option value="direct">kontak (direct)</option><option value="group">grup</option><option value="channel">channel</option></select>
+              <input placeholder="nomor / id, mis. +62812…" value={rt.peer} onChange={(e) => setRt({ ...rt, peer: e.target.value.trim() })} />
+              <input placeholder="akun (opsional)" value={rt.account} onChange={(e) => setRt({ ...rt, account: e.target.value.trim() })} />
+            </div>
+            <label className="callout warn"><input type="checkbox" checked={rt.ok} onChange={(e) => setRt({ ...rt, ok: e.target.checked })} /> Saya paham routing menentukan siapa dilayani agent mana; salah ubah bisa memutus percakapan nyata. Perubahan dicatat di audit log, dan gateway mungkin perlu dimulai ulang agar berlaku.</label>
+            <div className="actions">{onChannels ? <button type="button" className="ghost" onClick={onChannels}>Hubungkan channel baru…</button> : null}<button type="button" className="primary" disabled={busy || !rt.ok || !rt.channel || (!rt.peer && !rt.account)} onClick={() => changeRoute(rt.channel + '|' + rt.account + '|' + (rt.peer ? rt.kind + ':' + rt.peer : ''), false)}>Tambah routing</button></div>
+          </>
+        ) : null}
+      </div>
+    )
+  }
+  if (chat.kind === 'allow') {
+    return (
+      <div className="field">
+        <span>Siapa yang boleh chat</span>
+        <p className="note">{chat.note || 'Daftar id ada di Channel komunikasi, pada kartu channel yang tersambung.'}</p>
+        {onChannels ? <div className="actions"><button type="button" className="ghost" onClick={onChannels}>Buka channel komunikasi</button></div> : null}
+      </div>
+    )
+  }
+  return (
+    <div className="field">
+      <span>Siapa yang boleh chat</span>
+      <p className="note">{chat.note || 'Runtime ini belum punya routing chat.'}</p>
+    </div>
+  )
+}
+
+function ConfigView({ agentId, peerId, runtime, canManage, onBack, initialTab, onTab, onChannels }) {
   const { showError, showOk } = useDash()
   const call = useSkillApi(agentId, peerId)
   const callRef = useRef(call)
   callRef.current = call
   const [tab, setTab] = useState(initialTab || 'form')
+  function pickTab(next) {
+    setTab(next)
+    if (onTab) onTab(next)
+  }
+  useEffect(() => {
+    if (initialTab) setTab((current) => (current === initialTab ? current : initialTab))
+  }, [initialTab])
   const [state, setState] = useState({ loading: true })
   const [stage, setStage] = useState('send')
   const [vals, setVals] = useState({})
   const [risk, setRisk] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [opError, setOpError] = useState('')
+  const [opStage, setOpStage] = useState('send')
+  const [rawStage, setRawStage] = useState('send')
   const [providers, setProviders] = useState({ loading: true, options: [] })
   const [prov, setProv] = useState('')
   const [models, setModels] = useState({ loading: false, options: [] })
@@ -233,6 +336,7 @@ function ConfigView({ agentId, peerId, canManage, onBack, initialTab, onChannels
 
   const load = useCallback(() => {
     setState({ loading: true })
+    setStage('send')
     callRef.current('config-get', 'config', '', { onStage: setStage }).then((r) => {
       if (r.status !== 'done') { setState({ error: r.message || 'Gagal membaca konfigurasi' }); return }
       const d = JSON.parse(r.content || '{}')
@@ -251,7 +355,7 @@ function ConfigView({ agentId, peerId, canManage, onBack, initialTab, onChannels
   useEffect(() => {
     let live = true
     setProviders((p) => ({ loading: true, options: p.options }))
-    callRef.current('config-models', 'config', '').then((r) => {
+    callRef.current('config-models', 'config', '', { timeoutMs: 90000 }).then((r) => {
       if (!live) return
       setProviders({ loading: false, options: r.status === 'done' ? (JSON.parse(r.content || '{}').options || []) : [], note: r.status === 'done' ? '' : r.message || 'gagal' })
     }).catch((e) => live && setProviders({ loading: false, options: [], note: errText(e) }))
@@ -265,7 +369,7 @@ function ConfigView({ agentId, peerId, canManage, onBack, initialTab, onChannels
     if (hit) { setModels({ loading: false, options: hit }); return undefined }
     let live = true
     setModels({ loading: true, options: [] })
-    callRef.current('config-models', 'config', JSON.stringify({ provider: key })).then((r) => {
+    callRef.current('config-models', 'config', JSON.stringify({ provider: key }), { timeoutMs: 90000 }).then((r) => {
       if (!live) return
       if (r.status !== 'done') { setModels({ loading: false, options: [], note: r.message || 'gagal' }); return }
       const o = JSON.parse(r.content || '{}').options || []
@@ -278,7 +382,7 @@ function ConfigView({ agentId, peerId, canManage, onBack, initialTab, onChannels
   const loadModels = useCallback((key) => {
     const hit = modelCache.current.get(key)
     if (hit) return Promise.resolve(hit)
-    return callRef.current('config-models', 'config', JSON.stringify({ provider: key })).then((r) => {
+    return callRef.current('config-models', 'config', JSON.stringify({ provider: key }), { timeoutMs: 90000 }).then((r) => {
       if (r.status !== 'done') throw new Error(r.message || 'gagal')
       const o = JSON.parse(r.content || '{}').options || []
       modelCache.current.set(key, o)
@@ -288,7 +392,8 @@ function ConfigView({ agentId, peerId, canManage, onBack, initialTab, onChannels
 
   const loadRaw = useCallback(() => {
     setRaw({ loading: true })
-    callRef.current('config-raw-get', 'config', '').then((r) => {
+    setRawStage('send')
+    callRef.current('config-raw-get', 'config', '', { onStage: setRawStage }).then((r) => {
       if (r.status !== 'done') { setRaw({ error: r.message || 'Gagal membaca file' }); return }
       setRawText(r.content || ''); setRawOk(false); setRaw({ ok: true, original: r.content || '' })
     }).catch((e) => setRaw({ error: e && e.message ? e.message : String(e) }))
@@ -323,59 +428,77 @@ function ConfigView({ agentId, peerId, canManage, onBack, initialTab, onChannels
 
   async function save() {
     setBusy(true)
+    setOpError('')
+    setOpStage('send')
     try {
-      const r = await call('config-put', 'config', JSON.stringify(patch))
+      const r = await call('config-put', 'config', JSON.stringify(patch), { onStage: setOpStage })
       if (r.status !== 'done') throw new Error(r.message || 'Gagal menyimpan konfigurasi')
       showOk('Konfigurasi disimpan (' + r.message + ').')
       load()
     } catch (e) {
-      showError(e && e.message ? e.message : String(e))
+      const msg = e && e.message ? e.message : String(e)
+      setOpError(msg)
+      showError(msg)
     } finally { setBusy(false) }
   }
   async function changeRoute(key, remove) {
     setBusy(true)
+    setOpError('')
+    setOpStage('send')
     try {
-      const r = await call('config-put', 'config', JSON.stringify({ [remove ? 'bindRemove' : 'bindAdd']: key, confirmRisk: true }))
+      const r = await call('config-put', 'config', JSON.stringify({ [remove ? 'bindRemove' : 'bindAdd']: key, confirmRisk: true }), { onStage: setOpStage })
       if (r.status !== 'done') throw new Error(r.message || 'Gagal mengubah routing')
       showOk(remove ? 'Routing dilepas.' : 'Routing ditambahkan.')
       setRt({ channel: '', account: '', kind: 'direct', peer: '', ok: false })
       load()
     } catch (e) {
-      showError(e && e.message ? e.message : String(e))
+      const msg = e && e.message ? e.message : String(e)
+      setOpError(msg)
+      showError(msg)
     } finally { setBusy(false) }
   }
   async function saveRaw() {
     setBusy(true)
+    setOpError('')
+    setOpStage('send')
     try {
-      const r = await call('config-raw-put', 'config', rawText)
+      const r = await call('config-raw-put', 'config', rawText, { onStage: setOpStage })
       if (r.status !== 'done') throw new Error(r.message || 'Gagal menyimpan file')
       showOk('File konfigurasi disimpan (' + r.message + ').')
       setRaw({}); load()
     } catch (e) {
-      showError(e && e.message ? e.message : String(e))
+      const msg = e && e.message ? e.message : String(e)
+      setOpError(msg)
+      showError(msg)
     } finally { setBusy(false) }
   }
   async function installModel() {
     setBusy(true)
+    setOpError('')
+    setOpStage('send')
     try {
-      const k = await call('secret-key', 'config', '')
+      const k = await call('secret-key', 'config', '', { onStage: setOpStage })
       if (k.status !== 'done') throw new Error(k.message || 'Mesin tidak mengembalikan kunci enkripsi')
       const info = JSON.parse(k.content || '{}')
       setFp(info.fingerprint || '')
-      const r = await call('model-install', 'config', JSON.stringify({ provider: inst.provider.trim(), label: inst.label.trim(), apiKey: inst.key, publicKey: info.publicKey }))
+      const r = await call('model-install', 'config', JSON.stringify({ provider: inst.provider.trim(), label: inst.label.trim(), apiKey: inst.key, publicKey: info.publicKey }), { onStage: setOpStage })
       if (r.status !== 'done') throw new Error(r.message || 'Gagal memasang model')
       setInst({ provider: '', label: '', key: '' })
       showOk('Kunci terpasang: ' + r.message)
     } catch (e) {
-      showError(e && e.message ? e.message : String(e))
+      const msg = e && e.message ? e.message : String(e)
+      setOpError(msg)
+      showError(msg)
     } finally { setBusy(false); setInst((p) => ({ ...p, key: '' })) }
   }
   const oauthList = state.data && state.data.oauth ? state.data.oauth : []
   const loginProvider = oauthList.length > 0 ? loginProv : inst.provider.trim()
   async function startLogin() {
     setBusy(true)
+    setOpError('')
+    setOpStage('send')
     try {
-      const r = await call('model-login', 'config', JSON.stringify({ provider: loginProvider, ...(inst.label.trim() ? { label: inst.label.trim() } : {}) }))
+      const r = await call('model-login', 'config', JSON.stringify({ provider: loginProvider, ...(inst.label.trim() ? { label: inst.label.trim() } : {}) }), { onStage: setOpStage })
       if (r.status !== 'done') throw new Error(r.message || 'Gagal memulai login')
       let d = JSON.parse(r.content || '{}')
       setLogin(d)
@@ -383,27 +506,33 @@ function ConfigView({ agentId, peerId, canManage, onBack, initialTab, onChannels
       const until = Date.now() + 10 * 60 * 1000
       while (loginLive.current && d.status === 'waiting' && Date.now() < until) {
         await new Promise((ok) => setTimeout(ok, 4000))
-        const p = await call('model-login', 'config', JSON.stringify({ loginId: d.loginId }))
+        const p = await call('model-login', 'config', JSON.stringify({ loginId: d.loginId }), { onStage: setOpStage })
         if (p.status !== 'done') throw new Error(p.message || 'Gagal memeriksa login')
         d = JSON.parse(p.content || '{}')
         if (loginLive.current) setLogin(d)
       }
-      if (d.status === 'done') showOk(d.message)
+      if (d.status === 'done') { showOk(d.message); reloadLists() }
       else if (d.status === 'failed') showError(d.message)
     } catch (e) {
       setLogin(null)
-      showError(e && e.message ? e.message : String(e))
+      const msg = e && e.message ? e.message : String(e)
+      setOpError(msg)
+      showError(msg)
     } finally { setBusy(false) }
   }
   async function sendLoginCode() {
     setBusy(true)
+    setOpError('')
+    setOpStage('send')
     try {
-      const r = await call('model-login', 'config', JSON.stringify({ loginId: login.loginId, code: loginCode.trim() }))
+      const r = await call('model-login', 'config', JSON.stringify({ loginId: login.loginId, code: loginCode.trim() }), { onStage: setOpStage })
       if (r.status !== 'done') throw new Error(r.message || 'Kode ditolak')
       setLoginCode('')
       setLogin(JSON.parse(r.content || '{}'))
     } catch (e) {
-      showError(e && e.message ? e.message : String(e))
+      const msg = e && e.message ? e.message : String(e)
+      setOpError(msg)
+      showError(msg)
     } finally { setBusy(false) }
   }
   const rawDirty = raw.ok && rawText !== raw.original
@@ -413,13 +542,17 @@ function ConfigView({ agentId, peerId, canManage, onBack, initialTab, onChannels
     <Modal title={'Konfigurasi · ' + agentId} onClose={onBack} busy={busy} wide>
       <div className="stack">
         <div className="md-bar">
-          <span className="tabs"><button type="button" className={tab === 'form' ? 'primary' : 'ghost'} onClick={() => setTab('form')}>Formulir</button><button type="button" className={tab === 'raw' ? 'primary' : 'ghost'} onClick={() => setTab('raw')}>File lengkap</button><button type="button" className={tab === 'install' ? 'primary' : 'ghost'} onClick={() => setTab('install')}>Pasang model</button></span>
+          <span className="tabs"><button type="button" className={tab === 'form' ? 'primary' : 'ghost'} onClick={() => pickTab('form')}>Formulir</button><button type="button" className={tab === 'route' ? 'primary' : 'ghost'} onClick={() => pickTab('route')}>Routing</button><button type="button" className={tab === 'raw' ? 'primary' : 'ghost'} onClick={() => pickTab('raw')}>File lengkap</button><button type="button" className={tab === 'install' ? 'primary' : 'ghost'} onClick={() => pickTab('install')}>Pasang model</button></span>
         </div>
-        {state.loading ? <p className="note">Membaca konfigurasi dari mesin… ({STATUS_ID[stage] || stage})</p> : null}
-        {state.error ? <p className="note err">{state.error}</p> : null}
+        {state.loading ? <SkillProgress stage={stage} steps={CONFIG_STEPS} /> : null}
+        {state.error ? <FailedLoad onRetry={load}>{state.error}</FailedLoad> : null}
+        {opError ? <FailedLoad>{opError}</FailedLoad> : null}
+        {busy ? <WaitLine active={busy} stage={opStage} label="Menunggu mesin target" /> : null}
         {tab === 'form' && state.data ? (
           <>
             <p className="note">File: {state.data.file}{state.data.exists ? '' : ' (belum ada, akan dibuat)'} · cadangan otomatis sebelum menulis. Pengaturan lain ada di tab “File lengkap”.</p>
+            <ModelAccounts providers={providers} oauth={state.data.oauth || []} current={vals.provider || ''} />
+            <p className="note">Yang sedang dipakai: {fields.filter((f) => vals[f.key]).slice(0, 6).map((f) => f.label + ': ' + String(vals[f.key]).slice(0, 80)).join(' · ') || 'belum ada nilai tersimpan'}.</p>
             {!hasProvField && providers.options.length > 1 ? (
               <label className="field"><span>Penyedia model (untuk memfilter daftar)</span>
                 <select value={prov} onChange={(e) => setProv(e.target.value)}>
@@ -431,7 +564,7 @@ function ConfigView({ agentId, peerId, canManage, onBack, initialTab, onChannels
             {fields.map((f) => f.type === 'chain' ? (
               <div key={f.key} className="field">
                 <span>{f.label}</span>
-                <ChainEditor value={vals[f.key] || ''} providers={providers} loadModels={loadModels} disabled={!canManage} onChange={(v) => set(f.key, v)} onInstall={() => setTab('install')} />
+                <ChainEditor value={vals[f.key] || ''} providers={providers} loadModels={loadModels} disabled={!canManage} onChange={(v) => set(f.key, v)} onInstall={() => pickTab('install')} />
               </div>
             ) : (
               <label key={f.key} className="field">
@@ -451,32 +584,6 @@ function ConfigView({ agentId, peerId, canManage, onBack, initialTab, onChannels
                 )}
               </label>
             ))}
-            {state.data.scope ? (
-              <div className="field">
-                <span>Routing (siapa yang dilayani agent ini)</span>
-                {(state.data.bindings || []).length === 0 ? <p className="note">Belum ada routing: agent ini tidak menerima pesan dari channel mana pun.</p> : (
-                  <ul className="plain">{state.data.bindings.map((b) => (
-                    <li key={b.key}><code>{b.channel}{b.accountId ? ' · akun ' + b.accountId : ''}{b.peerId ? ' · ' + b.peerKind + ' ' + b.peerId : ''}</code>
-                      {canManage ? <> <button type="button" className="ghost" disabled={busy || !rt.ok} title={rt.ok ? '' : 'Centang konfirmasi di bawah dulu'} onClick={() => changeRoute(b.key, true)}>Lepas</button></> : null}</li>
-                  ))}</ul>
-                )}
-                {canManage ? (
-                  <>
-                    <div className="row">
-                      <select value={rt.channel} onChange={(e) => setRt({ ...rt, channel: e.target.value })}>
-                        <option value="">{(state.data.channels || []).length === 0 ? '— belum ada channel terhubung —' : '— pilih channel —'}</option>
-                        {(state.data.channels || []).map((c) => <option key={c} value={c}>{c}</option>)}
-                      </select>
-                      <select value={rt.kind} onChange={(e) => setRt({ ...rt, kind: e.target.value })}><option value="direct">kontak (direct)</option><option value="group">grup</option><option value="channel">channel</option></select>
-                      <input placeholder="nomor / id, mis. +62812…" value={rt.peer} onChange={(e) => setRt({ ...rt, peer: e.target.value.trim() })} />
-                      <input placeholder="akun (opsional)" value={rt.account} onChange={(e) => setRt({ ...rt, account: e.target.value.trim() })} />
-                    </div>
-                    <label className="callout warn"><input type="checkbox" checked={rt.ok} onChange={(e) => setRt({ ...rt, ok: e.target.checked })} /> Saya paham routing menentukan siapa dilayani agent mana; salah ubah bisa memutus percakapan nyata. Perubahan dicatat di audit log, dan gateway mungkin perlu dimulai ulang agar berlaku.</label>
-                    <div className="actions">{onChannels ? <button type="button" className="ghost" onClick={onChannels}>Hubungkan channel baru…</button> : null}<button type="button" className="primary" disabled={busy || !rt.ok || !rt.channel || (!rt.peer && !rt.account)} onClick={() => changeRoute(rt.channel + '|' + rt.account + '|' + (rt.peer ? rt.kind + ':' + rt.peer : ''), false)}>Tambah routing</button></div>
-                  </>
-                ) : null}
-              </div>
-            ) : null}
             {risky ? <label className="callout warn"><input type="checkbox" checked={risk} onChange={(e) => setRisk(e.target.checked)} /> Saya paham nilai bertanda ⚠ mematikan kontrol keamanan agent ini dan perubahan ini dicatat di audit log.</label> : null}
             <div className="actions">
               <button type="button" className="ghost" onClick={onBack}>Kembali</button>
@@ -484,9 +591,13 @@ function ConfigView({ agentId, peerId, canManage, onBack, initialTab, onChannels
             </div>
           </>
         ) : null}
+        {tab === 'route' && state.data ? (
+          <ChatRouting data={state.data} runtime={runtime} canManage={canManage} busy={busy} rt={rt} setRt={setRt} changeRoute={changeRoute} onChannels={onChannels} />
+        ) : null}
         {tab === 'install' ? (
           <>
             <p className="note">Kunci API dienkripsi di dashboard dengan kunci publik mesin target; Hub dan database hanya melihat teks sandi. Kunci ditulis ke penyimpanan kredensial agent dan tidak akan ditampilkan lagi. Atau masuk dengan akun penyedia (OAuth) tanpa kunci. Kunci: Hermes, Codex, OpenClaw. Login OAuth: Hermes, Codex, Claude, OpenClaw.{fp ? ' Sidik jari kunci mesin: ' + fp : ''}</p>
+            <ModelAccounts providers={providers} oauth={oauthList} current={inst.provider.trim()} />
             <label>Penyedia
               <input list="inst-providers" value={inst.provider} disabled={!canManage || busy} placeholder="mis. openrouter" onChange={(e) => setInst((p) => ({ ...p, provider: e.target.value }))} />
               <datalist id="inst-providers">{providers.options.map((o) => <option key={o.id} value={o.id} />)}</datalist>
@@ -518,12 +629,16 @@ function ConfigView({ agentId, peerId, canManage, onBack, initialTab, onChannels
                   <>
                     <p>Buka alamat ini di browser Anda, lalu setujui akses{login.code ? <> dengan kode <b>{login.code}</b></> : null}:</p>
                     <p><a href={login.url} target="_blank" rel="noopener noreferrer">{login.url}</a></p>
-                    {login.needsCode ? (
-                      <p className="note">Jika browser menampilkan kode setelah Anda menyetujui, tempel di sini:{' '}
-                        <input type="text" autoComplete="off" spellCheck={false} value={loginCode} disabled={busy} onChange={(e) => setLoginCode(e.target.value)} />{' '}
-                        <button type="button" className="primary" disabled={busy || loginCode.trim().length < 4} onClick={sendLoginCode}>Kirim kode</button>
+                    {login.needsCode || login.hint === 'callback' || login.hint === 'code' ? (
+                      <p className="note">{login.hint === 'callback' || login.needsCode
+                        ? 'Jika browser gagal membuka 127.0.0.1, atau halaman menampilkan kode, tempel URL lengkap dari bilah alamat atau kode itu di sini. Ini berlaku untuk Claude subscription dan login model lain yang callback-nya ada di mesin agent.'
+                        : 'Tempel kode yang ditampilkan halaman penyedia.'}{' '}
+                        <input type="text" autoComplete="off" spellCheck={false} placeholder={login.hint === 'code' && login.hint !== 'callback' ? 'kode dari halaman' : 'http://127.0.0.1:…/callback?code=… atau kode'} value={loginCode} disabled={busy} onChange={(e) => setLoginCode(e.target.value)} />{' '}
+                        <button type="button" className="primary" disabled={busy || loginCode.trim().length < 4} onClick={sendLoginCode}>Kirim</button>
                       </p>
                     ) : null}
+                    {login.hint === 'client' ? <p className="note">Penyedia ini tidak mendaftarkan aplikasi OAuth sendiri. Buat OAuth App-nya, atau gunakan kunci API di atas.</p> : null}
+                    {login.hint === 'token' ? <p className="note">Penyedia ini meminta token atau kunci. Isi kolom kunci API di atas, bukan login browser.</p> : null}
                     <p className="note">Menunggu persetujuan… halaman ini memeriksa otomatis. Token disimpan langsung oleh agent di mesin target, tidak lewat dashboard.</p>
                   </>
                 ) : <p>{login.message}</p>}
@@ -533,8 +648,8 @@ function ConfigView({ agentId, peerId, canManage, onBack, initialTab, onChannels
         ) : null}
         {tab === 'raw' ? (
           <>
-            {raw.loading ? <p className="note">Membaca file dari mesin…</p> : null}
-            {raw.error ? <p className="note err">{raw.error}</p> : null}
+            {raw.loading ? <SkillProgress stage={rawStage} steps={RAW_STEPS} /> : null}
+            {raw.error ? <FailedLoad onRetry={loadRaw}>{raw.error}</FailedLoad> : null}
             {raw.ok ? (
               <>
                 <p className="note">Seluruh isi file. Nilai rahasia (kunci API, token) disembunyikan sebagai <code>__KEPT_SECRET_n__</code>; biarkan apa adanya agar tetap tersimpan, atau timpa dengan nilai baru. Sintaks diperiksa dan cadangan dibuat sebelum menulis.</p>
@@ -631,6 +746,8 @@ function Editor({ agentId, peerId, runtime, initial, onBack, onSaved }) {
 }
 
 const STEPS = [['send', 'Mengirim perintah ke Hub'], ['pending', 'Menunggu mesin target'], ['claimed', 'Membaca isi skill'], ['done', 'Menyiapkan tampilan']]
+const CONFIG_STEPS = [['send', 'Mengirim permintaan ke Hub'], ['pending', 'Menunggu mesin target'], ['claimed', 'Membaca konfigurasi di mesin'], ['done', 'Menyiapkan formulir']]
+const RAW_STEPS = [['send', 'Mengirim permintaan ke Hub'], ['pending', 'Menunggu mesin target'], ['claimed', 'Membaca file di mesin'], ['done', 'Menyiapkan editor']]
 
 // Real stages of the request (no byte count exists: the body arrives in one piece).
 function SkillProgress({ stage, steps = STEPS }) {
@@ -660,16 +777,19 @@ function Viewer({ agentId, peerId, skill, canManage, onBack, onEdit, onDeleted }
   const [stage, setStage] = useState('send')
   const [tab, setTab] = useState('preview')
   const [busy, setBusy] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   const callRef = useRef(call)
   callRef.current = call
   useEffect(() => {
     let live = true
+    setState({ loading: true })
+    setStage('send')
     callRef.current('get', skill.name, '', { onStage: (x) => live && setStage(x) }).then((r) => {
       if (!live) return
       setState(r.status === 'done' ? { content: r.content || '' } : { error: r.message || 'Gagal membaca skill' })
     }).catch((error) => live && setState({ error: error.message }))
     return () => { live = false }
-  }, [skill.name])
+  }, [skill.name, attempt])
   async function remove() {
     setBusy(true)
     try {
@@ -687,7 +807,7 @@ function Viewer({ agentId, peerId, skill, canManage, onBack, onEdit, onDeleted }
     <Modal title={skill.name} onClose={onBack} busy={busy} wide>
       <div className="stack">
         {state.loading ? <SkillProgress stage={stage} /> : null}
-        {state.error ? <p className="note bad">{state.error}</p> : null}
+        {state.error ? <FailedLoad onRetry={() => setAttempt((n) => n + 1)}>{state.error}</FailedLoad> : null}
         {state.content !== undefined ? (
           <>
             <div className="tabs">
@@ -710,6 +830,7 @@ function Viewer({ agentId, peerId, skill, canManage, onBack, onEdit, onDeleted }
 }
 
 const SCAN_STEPS = [['send', 'Mengirim perintah ke Hub'], ['pending', 'Menunggu mesin target'], ['claimed', 'Mengunduh dan memindai sumber'], ['done', 'Menyiapkan daftar']]
+const INSTALL_STEPS = [['send', 'Mengirim perintah ke Hub'], ['pending', 'Menunggu mesin target'], ['claimed', 'Memasang di mesin target'], ['done', 'Selesai']]
 
 // Guess a skill folder name from a title or path.
 function slug(x) {
@@ -731,7 +852,7 @@ function fmtBytes(n) {
 
 // Pasang dari URL: (1) sumber, (2) pilih skill yang ada di dalamnya, (3) pasang satu per satu.
 function InstallView({ agentId, peerId, runtime, installed, onBack, onInstalled }) {
-  const { showError } = useDash()
+  const { client } = useDash()
   const call = useSkillApi(agentId, peerId)
   const [step, setStep] = useState('source') // source | scanning | pick | installing | result
   const [source, setSource] = useState('')
@@ -741,14 +862,16 @@ function InstallView({ agentId, peerId, runtime, installed, onBack, onInstalled 
   const [filter, setFilter] = useState('')
   const [aware, setAware] = useState(false)
   const [results, setResults] = useState([]) // { path, name, state, message }
+  const [scanError, setScanError] = useState('')
   const src = source.trim().replace(/#.*$/, '')
   const srcOk = /^(https?:\/\/|npm:)\S{3,}$/.test(src) && src.length <= 1900
 
   async function scan() {
+    setScanError('')
     setStep('scanning'); setStage('send')
     try {
       const c = await call('inspect', 'scan', src, { onStage: setStage, timeoutMs: 15 * 60000 })
-      if (c.status !== 'done') { showError('Gagal memindai: ' + (c.message || STATUS_ID[c.status] || c.status)); setStep('source'); return }
+      if (c.status !== 'done') { setScanError(c.message || STATUS_ID[c.status] || c.status); setStep('source'); return }
       const data = JSON.parse(c.content || '{}')
       const list = data.skills || []
       const only = list.length === 1
@@ -758,7 +881,7 @@ function InstallView({ agentId, peerId, runtime, installed, onBack, onInstalled 
         next[sk.path] = { on: only && !installed.has(base), name: base }
       }
       setFound(data); setPicked(next); setStep('pick')
-    } catch (e) { showError(e && e.message ? e.message : String(e)); setStep('source') }
+    } catch (e) { setScanError(e && e.message ? e.message : String(e)); setStep('source') }
   }
 
   const skills = found ? found.skills : []
@@ -777,13 +900,26 @@ function InstallView({ agentId, peerId, runtime, installed, onBack, onInstalled 
 
   async function install() {
     const todo = chosen.map((sk) => ({ path: sk.path, name: picked[sk.path].name, state: 'wait', message: '' }))
-    setResults(todo); setStep('installing')
+    setResults(todo); setStep('installing'); setStage('send')
+    const queued = []
+    for (let i = 0; i < todo.length; i++) {
+      const link = todo[i].path ? src + '#path=' + encodeURI(todo[i].path) : src
+      try {
+        queued.push(await call('install', todo[i].name, link, { wait: false }))
+      } catch (e) {
+        todo[i].state = 'fail'
+        todo[i].message = e && e.message ? e.message : String(e)
+        queued.push(null)
+      }
+    }
+    setResults([...todo])
     let okCount = 0
     for (let i = 0; i < todo.length; i++) {
-      todo[i].state = 'run'; setResults([...todo])
+      if (!queued[i]) continue
+      todo[i].state = 'run'
+      setResults([...todo])
       try {
-        const link = todo[i].path ? src + '#path=' + encodeURI(todo[i].path) : src
-        const c = await call('install', todo[i].name, link, { timeoutMs: 15 * 60000 })
+        const c = await watchSkillCommand(client, queued[i], { onStage: setStage, timeoutMs: 15 * 60000 })
         todo[i].state = c.status === 'done' ? 'ok' : 'fail'
         todo[i].message = c.message || STATUS_ID[c.status] || ''
         if (c.status === 'done') okCount++
@@ -809,6 +945,7 @@ function InstallView({ agentId, peerId, runtime, installed, onBack, onInstalled 
     return (
       <Modal title={done ? 'Hasil pemasangan' : 'Memasang skill…'} onClose={done ? onBack : () => {}} busy={!done} wide>
         <div className="stack">
+          {done ? null : <SkillProgress stage={stage} steps={INSTALL_STEPS} />}
           <ul className="list install-results">
             {results.map((r) => (
               <li key={r.path || r.name} className={'row res-' + r.state}>
@@ -929,6 +1066,7 @@ function InstallView({ agentId, peerId, runtime, installed, onBack, onInstalled 
           <input value={source} placeholder="https://github.com/pemilik/repo  ·  npm:nama-paket  ·  https://…/skill.tgz  ·  https://…/SKILL.md" onChange={(e) => setSource(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && srcOk) scan() }} />
         </label>
+        {scanError ? <FailedLoad onRetry={scan}>{scanError}</FailedLoad> : null}
         <ul className="note src-help">
           <li>Repo GitHub (semua skill di dalamnya) atau folder: <code>…/tree/main/skills</code></li>
           <li>Paket npm: <code>npm:nama-paket@versi</code></li>
@@ -1016,6 +1154,7 @@ function AgentAdminView({ mode, agentId, peerId, runtime, onBack, onDone, onInst
   return (
     <Modal title={title} onClose={onBack} busy={busy}>
       <div className="stack">
+        {busy ? <WaitLine active={busy} stage={stage} label="Menunggu mesin target" /> : null}
         {runtime === 'hermes' && mode === 'add' ? (
           <>
             <p className="note">Membuat profil Hermes baru lewat <code>hermes profile create</code>: konfigurasi, kunci, dan skill sendiri. Menjadi agent terpisah di Hub butuh gateway dan peer sendiri; sampai itu dipasang, profil ini bisa dipilih sebagai target di "Tools &amp; plugin".</p>
@@ -1082,9 +1221,19 @@ function AgentAdminView({ mode, agentId, peerId, runtime, onBack, onDone, onInst
   )
 }
 
-export function SkillsModal({ title, runtime, skills, agentId, peerId, canManage, runtimeLabel, onClose, onChanged }) {
+export function SkillsModal({ title, runtime, skills, agentId, peerId, canManage, runtimeLabel, onClose, onChanged, view, onView }) {
   const { client } = useDash()
-  const [view, setView] = useState({ kind: 'list' })
+  const current = view || { kind: 'list' }
+  const [local, setLocal] = useState(null)
+  useEffect(() => { setLocal(null) }, [current.kind, current.tab, current.mode, agentId, peerId])
+  const screen = local || current
+  function open(next) {
+    if (next.kind === 'view' || next.kind === 'edit') setLocal(next)
+    else {
+      setLocal(null)
+      if (onView) onView(next)
+    }
+  }
   const [recent, setRecent] = useState([])
   const [filter, setFilter] = useState('')
   const loadRecent = useCallback(() => {
@@ -1093,22 +1242,22 @@ export function SkillsModal({ title, runtime, skills, agentId, peerId, canManage
       setRecent((b.commands || []).filter((c) => c.op !== 'get' && c.op !== 'inspect' && c.op !== 'config-get' && c.op !== 'config-models' && c.op !== 'config-raw-get' && c.op !== 'ext-get' && c.op !== 'secret-key' && c.agentId === agentId && (c.peerId || '') === (peerId || '')).slice(0, 5))
     }).catch(() => {})
   }, [client, canManage, agentId, peerId])
-  useEffect(() => { loadRecent() }, [loadRecent, view.kind])
+  useEffect(() => { loadRecent() }, [loadRecent, current.kind])
 
-  const list = () => setView({ kind: 'list' })
+  const list = () => open({ kind: 'list' })
   const changed = () => { onChanged && onChanged(); loadRecent() }
-  if (view.kind === 'edit') {
-    return <Editor agentId={agentId} peerId={peerId} runtime={runtime} initial={view.initial} onBack={list} onSaved={() => { changed(); list() }} />
+  if (screen.kind === 'edit') {
+    return <Editor agentId={agentId} peerId={peerId} runtime={runtime} initial={screen.initial} onBack={list} onSaved={() => { changed(); list() }} />
   }
-  if (view.kind === 'agent') return <AgentAdminView mode={view.mode} agentId={agentId} peerId={peerId} runtime={runtime} onInstall={() => setView({ kind: 'config', tab: 'install' })} onBack={list} onDone={(op) => { onChanged && onChanged(); if (op === 'agent-delete') onClose(); else list() }} />
-  if (view.kind === 'config') return <ConfigView agentId={agentId} peerId={peerId} canManage={canManage} initialTab={view.tab} onChannels={() => setView({ kind: 'ext', tab: 'channel' })} onBack={list} />
-  if (view.kind === 'ext') return <ExtView agentId={agentId} peerId={peerId} runtime={runtime} canManage={canManage} initialTab={view.tab} onBack={list} />
-  if (view.kind === 'install') {
+  if (screen.kind === 'agent') return <AgentAdminView mode={screen.mode} agentId={agentId} peerId={peerId} runtime={runtime} onInstall={() => open({ kind: 'config', tab: 'install' })} onBack={list} onDone={(op) => { onChanged && onChanged(); if (op === 'agent-delete') onClose(); else list() }} />
+  if (screen.kind === 'config') return <ConfigView agentId={agentId} peerId={peerId} runtime={runtime} canManage={canManage} initialTab={screen.tab || 'form'} onTab={(next) => open({ kind: 'config', tab: next })} onChannels={() => open({ kind: 'ext', tab: 'channel' })} onBack={list} />
+  if (screen.kind === 'ext') return <ExtView agentId={agentId} peerId={peerId} runtime={runtime} canManage={canManage} initialTab={screen.tab || 'plugin'} onTab={(next) => open({ kind: 'ext', tab: next })} onBack={list} />
+  if (screen.kind === 'install') {
     return <InstallView agentId={agentId} peerId={peerId} installed={new Set((skills || []).map((x) => x.name))} runtime={runtime ? runtimeLabel(runtime) : ''} onBack={list} onInstalled={() => { changed(); list() }} />
   }
-  if (view.kind === 'view') {
-    return <Viewer agentId={agentId} peerId={peerId} skill={view.skill} canManage={canManage} onBack={list}
-      onEdit={(content) => setView({ kind: 'edit', initial: { name: view.skill.name, content } })} onDeleted={() => { changed(); list() }} />
+  if (screen.kind === 'view') {
+    return <Viewer agentId={agentId} peerId={peerId} skill={screen.skill} canManage={canManage} onBack={list}
+      onEdit={(content) => open({ kind: 'edit', initial: { name: screen.skill.name, content } })} onDeleted={() => { changed(); list() }} />
   }
   const shown = (skills || []).filter((s) => !filter || (s.name + ' ' + (s.description || '')).toLowerCase().includes(filter.toLowerCase()))
   return (
@@ -1117,13 +1266,13 @@ export function SkillsModal({ title, runtime, skills, agentId, peerId, canManage
         <p className="note">{runtime ? runtimeLabel(runtime) + ' · ' : ''}{(skills || []).length} skill{canManage ? '' : ' (hanya baca)'}</p>
         <div className="md-bar">
           {(skills || []).length > 8 ? <input value={filter} placeholder="Cari skill…" onChange={(e) => setFilter(e.target.value)} /> : <span />}
-          {canManage ? <span className="actions">{runtime === 'hermes' ? <><button type="button" className="ghost" onClick={() => setView({ kind: 'agent', mode: 'add' })}>+ Profil baru</button><button type="button" className="ghost" onClick={() => setView({ kind: 'agent', mode: 'delete' })}>Hapus profil</button></> : null}{runtime === 'openclaw' && !peerId ? <><button type="button" className="ghost" onClick={() => setView({ kind: 'agent', mode: 'add' })}>+ Agent baru</button><button type="button" className="ghost" onClick={() => setView({ kind: 'agent', mode: 'edit' })}>Ubah identitas</button><button type="button" className="ghost" onClick={() => setView({ kind: 'agent', mode: 'delete' })}>Hapus agent</button></> : null}<button type="button" className="ghost" onClick={() => setView({ kind: 'config' })}>Konfigurasi</button><button type="button" className="ghost" onClick={() => setView({ kind: 'ext' })}>Tools &amp; plugin</button><button type="button" className="ghost" onClick={() => setView({ kind: 'install' })}>Pasang dari URL</button><button type="button" className="primary" onClick={() => setView({ kind: 'edit' })}>+ Tambah skill</button></span> : null}
+          {canManage ? <span className="actions">{runtime === 'hermes' ? <><button type="button" className="ghost" onClick={() => open({ kind: 'agent', mode: 'add' })}>+ Profil baru</button><button type="button" className="ghost" onClick={() => open({ kind: 'agent', mode: 'delete' })}>Hapus profil</button></> : null}{runtime === 'openclaw' && !peerId ? <><button type="button" className="ghost" onClick={() => open({ kind: 'agent', mode: 'add' })}>+ Agent baru</button><button type="button" className="ghost" onClick={() => open({ kind: 'agent', mode: 'edit' })}>Ubah identitas</button><button type="button" className="ghost" onClick={() => open({ kind: 'agent', mode: 'delete' })}>Hapus agent</button></> : null}<button type="button" className="ghost" onClick={() => open({ kind: 'config', tab: 'form' })}>Konfigurasi</button><button type="button" className="ghost" onClick={() => open({ kind: 'ext', tab: 'plugin' })}>Tools &amp; plugin</button><button type="button" className="ghost" onClick={() => open({ kind: 'install' })}>Pasang dari URL</button><button type="button" className="primary" onClick={() => open({ kind: 'edit' })}>+ Tambah skill</button></span> : null}
         </div>
         {shown.length === 0 ? <p className="note">Tidak ada skill{filter ? ' yang cocok' : ' yang terdeteksi'}.</p> : (
           <ul className="list skill-list">
             {shown.map((s) => (
               <li key={s.name} className="row">
-                <button type="button" className="skill-open" onClick={() => setView({ kind: 'view', skill: s })} title="Lihat isi skill">
+                <button type="button" className="skill-open" onClick={() => open({ kind: 'view', skill: s })} title="Lihat isi skill">
                   <strong>{s.name}</strong>{s.description ? <small>{s.description}</small> : null}
                 </button>
               </li>

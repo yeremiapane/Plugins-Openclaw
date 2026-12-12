@@ -1,0 +1,22 @@
+# syntax=docker/dockerfile:1
+# Trial image for a Hermes peer and an OpenClaw peer.
+# The plugin is compiled and packed here. It is not installed into a home
+# directory until install-plugin.sh runs, so the install lands on the volume.
+FROM node:26-bookworm-slim
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+WORKDIR /opt/superlink
+COPY packages/openclaw-superlink/package.json packages/openclaw-superlink/package-lock.json packages/openclaw-superlink/tsconfig.json packages/openclaw-superlink/openclaw.plugin.json ./
+RUN npm ci --include=dev
+COPY packages/openclaw-superlink/src ./src
+RUN npx tsc \
+  && touch README.md \
+  && mkdir -p /opt/plugin \
+  && npm pack --pack-destination /opt/plugin \
+  && mv /opt/plugin/*.tgz /opt/plugin/openclaw-superlink.tgz
+COPY deploy/local/a2a-stub.mjs /opt/superlink-trial/a2a-stub.mjs
+COPY deploy/local/peer-entrypoint.sh /usr/local/bin/peer-entrypoint.sh
+COPY deploy/local/install-plugin.sh /usr/local/bin/install-plugin.sh
+RUN chmod 755 /usr/local/bin/peer-entrypoint.sh /usr/local/bin/install-plugin.sh
+ENTRYPOINT ["/usr/local/bin/peer-entrypoint.sh"]

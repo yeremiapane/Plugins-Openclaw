@@ -97,6 +97,19 @@ function normalizeEntry(doc: unknown, scope: string | undefined): void {
 
 const FORMAT: Record<AgentRuntime, "json" | "toml" | "yaml"> = { claude: "json", codex: "toml", hermes: "yaml", openclaw: "json" };
 
+/**
+ * How a runtime decides who may chat with an agent. Add a row when a new runtime
+ * gains chat routing; the dashboard only switches on `kind`.
+ * binding: one route per agent (OpenClaw bindings).
+ * allow: one id list per channel (Hermes .env).
+ * none: the runtime has no chat routing yet.
+ */
+export function chatPolicy(runtime: AgentRuntime): { kind: "binding" | "allow" | "none"; note: string } {
+  if (runtime === "openclaw") return { kind: "binding", note: "Tiap agent OpenClaw punya routing sendiri: channel, akun, dan nomor atau id yang boleh chat dengan agent itu." };
+  if (runtime === "hermes") return { kind: "allow", note: "Hermes mengatur siapa yang boleh chat per channel, di daftar id pada Channel komunikasi. Daftar itu milik profil yang sedang dibuka, bukan satu daftar terpisah per nama agent." };
+  return { kind: "none", note: "Runtime ini belum punya routing chat. Tambahkan kebijakannya di chatPolicy agar agent lain bisa dilayani dengan cara yang sama." };
+}
+
 /** Settings offered for a runtime (a copy; safe to expose). */
 export function configFieldsFor(runtime: AgentRuntime): ConfigField[] {
   return FIELDS[runtime].map((f) => ({ ...f }));
@@ -525,7 +538,7 @@ export async function readAgentConfig(runtime: AgentRuntime, file: string | unde
       return { key: f.key, label: f.label, type: f.type, ...(inherited === undefined || inherited === "" ? {} : { inherited }), ...(f.options ? { options: f.options } : {}), ...(f.risky ? { risky: f.risky } : {}), ...(f.pick ? { pick: f.pick } : {}), ...(f.clearable ? { clearable: true } : {}), ...(f.min !== undefined ? { min: f.min, max: f.max } : {}), ...(f.hint ? { hint: f.hint } : {}), ...(value === undefined ? {} : { value }) };
     });
     const extra = scoped && text !== undefined ? bindingInfo(text, scope!) : {};
-    return { ok: true, message: "read", content: JSON.stringify({ file: basename(file), exists: text !== undefined, format: FORMAT[runtime], oauth: OAUTH_PROVIDERS[runtime], ...(scoped ? { scope } : {}), ...extra, fields }) };
+    return { ok: true, message: "read", content: JSON.stringify({ file: basename(file), exists: text !== undefined, format: FORMAT[runtime], oauth: OAUTH_PROVIDERS[runtime], chat: chatPolicy(runtime), ...(scoped ? { scope } : {}), ...extra, fields }) };
   } catch (e) {
     return { ok: false, message: `cannot read settings: ${e instanceof Error ? e.message.slice(0, 100) : "error"}` };
   }
@@ -670,6 +683,175 @@ const PROVIDER_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const cap = (xs: Option[]): Option[] => xs.slice(0, 600);
 const byName = (a: Option, b: Option): number => a.name.localeCompare(b.name);
 
+// `openclaw models list --all` talks to the gateway. One screen used to run it
+// once per provider. Keep a successful result so the follow-up is a filter.
+const OPENCLAW_CATALOG_MS = 60_000;
+let openclawCatalog: { at: number; list: Option[] } | undefined;
+
+export function primeOpenclawCatalog(list: Array<Pick<Option, "id" | "name">>, at = Date.now()): void {
+  openclawCatalog = { at, list: list.map((x) => ({ id: x.id, name: x.name })) };
+}
+
+export function clearOpenclawCatalog(): void {
+  openclawCatalog = undefined;
+}
+
+async function openclawModelCatalog(file: string | undefined): Promise<Option[]> {
+  const now = Date.now();
+  if (openclawCatalog && now - openclawCatalog.at < OPENCLAW_CATALOG_MS) return openclawCatalog.list;
+  let list: Option[] = [];
+  try {
+    const out = JSON.parse(await runCli("openclaw", ["models", "list", "--all", "--json"], 40_000)) as { models?: Array<{ key?: string; name?: string }> };
+    list = (out.models ?? []).filter((m) => m.key).map((m) => ({ id: m.key!, name: m.name ? `${m.name} (${m.key})` : m.key! }));
+  } catch {
+    list = [];
+  }
+  if (list.length > 0) {
+    openclawCatalog = { at: now, list };
+    return list;
+  }
+  const doc = file === undefined ? undefined : (JSON.parse((await readText(file)) ?? "{}") as { agents?: { defaults?: { models?: unknown } } });
+  const ms = doc?.agents?.defaults?.models;
+  return (Array.isArray(ms) ? ms : Object.keys((ms as object) ?? {})).filter((x): x is string => typeof x === "string").map((id) => ({ id, name: id }));
+}
+
+const HERMES_CATALOG_FILE = "models_dev_cache.json";
+const MODELS_DEV_URL = "https://models.dev/api.json";
+const CATALOG_URL = /^https:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?(?:\/[^\s]*)?$/;
+const CATALOG_MAX_BYTES = 2_000_000;
+const CATALOG_HOPS = 2;
+
+/** A catalog URL the machine may download: https, no credentials, and not a local or private address. */
+export function catalogUrlAllowed(raw: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== "https:" || u.username !== "" || u.password !== "" || !CATALOG_URL.test(raw)) return false;
+  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host === "metadata.google.internal") return false;
+  return !isBlockedAddress(host);
+}
+
+function isBlockedAddress(host: string): boolean {
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (v4) {
+    const o = v4.slice(1).map((n) => Number(n));
+    if (o.some((n) => n > 255)) return true;
+    const a = o[0]!;
+    const b = o[1]!;
+    if (a === 0 || a === 10 || a === 127 || a >= 224) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    return false;
+  }
+  if (!host.includes(":")) return false;
+  const v6 = host.split("%")[0] ?? host;
+  return v6 === "::" || v6 === "::1" || v6.startsWith("fe80:") || v6.startsWith("fc") || v6.startsWith("fd");
+}
+
+interface HermesCatalog {
+  [id: string]: { name?: string; api?: string; models?: Record<string, { name?: string }> };
+}
+
+function asHermesCatalog(v: unknown): HermesCatalog | undefined {
+  if (!v || typeof v !== "object" || Array.isArray(v) || Object.keys(v).length === 0) return undefined;
+  return v as HermesCatalog;
+}
+
+type CatalogFetch = (url: string) => Promise<unknown>;
+
+async function defaultHermesCatalogFetch(url: string): Promise<unknown> {
+  return fetchCatalogDocument(url, (input, init) => fetch(input, init));
+}
+
+/** Download one catalog document. Redirects are checked again, and the body is capped. */
+export async function fetchCatalogDocument(url: string, fetchFn: (input: string, init?: RequestInit) => Promise<Response>, maxBytes = CATALOG_MAX_BYTES): Promise<unknown> {
+  if (!catalogUrlAllowed(url)) throw new Error("catalog url refused");
+  let current = url;
+  for (let hop = 0; hop < CATALOG_HOPS; hop++) {
+    const res = await fetchFn(current, { redirect: "manual", signal: AbortSignal.timeout(25_000), headers: { accept: "application/json" } });
+    if (res.status >= 300 && res.status < 400) {
+      const loc = res.headers.get("location");
+      if (!loc) throw new Error("catalog redirect refused");
+      const next = new URL(loc, current).href;
+      if (!catalogUrlAllowed(next)) throw new Error("catalog redirect refused");
+      current = next;
+      continue;
+    }
+    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    for (;;) {
+      const step = await reader.read();
+      if (step.done) break;
+      total += step.value.byteLength;
+      if (total > maxBytes) throw new Error("catalog is too large");
+      chunks.push(step.value);
+    }
+    const text = new TextDecoder().decode(Buffer.concat(chunks));
+    return JSON.parse(text) as unknown;
+  }
+  throw new Error("catalog redirect refused");
+}
+
+let hermesCatalogFetch: CatalogFetch = defaultHermesCatalogFetch;
+const hermesCatalogJobs = new Map<string, Promise<HermesCatalog | undefined>>();
+
+/** Tests replace the download. Pass undefined to restore the live models.dev fetch. */
+export function setHermesCatalogFetch(fn: CatalogFetch | undefined): void {
+  hermesCatalogFetch = fn ?? defaultHermesCatalogFetch;
+  hermesCatalogJobs.clear();
+}
+
+async function readHermesCatalogFile(file: string): Promise<HermesCatalog | undefined> {
+  return asHermesCatalog(await readJson(file).catch(() => undefined));
+}
+
+/** Hermes keeps its provider list in models_dev_cache.json and only downloads it on first use. */
+async function hermesModelCatalog(dir: string | undefined, configFile: string | undefined): Promise<HermesCatalog | undefined> {
+  if (dir === undefined) return undefined;
+  const file = join(dir, HERMES_CATALOG_FILE);
+  const have = await readHermesCatalogFile(file);
+  if (have) return have;
+  let job = hermesCatalogJobs.get(dir);
+  if (!job) {
+    job = fillHermesCatalog(file, configFile).finally(() => hermesCatalogJobs.delete(dir));
+    hermesCatalogJobs.set(dir, job);
+  }
+  return job;
+}
+
+async function fillHermesCatalog(file: string, configFile: string | undefined): Promise<HermesCatalog | undefined> {
+  const again = await readHermesCatalogFile(file);
+  if (again) return again;
+  const text = configFile === undefined ? undefined : await readText(configFile);
+  const custom = text === undefined ? undefined : yamlGet(text, ["models_dev", "url"]);
+  if (typeof custom === "string" && custom !== "" && !catalogUrlAllowed(custom)) return undefined;
+  const url = typeof custom === "string" && catalogUrlAllowed(custom) ? custom : MODELS_DEV_URL;
+  let data: unknown;
+  try {
+    data = await hermesCatalogFetch(url);
+  } catch {
+    return undefined;
+  }
+  const cat = asHermesCatalog(data);
+  if (!cat) return undefined;
+  const tmp = `${file}.${process.pid}.tmp`;
+  try {
+    await writeFile(tmp, JSON.stringify(cat), { mode: 0o600 });
+    await rename(tmp, file);
+  } catch {
+    await rm(tmp, { force: true }).catch(() => undefined);
+  }
+  return cat;
+}
+
 /**
  * What can be picked for the "provider" and "model" fields on this machine,
  * from the agent's own catalog files or CLI. With a provider id the models of
@@ -689,31 +871,20 @@ export async function listAgentModels(runtime: AgentRuntime, file: string | unde
       return done([{ id: "openai", name: "OpenAI" }, ...custom], "config Codex");
     }
     if (runtime === "hermes") {
-      const cat = dir === undefined ? undefined : ((await readJson(join(dir, "models_dev_cache.json")).catch(() => undefined)) as Record<string, { name?: string; api?: string; models?: Record<string, { name?: string }> }> | undefined);
-      if (!cat) return { ok: false, message: "katalog model Hermes tidak ditemukan di mesin ini" };
+      const cat = await hermesModelCatalog(dir, file);
+      if (!cat) return { ok: false, message: "katalog model Hermes tidak ditemukan di mesin ini dan tidak bisa diunduh" };
       if (providerId === undefined) {
         // Providers the agent is already logged in to (e.g. xai-oauth) are not always in the public catalog.
         const auth = (dir === undefined ? undefined : await readJson(join(dir, "auth.json")).catch(() => undefined)) as { credential_pool?: Record<string, unknown> } | undefined;
         const have = new Set(Object.keys(auth?.credential_pool ?? {}));
         const extra = Object.keys(auth?.credential_pool ?? {}).filter((id) => PROVIDER_ID.test(id) && !(id in cat)).map((id) => ({ id, name: `${id} (akun tersambung)` }));
-        return done([...Object.entries(cat).map(([id, p]) => ({ id, name: p.name ?? id, ...(typeof p.api === "string" && URL_RE.test(p.api) ? { baseUrl: p.api } : {}), ...(have.has(id) || have.has(`${id}-oauth`) ? { connected: true } : {}) })), ...extra.map((x) => ({ ...x, connected: true }))].sort(byName), "katalog Hermes");
+        return done([...Object.entries(cat).map(([id, p]) => ({ id, name: p.name ?? id, ...(typeof p.api === "string" && catalogUrlAllowed(p.api) ? { baseUrl: p.api } : {}), ...(have.has(id) || have.has(`${id}-oauth`) ? { connected: true } : {}) })), ...extra.map((x) => ({ ...x, connected: true }))].sort(byName), "katalog Hermes");
       }
       const p = cat[providerId] ?? cat[providerId.replace(/-oauth$/, "")];
       return done(Object.entries(p?.models ?? {}).map(([id, m]) => ({ id, name: m.name ?? id })).sort(byName), "katalog Hermes");
     }
-    // openclaw: ask the gateway's own CLI, which knows every provider it can reach.
-    let list: Option[] = [];
-    try {
-      const out = JSON.parse(await runCli("openclaw", ["models", "list", "--all", "--json"], 40_000)) as { models?: Array<{ key?: string; name?: string }> };
-      list = (out.models ?? []).filter((m) => m.key).map((m) => ({ id: m.key!, name: m.name ? `${m.name} (${m.key})` : m.key! }));
-    } catch {
-      list = [];
-    }
-    if (list.length === 0) {
-      const doc = file === undefined ? undefined : (JSON.parse((await readText(file)) ?? "{}") as { agents?: { defaults?: { models?: unknown } } });
-      const ms = doc?.agents?.defaults?.models;
-      list = (Array.isArray(ms) ? ms : Object.keys((ms as object) ?? {})).filter((x): x is string => typeof x === "string").map((id) => ({ id, name: id }));
-    }
+    // openclaw: one catalog for the whole screen; a provider id only filters it.
+    const list = await openclawModelCatalog(file);
     if (providerId === undefined) {
       const seen = new Map<string, Option>();
       for (const m of list) {
@@ -732,7 +903,17 @@ export async function listAgentModels(runtime: AgentRuntime, file: string | unde
 
 const SECRET_KEY = /(api[_-]?key|token|secret|passw(or)?d|credential|private[_-]?key|bearer|authorization|oauth|client[_-]?id)/i;
 const KV_LINE = /^(\s*(?:- )?"?([A-Za-z0-9_.-]+)"?\s*[:=]\s*)(.+?)(,?)(\s+#.*)?(\r?)$/;
+const BLOCK_HEAD = /^(\s*)"?([A-Za-z0-9_.-]+)"?\s*:\s*[|>][+-]?\d*\s*(?:#.*)?$/;
 const KEPT = /__KEPT_SECRET_(\d+)__/;
+const KEPT_LINE = /^(\s*)"?__KEPT_SECRET_(\d+)__"?\s*$/;
+const KEPT_VALUE = /^(\s*(?:- )?"?([A-Za-z0-9_.-]+)"?\s*[:=]\s*)"?__KEPT_SECRET_(\d+)__"?(,?)(\s+#.*)?(\r?)$/;
+
+interface KeptSecret {
+  block: boolean;
+  key?: string;
+  /** Exact original text that replaces the placeholder. */
+  value: string;
+}
 
 function maskable(line: string): RegExpExecArray | null {
   const m = KV_LINE.exec(line);
@@ -742,33 +923,77 @@ function maskable(line: string): RegExpExecArray | null {
   return m;
 }
 
-/** The file's text with the value of every secret-looking setting replaced by a numbered placeholder. */
-function maskSecrets(text: string): string {
-  let n = 0;
-  return text
-    .split("\n")
-    .map((line) => {
-      const m = maskable(line);
-      return m ? `${m[1]}"__KEPT_SECRET_${n++}__"${m[4]}${m[5] ?? ""}${m[6]}` : line;
-    })
-    .join("\n");
+function indentWidth(line: string): number {
+  return (/^[ \t]*/.exec(line)?.[0] ?? "").length;
 }
 
-/** Puts the original secrets back where the placeholders still stand; refuses placeholders it does not know. */
-function restoreSecrets(edited: string, original: string): string {
-  const secrets: string[] = [];
-  for (const line of original.split("\n")) {
+/** Masked text plus the secret each placeholder stands for, in placeholder order. */
+function scanSecrets(text: string): { masked: string; kept: KeptSecret[] } {
+  const lines = text.split("\n");
+  const kept: KeptSecret[] = [];
+  const out: string[] = [];
+  const hide = (secret: KeptSecret): number => {
+    const n = kept.length;
+    kept.push(secret);
+    return n;
+  };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    const block = BLOCK_HEAD.exec(line);
+    if (block && SECRET_KEY.test(block[2]!)) {
+      const indent = block[1]!.length;
+      out.push(line);
+      for (i += 1; i < lines.length; i++) {
+        const next = lines[i]!;
+        if (next.trim() === "") {
+          out.push(next);
+          continue;
+        }
+        if (indentWidth(next) <= indent) {
+          i -= 1;
+          break;
+        }
+        const pad = /^[ \t]*/.exec(next)?.[0] ?? "";
+        const n = hide({ block: true, value: next.slice(pad.length) });
+        out.push(`${pad}"__KEPT_SECRET_${n}__"`);
+      }
+      continue;
+    }
     const m = maskable(line);
-    if (m) secrets.push(m[3]!.trim());
+    const key = m?.[2];
+    if (m && key !== undefined) {
+      const n = hide({ block: false, key, value: m[3]!.trim() });
+      out.push(`${m[1]}"__KEPT_SECRET_${n}__"${m[4]}${m[5] ?? ""}${m[6]}`);
+    } else out.push(line);
   }
+  return { masked: out.join("\n"), kept };
+}
+
+/** The file's text with the value of every secret-looking setting replaced by a numbered placeholder. */
+function maskSecrets(text: string): string {
+  return scanSecrets(text).masked;
+}
+
+/** Puts each placeholder back only where it was masked. A placeholder moved onto another key is refused. */
+function restoreSecrets(edited: string, original: string): string {
+  const kept = scanSecrets(original).kept;
   return edited
     .split("\n")
     .map((line) => {
-      const m = KEPT.exec(line);
-      if (!m) return line;
-      const v = secrets[Number(m[1])];
-      if (v === undefined) throw new Error("a protected value was changed or removed in a way that cannot be restored");
-      return line.replace(/"?__KEPT_SECRET_\d+__"?/, () => v);
+      const block = KEPT_LINE.exec(line);
+      if (block) {
+        const secret = kept[Number(block[2])];
+        if (!secret?.block) throw new Error("a protected value was changed or removed in a way that cannot be restored");
+        return `${block[1]}${secret.value}`;
+      }
+      const inline = KEPT_VALUE.exec(line);
+      if (inline) {
+        const secret = kept[Number(inline[3])];
+        if (!secret || secret.block || secret.key !== inline[2]) throw new Error("a protected value was moved off its setting");
+        return `${inline[1]}${secret.value}${inline[4]}${inline[5] ?? ""}${inline[6]}`;
+      }
+      if (KEPT.test(line)) throw new Error("a protected value was moved off its setting");
+      return line;
     })
     .join("\n");
 }

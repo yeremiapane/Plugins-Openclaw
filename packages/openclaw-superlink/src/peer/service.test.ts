@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -130,6 +130,80 @@ test("start on an unpaired host is a non-error idle state: no throw, no connecti
   timers.tick();
   timers.tick();
   assert.equal(out.length, 1);
+});
+
+function fakeProgram(name: string): string {
+  const dir = mkdtempSync(join(tmpdir(), "sl-bin-"));
+  writeFileSync(join(dir, name), "#!/bin/sh\nexit 0\n");
+  chmodSync(join(dir, name), 0o755);
+  return dir;
+}
+
+test("paired hermes runtime reports the agent card and starts skill management", async () => {
+  const bin = fakeProgram("hermes");
+  const reported: string[] = [];
+  const { runtime, store, out } = setup({
+    env: {
+      ...FULL_ENV,
+      PATH: bin,
+      OPENCLAW_SUPERLINK_RUNTIME: "hermes",
+      OPENCLAW_SUPERLINK_SKILLS_DIR: "/tmp/superlink-no-such-skills",
+      OPENCLAW_SUPERLINK_AUTOSTART: "0",
+    },
+    reportFetch: async () => new Response(JSON.stringify({ name: "Hermes", skills: [{ name: "catatan-uji" }] }), { status: 200, headers: { "content-type": "application/json" } }),
+    makeHub: () => ({
+      reportPeerAgents: async (p: { agents: { name: string }[] }) => {
+        reported.push(...p.agents.map((a) => a.name));
+        return { count: p.agents.length };
+      },
+      claimPeerSkillCommands: async () => Object.assign([], { autostart: false }),
+      finishPeerSkillCommand: async () => {},
+      reportPeerServiceState: async () => {},
+    }) as unknown as HubClient,
+  });
+  store.pair();
+  try {
+    await runtime.start();
+    assert.match(out.join("\n"), /skill management for: hermes/);
+    for (let i = 0; i < 20 && reported.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.deepEqual(reported, ["Hermes"]);
+  } finally {
+    await runtime.stop();
+    rmSync(bin, { recursive: true, force: true });
+  }
+});
+
+test("paired hermes runtime with no hermes program reports no agent and no configuration", async () => {
+  const reports: number[] = [];
+  const { runtime, store, out, err } = setup({
+    env: {
+      ...FULL_ENV,
+      PATH: "/no/such/bin",
+      OPENCLAW_SUPERLINK_RUNTIME: "hermes",
+      OPENCLAW_SUPERLINK_SKILLS_DIR: "/tmp/superlink-no-such-skills",
+      OPENCLAW_SUPERLINK_AUTOSTART: "0",
+    },
+    reportFetch: async () => new Response(JSON.stringify({ name: "Hermes", skills: [{ name: "catatan-uji" }] }), { status: 200, headers: { "content-type": "application/json" } }),
+    makeHub: () => ({
+      reportPeerAgents: async (p: { agents: unknown[] }) => {
+        reports.push(p.agents.length);
+        return { count: p.agents.length };
+      },
+      claimPeerSkillCommands: async () => Object.assign([], { autostart: false }),
+      finishPeerSkillCommand: async () => {},
+      reportPeerServiceState: async () => {},
+    }) as unknown as HubClient,
+  });
+  store.pair();
+  try {
+    await runtime.start();
+    for (let i = 0; i < 20 && reports.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.deepEqual(reports, [0]);
+    assert.doesNotMatch(out.join("\n"), /skill management/);
+    assert.match(err.join("\n"), /hermes is not installed/);
+  } finally {
+    await runtime.stop();
+  }
 });
 
 test("start when paired + A2A env set builds and starts the connection from persisted metadata", async () => {

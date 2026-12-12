@@ -63,6 +63,12 @@ export function enabledSkillNames(config: unknown): string[] {
     .slice(0, 60);
 }
 
+/** Where a skill command for this OpenClaw agent is stored. A workspace wins; otherwise the shared dir. */
+export function workspaceSkillsDir(config: unknown, agentId: string, shared: string): string {
+  const e = agentEntriesFromConfig(config).find((a) => a.id === agentId);
+  return e?.workspace === undefined ? shared : join(e.workspace, "skills");
+}
+
 /** Agents from the host config, each with its workspace skills and the globally enabled ones. */
 export async function collectOwnerAgents(config: unknown, fs: FsLike = nodeFs): Promise<ReportedAgent[]> {
   const global = enabledSkillNames(config);

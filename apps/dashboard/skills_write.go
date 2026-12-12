@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -119,6 +120,10 @@ func (s *server) handleSkillWrite(w http.ResponseWriter, r *http.Request) {
 				problem(w, http.StatusBadRequest, msg)
 				return
 			}
+			if msg = extActSafe(sealed); msg != "" {
+				problem(w, http.StatusBadRequest, msg)
+				return
+			}
 			req.Content = sealed // a credential, when present, goes on only as ciphertext
 		}
 	} else if req.Op == "secret-key" || req.Op == "model-install" || req.Op == "model-login" {
@@ -138,6 +143,10 @@ func (s *server) handleSkillWrite(w http.ResponseWriter, r *http.Request) {
 			sealed, msg := sealModelInstall(req.Content)
 			if msg != "" {
 				problem(w, http.StatusBadRequest, msg)
+				return
+			}
+			if strings.Contains(sealed, `"apiKey"`) || strings.Contains(sealed, `"publicKey"`) {
+				problem(w, http.StatusBadRequest, "credential was not sealed")
 				return
 			}
 			req.Content = sealed // only ciphertext goes on from here
@@ -277,7 +286,16 @@ func validConfigPatch(s string) bool {
 		}
 		switch x := v.(type) {
 		case string:
-			if len(x) > 512 || strings.ContainsAny(x, "\x00\r\n") {
+			// A sealed credential is ciphertext, longer than an ordinary setting.
+			limit := 512
+			if k == "sealed" {
+				limit = 1024
+			}
+			// An MCP OAuth redirect pasted from the browser address bar.
+			if k == "code" {
+				limit = 2000
+			}
+			if len(x) > limit || strings.ContainsAny(x, "\x00\r\n") {
 				return false
 			}
 		case float64, bool:
@@ -344,6 +362,46 @@ func sealExtSecret(content string) (string, string) {
 	return string(out), ""
 }
 
+// extActSafe refuses a tools request that still carries a plaintext credential, or an MCP
+// address that is not https or that embeds a credential in the URL.
+func extActSafe(content string) string {
+	var in map[string]any
+	if err := json.Unmarshal([]byte(content), &in); err != nil {
+		return "invalid request"
+	}
+	for _, key := range []string{"secret", "apiKey", "publicKey", "token", "password"} {
+		if _, ok := in[key]; ok {
+			return "credential must be sealed"
+		}
+	}
+	action, _ := in["action"].(string)
+	kind, _ := in["kind"].(string)
+	if (action == "install" || action == "add") && kind == "mcp" {
+		url, _ := in["url"].(string)
+		if url != "" && !mcpURLAllowed(url) {
+			return "MCP address must be https and must not carry a credential"
+		}
+	}
+	return ""
+}
+
+func mcpURLAllowed(raw string) bool {
+	if len(raw) < 12 || len(raw) > 300 || strings.ContainsAny(raw, " \t\r\n\"'`$;&|<>\\") {
+		return false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+		return false
+	}
+	q := strings.ToLower(u.RawQuery)
+	for _, key := range []string{"api_key=", "apikey=", "token=", "secret=", "password=", "access_token=", "authorization="} {
+		if strings.Contains(q, key) {
+			return false
+		}
+	}
+	return true
+}
+
 var (
 	modelProviderRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 	modelLabelRe    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._@+-]{0,63}$`)
@@ -361,7 +419,7 @@ func validLoginRequest(content string) bool {
 		}
 		if code, has := in["code"]; has {
 			c, _ := code.(string)
-			return len(in) == 2 && loginCodeRe.MatchString(c)
+			return len(in) == 2 && loginCodeOK(c)
 		}
 		return len(in) == 1
 	}
@@ -374,6 +432,29 @@ var (
 	loginIDRe   = regexp.MustCompile(`^[a-f0-9]{8,32}$`)
 	loginCodeRe = regexp.MustCompile(`^[A-Za-z0-9#_.~-]{4,300}$`)
 )
+
+// loginCodeOK accepts a short device code or the loopback callback the browser could not open.
+func loginCodeOK(c string) bool {
+	if len(c) < 4 || len(c) > 2000 || strings.ContainsAny(c, "\x00\r\n") {
+		return false
+	}
+	if loginCodeRe.MatchString(c) {
+		return true
+	}
+	if strings.Contains(c, "://") {
+		u, err := url.Parse(c)
+		if err != nil || u.Scheme != "http" || u.User != nil {
+			return false
+		}
+		host := u.Hostname()
+		if host != "127.0.0.1" && host != "localhost" && host != "::1" {
+			return false
+		}
+		q := u.RawQuery
+		return strings.Contains(q, "code=") || strings.Contains(q, "error=")
+	}
+	return strings.Contains(c, "code=") || strings.HasPrefix(c, "error=")
+}
 
 // validAgentDelete: a delete request must carry exactly {"confirm": <the agent's own id>}.
 func validAgentDelete(content, agentID string) bool {
