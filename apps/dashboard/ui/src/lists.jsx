@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { can, fmt } from './api.js'
 import { TABS } from './catalog.js'
 import { Field, LoadGate, Modal, Pending, Pill, Skeleton, useDash } from './ui.jsx'
@@ -106,44 +106,44 @@ export function ListPanel({ tab, onOpen }) {
       <div className="filter-panel">
         <div className="filter-actions">
           <ColumnPicker columns={spec.cols} hidden={hidden} onToggle={(key) => setHidden((current) => ({ ...current, [key]: !current[key] }))} />
-          {canWrite && tab === 'invites' ? <button type="button" className="primary" onClick={() => setInviteOpen(true)}>Buat undangan</button> : null}
-          {canWrite && tab === 'invites' ? <button type="button" className="danger" disabled={selectedIds.length === 0} onClick={() => setCancelOpen(true)}>Batalkan yang dipilih</button> : null}
-          {canWrite && tab === 'peers' ? <button type="button" className="danger" disabled={revocableIds.length === 0} onClick={() => setRevokeOpen(true)}>Cabut yang dipilih</button> : null}
-          {selectable && selectedIds.length > 0 ? <button type="button" className="ghost" onClick={() => setPicked({})}>Batal pilih ({selectedIds.length})</button> : null}
+          {canWrite && tab === 'invites' ? <button type="button" className="primary" onClick={() => setInviteOpen(true)}>Create invite</button> : null}
+          {canWrite && tab === 'invites' ? <button type="button" className="danger" disabled={selectedIds.length === 0} onClick={() => setCancelOpen(true)}>Cancel selected</button> : null}
+          {canWrite && tab === 'peers' ? <button type="button" className="danger" disabled={revocableIds.length === 0} onClick={() => setRevokeOpen(true)}>Revoke selected</button> : null}
+          {selectable && selectedIds.length > 0 ? <button type="button" className="ghost" onClick={() => setPicked({})}>Clear selection ({selectedIds.length})</button> : null}
         </div>
         <div className="filter-row">
           {tab === 'peers' ? (
             <>
               <label className="field">
                 <span>Label</span>
-                <input placeholder="Label peer" aria-label="Saring label" value={peerFind.label} onChange={(event) => setPeerFind((current) => ({ ...current, label: event.target.value }))} />
+                <input placeholder="Peer label" aria-label="Filter label" value={peerFind.label} onChange={(event) => setPeerFind((current) => ({ ...current, label: event.target.value }))} />
               </label>
               <label className="field">
-                <span>Deskripsi</span>
-                <input placeholder="Deskripsi" aria-label="Saring deskripsi" value={peerFind.description} onChange={(event) => setPeerFind((current) => ({ ...current, description: event.target.value }))} />
+                <span>Description</span>
+                <input placeholder="Description" aria-label="Filter description" value={peerFind.description} onChange={(event) => setPeerFind((current) => ({ ...current, description: event.target.value }))} />
               </label>
               <label className="field">
-                <span>Nama tampilan</span>
-                <input placeholder="Nama tampilan" aria-label="Saring nama tampilan" value={peerFind.name} onChange={(event) => setPeerFind((current) => ({ ...current, name: event.target.value }))} />
+                <span>Display name</span>
+                <input placeholder="Display name" aria-label="Filter display name" value={peerFind.name} onChange={(event) => setPeerFind((current) => ({ ...current, name: event.target.value }))} />
               </label>
               <label className="field">
                 <span>ID</span>
-                <input placeholder="ID peer" aria-label="Saring ID" value={peerFind.id} onChange={(event) => setPeerFind((current) => ({ ...current, id: event.target.value }))} />
+                <input placeholder="Peer ID" aria-label="Filter ID" value={peerFind.id} onChange={(event) => setPeerFind((current) => ({ ...current, id: event.target.value }))} />
               </label>
             </>
           ) : null}
           {tab === 'peers' ? (
-            <StatusFilter label="Status" ariaLabel="Status peer" options={['active', 'offline', 'pending_a', 'pending_b', 'revoked', 'rejected']} value={statuses} onChange={setStatuses} />
+            <StatusFilter label="Status" ariaLabel="Peer status" options={['active', 'offline', 'pending_a', 'pending_b', 'revoked', 'rejected']} value={statuses} onChange={setStatuses} />
           ) : null}
           {tab === 'invites' ? (
-            <StatusFilter label="Status" ariaLabel="Status undangan" options={['pending', 'redeemed', 'expired', 'revoked']} value={statuses} onChange={setStatuses} />
+            <StatusFilter label="Status" ariaLabel="Invite status" options={['pending', 'redeemed', 'expired', 'revoked']} value={statuses} onChange={setStatuses} />
           ) : null}
           {(spec.filters || []).map((filter) => (
             <label className="field" key={filter[0]}>
               <span>{filter[1]}</span>
               {Array.isArray(filter[2]) ? (
                 <select aria-label={filter[1]} defaultValue="" onChange={(event) => applyFilter(filter[0], event.target.value)}>
-                  {filter[2].map((option) => <option key={option || 'any'} value={option}>{option || 'Semua'}</option>)}
+                  {filter[2].map((option) => <option key={option || 'any'} value={option}>{option || 'All'}</option>)}
                 </select>
               ) : (
                 <input placeholder={filter[1]} aria-label={filter[1]} onBlur={(event) => applyFilter(filter[0], event.target.value)} />
@@ -152,22 +152,22 @@ export function ListPanel({ tab, onOpen }) {
           ))}
         </div>
       </div>
-      {loading ? <Skeleton label="Memuat daftar…" /> : loadError && shown.length === 0 ? (
-        <LoadGate error={loadError} onRetry={() => { setLoading(true); load(filters, '', false).catch((error) => setLoadError(error.message)).finally(() => setLoading(false)) }} label="Memuat daftar…" />
+      {loading ? <Skeleton label="Loading list…" /> : loadError && shown.length === 0 ? (
+        <LoadGate error={loadError} onRetry={() => { setLoading(true); load(filters, '', false).catch((error) => setLoadError(error.message)).finally(() => setLoading(false)) }} label="Loading list…" />
       ) : tab === 'pairings' ? (
         <PairingTable rows={shown} onOpen={(row) => onOpen('pairing', row)} />
       ) : (
         <div className="card table-wrap">
-          {shown.length === 0 ? <p className="empty">Tidak ada data.</p> : (
+          {shown.length === 0 ? <p className="empty">No data.</p> : (
             <table className="grid-table" style={{ width: tableWidth(columnsLayout, columns, selectable, tab === 'invites') }}>
               <thead>
                 <tr>
-                  {selectable ? <th className="col-check" style={{ width: 44 }}><input type="checkbox" aria-label="Pilih semua baris" checked={ids.length > 0 && selectedIds.length === ids.length} onChange={(event) => toggleAll(event.target.checked)} /></th> : null}
+                  {selectable ? <th className="col-check" style={{ width: 44 }}><input type="checkbox" aria-label="Select all rows" checked={ids.length > 0 && selectedIds.length === ids.length} onChange={(event) => toggleAll(event.target.checked)} /></th> : null}
                   {columns.map((col) => (
                     <ResizableTh key={col[0]} label={col[1]} width={columnsLayout.widthOf(col[0], defaultColWidth(col[0], col[1]))} onResize={(px) => columnsLayout.setWidth(col[0], px)} />
                   ))}
                   {tab === 'invites' ? (
-                    <ResizableTh label="Aksi" width={columnsLayout.widthOf('__action', 110)} onResize={(px) => columnsLayout.setWidth('__action', px)} />
+                    <ResizableTh label="Actions" width={columnsLayout.widthOf('__action', 110)} onResize={(px) => columnsLayout.setWidth('__action', px)} />
                   ) : null}
                 </tr>
               </thead>
@@ -179,7 +179,7 @@ export function ListPanel({ tab, onOpen }) {
                   }}>
                     {selectable ? (
                       <td className="col-check" onClick={(event) => event.stopPropagation()}>
-                        <input type="checkbox" aria-label={'Pilih ' + row.id} checked={!!picked[row.id]} onChange={(event) => setPicked((current) => ({ ...current, [row.id]: event.target.checked }))} />
+                        <input type="checkbox" aria-label={'Select ' + row.id} checked={!!picked[row.id]} onChange={(event) => setPicked((current) => ({ ...current, [row.id]: event.target.checked }))} />
                       </td>
                     ) : null}
                     {columns.map((col) => {
@@ -198,11 +198,11 @@ export function ListPanel({ tab, onOpen }) {
           )}
         </div>
       )}
-      <p className="note">{loading ? '' : shown.length + ' baris' + (cursor ? ' · ada halaman berikutnya' : '')}</p>
-      {cursor ? <button type="button" className="ghost" onClick={loadMore} disabled={more}>{more ? 'Memuat…' : 'Muat lagi'}</button> : null}
+      <p className="note">{loading ? '' : shown.length + ' rows' + (cursor ? ' · more pages available' : '')}</p>
+      {cursor ? <button type="button" className="ghost" onClick={loadMore} disabled={more}>{more ? 'Loading…' : 'Load more'}</button> : null}
       {inviteOpen ? (
         <InviteModal onClose={() => setInviteOpen(false)} onCreated={(created) => {
-          showOk(created && created.token ? 'Undangan dibuat. Salin kodenya sebelum menutup jendela.' : 'Undangan dibuat.')
+          showOk(created && created.token ? 'Invite created. Copy the code before closing the window.' : 'Invite created.')
           if (created && created.row) {
             setStatuses(['pending'])
             setRows((current) => [created.row, ...current.filter((row) => row.id !== created.row.id)])
@@ -222,7 +222,7 @@ export function ListPanel({ tab, onOpen }) {
           onDone={() => {
             setCancelOpen(false)
             setPicked({})
-            showOk('Undangan yang masih pending sudah dibatalkan.')
+            showOk('Pending invites were cancelled.')
             setLoading(true)
             load(filters, '', false).catch((error) => showError(error.message)).finally(() => setLoading(false))
           }}
@@ -235,7 +235,7 @@ export function ListPanel({ tab, onOpen }) {
           onDone={() => {
             setRevokeOpen(false)
             setPicked({})
-            showOk('Peer yang dipilih sudah dicabut.')
+            showOk('The selected peers were revoked.')
             setLoading(true)
             load(filters, '', false).catch((error) => showError(error.message)).finally(() => setLoading(false))
           }}
@@ -249,15 +249,15 @@ const PAIR_COLS = [
   ['peerId', 'Peer'],
   ['state', 'Status'],
   ['pairingId', 'Pairing'],
-  ['peerBFingerprint', 'Sidik jari peer'],
-  ['expiresAt', 'Berlaku sampai'],
-  ['__action', 'Aksi'],
+  ['peerBFingerprint', 'Peer fingerprint'],
+  ['expiresAt', 'Valid until'],
+  ['__action', 'Actions'],
 ]
 
 function PairingTable({ rows, onOpen }) {
   const names = useNames()
   const layout = useColumnWidths('list:pairings')
-  if (!rows.length) return <p className="empty">Tidak ada pairing.</p>
+  if (!rows.length) return <p className="empty">No pairings.</p>
   const width = PAIR_COLS.reduce((sum, col) => sum + layout.widthOf(col[0], defaultColWidth(col[0], col[1])), 0)
   return (
     <div className="card table-wrap">
@@ -287,19 +287,36 @@ function PairingTable({ rows, onOpen }) {
 }
 
 function StatusFilter({ label, ariaLabel, options, value, onChange }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef(null)
+  useEffect(() => {
+    if (!open) return undefined
+    const away = (event) => { if (box.current && !box.current.contains(event.target)) setOpen(false) }
+    const esc = (event) => { if (event.key === 'Escape') setOpen(false) }
+    document.addEventListener('mousedown', away)
+    document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc) }
+  }, [open])
   function toggle(option) {
-    const next = value.includes(option) ? value.filter((item) => item !== option) : value.concat(option)
-    onChange(next)
+    onChange(value.includes(option) ? value.filter((item) => item !== option) : value.concat(option))
   }
+  const summary = value.length === 0 ? 'All' : value.length <= 2 ? value.join(', ') : value.length + ' selected'
   return (
-    <div className="field">
+    <div className="field multiselect" ref={box}>
       <span>{label}</span>
-      <div className="status-picks" role="group" aria-label={ariaLabel}>
-        <button type="button" className="pick" aria-pressed={value.length === 0} onClick={() => onChange([])}>Semua</button>
-        {options.map((option) => (
-          <button key={option} type="button" className="pick" aria-pressed={value.includes(option)} onClick={() => toggle(option)}>{option}</button>
-        ))}
-      </div>
+      <button type="button" className="msel-btn" aria-haspopup="listbox" aria-expanded={open} aria-label={ariaLabel} onClick={() => setOpen(!open)}>
+        <span>{summary}</span><span aria-hidden="true">▾</span>
+      </button>
+      {open ? (
+        <div className="msel-menu" role="listbox" aria-multiselectable="true" aria-label={ariaLabel}>
+          <label className="msel-item"><input type="checkbox" checked={value.length === 0} onChange={() => onChange([])} /> All</label>
+          {options.map((option) => (
+            <label key={option} className="msel-item">
+              <input type="checkbox" checked={value.includes(option)} onChange={() => toggle(option)} /> {option}
+            </label>
+          ))}
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -326,11 +343,11 @@ function BulkCancel({ rows, onClose, onDone }) {
   async function submit(event) {
     event.preventDefault()
     if (!pending.length) {
-      showError('Hanya undangan yang masih pending yang bisa dibatalkan.')
+      showError('Only pending invites can be cancelled.')
       return
     }
     if (!reason.trim()) {
-      showError('Alasan pembatalan wajib diisi.')
+      showError('A cancellation reason is required.')
       return
     }
     setBusy(true)
@@ -342,7 +359,7 @@ function BulkCancel({ rows, onClose, onDone }) {
           done++
         }
       } catch (error) {
-        showError('Berhenti setelah ' + done + ' dari ' + pending.length + ' undangan: ' + error.message)
+        showError('Stopped after ' + done + ' of ' + pending.length + ' invites: ' + error.message)
         if (done > 0) onDone()
         return
       }
@@ -353,16 +370,16 @@ function BulkCancel({ rows, onClose, onDone }) {
   }
 
   return (
-    <Modal title="Batalkan undangan" onClose={onClose} busy={busy}>
+    <Modal title="Cancel invites" onClose={onClose} busy={busy}>
       <form className="stack" onSubmit={submit}>
-        <p className="note">{pending.length} undangan pending akan dibatalkan. Undangan yang sudah dipakai atau kedaluwarsa dilewati.</p>
-        <Field label="Alasan">
+        <p className="note">{pending.length} pending invites will be cancelled. Invites that were already used or have expired are skipped.</p>
+        <Field label="Reason">
           <input value={reason} maxLength={64} onChange={(event) => setReason(event.target.value)} required />
         </Field>
-        {busy ? <Pending label="Membatalkan undangan…" /> : null}
+        {busy ? <Pending label="Cancelling invites…" /> : null}
         <div className="actions">
-          <button type="button" className="ghost" onClick={onClose} disabled={busy}>Batal</button>
-          <button type="submit" className="danger" disabled={busy}>Ya, batalkan</button>
+          <button type="button" className="ghost" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="submit" className="danger" disabled={busy}>Yes, cancel</button>
         </div>
       </form>
     </Modal>
@@ -371,14 +388,14 @@ function BulkCancel({ rows, onClose, onDone }) {
 
 function InviteDetail({ row, onClose }) {
   return (
-    <Modal title={'Undangan ' + (row.label || row.id)} onClose={onClose}>
+    <Modal title={'Invites ' + (row.label || row.id)} onClose={onClose}>
       <div className="stack">
         <div className="panel-h">
-          <h3>Rincian</h3>
-          <HelpTip label="Undangan" text="Persetujuan peer ada di menu Pairing setelah undangan dipakai. Undangan yang masih pending dibatalkan dari daftar." />
+          <h3>Details</h3>
+          <HelpTip label="Invites" text="Peer approval is in the Pairing menu after an invite is used. Pending invites are cancelled from the list." />
         </div>
         <FactList row={row} keys={['id', 'label', 'state', 'scope', 'expiresAt', 'redeemedAt', 'revokedAt', 'createdAt']} />
-        <div className="actions"><button type="button" className="primary" onClick={onClose}>Tutup</button></div>
+        <div className="actions"><button type="button" className="primary" onClick={onClose}>Close</button></div>
       </div>
     </Modal>
   )
@@ -392,7 +409,7 @@ export function BulkRevoke({ ids, onClose, onDone }) {
   async function submit(event) {
     event.preventDefault()
     if (!reason.trim()) {
-      showError('Alasan pencabutan wajib diisi.')
+      showError('A revocation reason is required.')
       return
     }
     setBusy(true)
@@ -404,7 +421,7 @@ export function BulkRevoke({ ids, onClose, onDone }) {
           done++
         }
       } catch (error) {
-        showError('Berhenti setelah ' + done + ' dari ' + ids.length + ' peer: ' + error.message)
+        showError('Stopped after ' + done + ' of ' + ids.length + ' peers: ' + error.message)
         if (done > 0) onDone()
         return
       }
@@ -415,16 +432,16 @@ export function BulkRevoke({ ids, onClose, onDone }) {
   }
 
   return (
-    <Modal title="Cabut peer yang dipilih" onClose={onClose} busy={busy}>
+    <Modal title="Revoke selected peers" onClose={onClose} busy={busy}>
       <form className="stack" onSubmit={submit}>
-        <p className="note">{ids.length} peer akan dicabut permanen. Mereka tidak bisa dipakai lagi.</p>
-        <Field label="Alasan">
+        <p className="note">{ids.length} peers will be revoked permanently. They can no longer be used.</p>
+        <Field label="Reason">
           <input value={reason} maxLength={64} onChange={(event) => setReason(event.target.value)} required />
         </Field>
-        {busy ? <Pending label="Mencabut peer…" /> : null}
+        {busy ? <Pending label="Revoking peers…" /> : null}
         <div className="actions">
-          <button type="button" className="ghost" onClick={onClose} disabled={busy}>Batal</button>
-          <button type="submit" className="danger" disabled={busy}>Ya, cabut</button>
+          <button type="button" className="ghost" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="submit" className="danger" disabled={busy}>Yes, revoke</button>
         </div>
       </form>
     </Modal>
@@ -463,7 +480,7 @@ export function InviteModal({ onClose, onCreated }) {
   function submit(event) {
     event.preventDefault()
     if (!label.trim()) {
-      showError('Label wajib diisi.')
+      showError('A label is required.')
       return
     }
     setBusy(true)
@@ -478,14 +495,14 @@ export function InviteModal({ onClose, onCreated }) {
   async function copy() {
     try {
       await navigator.clipboard.writeText(token || '')
-      showOk('Kode undangan disalin.')
+      showOk('Invite code copied.')
     } catch {
-      showError('Browser menolak menyalin. Pilih kode di kotak, lalu salin manual.')
+      showError('The browser refused to copy. Select the code in the box and copy it manually.')
     }
   }
 
   return (
-    <Modal title={token === null ? 'Buat undangan' : 'Kode undangan'} onClose={onClose} busy={busy}>
+    <Modal title={token === null ? 'Create invite' : 'Invite code'} onClose={onClose} busy={busy}>
       {token === null ? (
         <form className="stack" onSubmit={submit}>
           <Field label="Label">
@@ -493,19 +510,19 @@ export function InviteModal({ onClose, onCreated }) {
           </Field>
           <p className="note">{HELP.label}</p>
           <div className="actions">
-            <button type="button" className="ghost" onClick={onClose} disabled={busy}>Batal</button>
-            <button type="submit" className="primary" disabled={busy}>{busy ? 'Membuat…' : 'Buat'}</button>
+            <button type="button" className="ghost" onClick={onClose} disabled={busy}>Cancel</button>
+            <button type="submit" className="primary" disabled={busy}>{busy ? 'Creating…' : 'Create'}</button>
           </div>
-          {busy ? <Pending label="Hub sedang membuat undangan…" /> : null}
+          {busy ? <Pending label="The Hub is creating the invite…" /> : null}
         </form>
       ) : (
         <div className="stack">
-          <p className="lede">{token ? 'Salin kode ini sekarang. Hub hanya menampilkannya sekali.' : 'Undangan sudah masuk daftar, tetapi Hub tidak mengirim kodenya.'}</p>
+          <p className="lede">{token ? 'Copy this code now. The Hub shows it only once.' : 'The invite is in the list, but the Hub did not send its code.'}</p>
           {made ? <p className="note">{made.label} · {made.id}</p> : null}
           {token ? <p className="secret">{token}</p> : null}
           <div className="actions">
-            {token ? <button type="button" className="ghost" onClick={copy}>Salin kode</button> : null}
-            <button type="button" className="primary" onClick={onClose}>Tutup</button>
+            {token ? <button type="button" className="ghost" onClick={copy}>Copy code</button> : null}
+            <button type="button" className="primary" onClick={onClose}>Close</button>
           </div>
         </div>
       )}

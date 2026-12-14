@@ -94,6 +94,9 @@ func (s *server) handleSkillWrite(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, "invalid agentId")
 		return
 	}
+	if s.refuseHidden(w, req.PeerID, req.AgentID) {
+		return
+	}
 	if req.Op == "install" || req.Op == "inspect" {
 		// The machine downloads the source itself; only the link travels (and is signed).
 		if !validSkillSource(req.Content) {

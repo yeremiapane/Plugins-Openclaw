@@ -3,7 +3,7 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { allowListOk, extAct, extGet, hermesChannelItems, hermesMcpAddStdin, hermesMcpCredentialKeys, hermesMcpHeaderAuth, hermesMcpItems, hermesMcpLoginDone, hermesMcpLoginFailure, hermesMcpNotSaved, hermesMcpTokenSummary, markHermesMcpSignIn, mcpUrlAllowed, whatsappPublicIdentity } from "./extensions.js";
+import { allowListOk, extAct, extGet, hermesChannelItems, hermesDetected, hermesModelOf, openclawAccess, openclawPending, hermesMcpAddStdin, hermesMcpCredentialKeys, hermesMcpHeaderAuth, hermesMcpItems, hermesMcpLoginDone, hermesMcpLoginFailure, hermesMcpNotSaved, hermesMcpTokenSummary, markHermesMcpSignIn, mcpUrlAllowed, whatsappPublicIdentity } from "./extensions.js";
 import { lastQr } from "./secrets.js";
 
 test("grant adds and removes a plugin on the chosen agents only, keeps the rest, refuses unknown agents", async () => {
@@ -147,4 +147,58 @@ test("requests are validated before any command runs", async () => {
   assert.equal(await bad({ action: "setenv", kind: "plugin", name: "p", envName: "PATH", sealed: "x" }), false);
   assert.equal(await bad({ action: "login", kind: "plugin", name: "p" }), false);
   assert.equal((await extGet("hermes", undefined, "{}")).ok, false);
+});
+
+test("detected telegram accounts and chats come from the pairing store and channel directory", () => {
+  const d = hermesDetected("telegram", {
+    pending: { abc: { user_id: "111", user_name: "Nadia", hash: "secret", salt: "s" } },
+    approved: { "222": { user_name: "Budi", approved_at: 1 }, "111": { user_name: "dup" } },
+    directory: { platforms: { telegram: [{ id: "-100", name: "Tim Ops", type: "group" }], a2a: [{ id: "x", name: "n", type: "dm" }] } },
+  });
+  assert.deepEqual(d.accounts, [{ id: "111", name: "Nadia", state: "waiting" }, { id: "222", name: "Budi", state: "approved", src: "pairing" }]);
+  assert.deepEqual(d.chats, [{ id: "-100", name: "Tim Ops", type: "group" }]);
+  assert.equal(JSON.stringify(d).includes("secret"), false);
+  const rows = hermesChannelItems("TELEGRAM_BOT_TOKEN=x\n", { detected: { telegram: d } });
+  assert.equal(rows.find((r) => r.name === "telegram")?.detected?.chats.length, 1);
+  assert.equal(hermesChannelItems("TELEGRAM_BOT_TOKEN=\n", { detected: { telegram: d } }).find((r) => r.name === "telegram")?.detected, undefined);
+  assert.deepEqual(hermesDetected("telegram", {}), { accounts: [], chats: [] });
+});
+
+test("waiting pairing requests carry what approve needs and expired ones are dropped", () => {
+  const now = 10_000;
+  const d = hermesDetected("telegram", {
+    now,
+    pending: {
+      "12c5859badf5f8e3": { user_id: "111", user_name: "Nadia", created_at: now - 60, hash: "h", salt: "s" },
+      "aaaaaaaaaaaaaaaa": { user_id: "222", user_name: "Lama", created_at: now - 7200 },
+    },
+  });
+  assert.deepEqual(d.accounts.map((a) => [a.id, a.state, a.ref]), [["111", "waiting", "12c5859badf5f8e3"]]);
+  const o = openclawPending({ channel: "telegram", requests: [{ id: "9", code: "ABCD1234", createdAt: "2026-12-14T01:00:00Z", meta: { senderId: "555", username: "budi", accountId: "work" } }, { id: "x", code: "bad code!" }] });
+  assert.deepEqual(o.accounts, [{ id: "555", name: "budi", state: "waiting", ref: "ABCD1234", account: "work", since: "2026-12-14T01:00:00Z" }]);
+  assert.deepEqual(openclawPending(undefined).accounts, []);
+});
+
+test("people and groups that can be removed are listed for Hermes and OpenClaw", async () => {
+  const h = hermesDetected("telegram", { approved: { "222": { user_name: "Budi" } }, directory: { platforms: { telegram: [{ id: "-100", name: "Tim", type: "group" }] } }, allowedUsers: ["222", "333", "*"], allowedChats: ["-100", "-200"] });
+  assert.deepEqual(h.accounts.map((a) => [a.id, a.src]), [["222", "pairing"], ["333", "allowlist"]]);
+  assert.deepEqual(h.chats.map((x) => [x.id, x.allowed]), [["-100", true], ["-200", true]]);
+  const o = openclawAccess({ allowFrom: ["telegram:111", "*"], groups: { "*": {}, "-1001": {} }, accounts: { work: { allowFrom: ["444"], groups: { "-1002": {} } } } }, [{ account: "default", entry: "555" }, { account: "work", entry: "111" }]);
+  assert.deepEqual(o.accounts.map((a) => [a.id, a.src, a.account]), [["555", "pairing", undefined], ["111", "pairing", "work"], ["444", "allowlist", "work"]]);
+  assert.deepEqual(o.chats.map((x) => x.id), ["-1001", "-1002"]);
+});
+
+test("revoke needs a valid id and says whether it is a person or a group", async () => {
+  const f = join(tmpdir(), "zz-revoke-" + String(process.pid), "x.yaml");
+  for (const q of [{ ref: "*", scope: "user" }, { ref: "a b", scope: "user" }, { ref: "1", scope: "other" }, { ref: "1" }]) {
+    const r = await extAct("hermes", f, JSON.stringify({ action: "remove-access", kind: "channel", name: "telegram", ...q }));
+    assert.equal(r.ok, false);
+  }
+});
+
+test("the model of a Hermes profile is read from its config without starting the CLI", () => {
+  assert.equal(hermesModelOf('model:\n  # note\n  default: "grok-4.3"\n\n  provider: auto\nother: 1\n'), "grok-4.3");
+  assert.equal(hermesModelOf("model:\n  model: gpt-x # c\n"), "gpt-x");
+  assert.equal(hermesModelOf("model: plain\n"), "plain");
+  assert.equal(hermesModelOf("display:\n  a: 1\n"), "—");
 });

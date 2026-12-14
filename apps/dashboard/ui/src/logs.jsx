@@ -3,11 +3,12 @@ import { fmt } from './api.js'
 import { LEVEL_LABEL, SOURCE_LABEL, SOURCES, mergeEntries, toEntry } from './integrate.js'
 import { FactList, TimeRange, dayEndRFC3339, dayStartRFC3339, useNames } from './widgets.jsx'
 import { LoadGate, Pending, useDash } from './ui.jsx'
+import { HelpTip } from './widgets'
 
 export function LogList({ entries, onOpenPeer, empty }) {
   const names = useNames()
   const [open, setOpen] = useState('')
-  if (!entries.length) return <p className="empty">{empty || 'Belum ada log pada tampilan ini.'}</p>
+  if (!entries.length) return <p className="empty">{empty || 'No logs in this view yet.'}</p>
   return (
     <div className="log-stream">
       {entries.map((entry) => {
@@ -209,86 +210,86 @@ export function LogsPanel({ onOpenPeer, peerId, onClearPeer }) {
     <div className="stack">
       <div className="stats">
         <button type="button" className={level === 'all' ? 'stat current' : 'stat'} onClick={() => setLevel('all')}>
-          <span>Log dimuat</span>
+          <span>Logs loaded</span>
           <b>{entries.length}</b>
-          <small>{pending ? 'Masih ada halaman' : 'Halaman terakhir sudah ikut'}</small>
+          <small>{pending ? 'More pages available' : 'Last page already included'}</small>
         </button>
         <button type="button" className={level === 'error' ? 'stat bad current' : 'stat bad'} onClick={() => setLevel(level === 'error' ? 'all' : 'error')}>
-          <span>Masalah</span>
+          <span>Issues</span>
           <b>{counts.error}</b>
-          <small>Ditolak, gagal, atau dead letter</small>
+          <small>Denied, failed, or dead letter</small>
         </button>
         <button type="button" className={level === 'warn' ? 'stat warn current' : 'stat warn'} onClick={() => setLevel(level === 'warn' ? 'all' : 'warn')}>
-          <span>Perlu perhatian</span>
+          <span>Needs attention</span>
           <b>{counts.warn}</b>
-          <small>Menunggu, karantina, atau kedaluwarsa</small>
+          <small>Waiting, quarantined, or expired</small>
         </button>
         <button type="button" className={level === 'info' ? 'stat current' : 'stat'} onClick={() => setLevel(level === 'info' ? 'all' : 'info')}>
           <span>Info</span>
           <b>{counts.info}</b>
-          <small>Berjalan normal</small>
+          <small>Running normally</small>
         </button>
       </div>
       <section className="filter-panel">
         <div className="filter-actions">
-          <div className="seg" role="group" aria-label="Sumber log">
-            <button type="button" aria-pressed={source === 'all'} onClick={() => setSource('all')}>Semua</button>
+          <div className="seg" role="group" aria-label="Log source">
+            <button type="button" aria-pressed={source === 'all'} onClick={() => setSource('all')}>All</button>
             {SOURCES.map((item) => (
               <button key={item.id} type="button" aria-pressed={source === item.id} onClick={() => setSource(item.id)}>{item.label}</button>
             ))}
           </div>
-          <button type="button" className="pick" aria-pressed={live} onClick={() => setLive((value) => !value)}>Ikuti log baru</button>
-          {pending ? <button type="button" className="ghost" onClick={loadMore} disabled={pulling || loading}>{pulling ? 'Mengambil…' : 'Muat dari server'}</button> : null}
+          <button type="button" className="pick" aria-pressed={live} onClick={() => setLive((value) => !value)}>Follow new logs</button>
+          {pending ? <button type="button" className="ghost" onClick={loadMore} disabled={pulling || loading}>{pulling ? 'Fetching…' : 'Load from server'}</button> : null}
         </div>
         <div className="filter-row">
           <TimeRange from={from} until={until} onChange={(nextFrom, nextUntil) => { setFrom(nextFrom); setUntil(nextUntil); setPage(0) }} />
           <label className="field">
-            <span>Aksi</span>
-            <input value={actionQuery} placeholder="misalnya peer_auth" aria-label="Saring aksi" onChange={(event) => { setActionQuery(event.target.value); setPage(0) }} />
+            <span>Action</span>
+            <input value={actionQuery} placeholder="for example peer_auth" aria-label="Filter action" onChange={(event) => { setActionQuery(event.target.value); setPage(0) }} />
           </label>
           <label className="field">
-            <span>Topik</span>
-            <input value={topicQuery} placeholder="Topik percakapan" aria-label="Saring topik" onChange={(event) => { setTopicQuery(event.target.value); setPage(0) }} />
+            <span>Topic</span>
+            <input value={topicQuery} placeholder="Conversation topic" aria-label="Filter topic" onChange={(event) => { setTopicQuery(event.target.value); setPage(0) }} />
           </label>
           <label className="field">
             <span>Peer</span>
-            <input value={peerQuery} placeholder="Nama atau ID peer" aria-label="Saring peer" onChange={(event) => { setPeerQuery(event.target.value); setPage(0) }} />
+            <input value={peerQuery} placeholder="Peer name or ID" aria-label="Filter peer" onChange={(event) => { setPeerQuery(event.target.value); setPage(0) }} />
           </label>
           <label className="field">
             <span>Error</span>
-            <input value={errorQuery} placeholder="Teks kegagalan" aria-label="Saring error" onChange={(event) => { setErrorQuery(event.target.value); setPage(0) }} />
+            <input value={errorQuery} placeholder="Failure text" aria-label="Filter error" onChange={(event) => { setErrorQuery(event.target.value); setPage(0) }} />
           </label>
         </div>
         <div className="chips">
           {peerId ? (
-            <button type="button" className="chip" onClick={onClearPeer}>Peer {peerLabel} · hapus saringan</button>
+            <button type="button" className="chip" onClick={onClearPeer}>Peer {peerLabel} · clear filters</button>
           ) : null}
-          <span className="chip">{visible.length} tampil</span>
-          {stamp ? <span className="chip">Diperbarui {fmt(stamp)}</span> : null}
-          {live ? <span className="chip">Memeriksa tiap 15 detik</span> : null}
+          <span className="chip">{visible.length} shown</span>
+          {stamp ? <span className="chip">Updated {fmt(stamp)}</span> : null}
+          {live ? <span className="chip">Checking every 15 seconds</span> : null}
         </div>
       </section>
       <div className="log-pager">
-        <button type="button" className="ghost" disabled={safePage === 0} onClick={() => setPage(safePage - 1)}>Sebelumnya</button>
-        <span>Halaman {safePage + 1} dari {pageCount}</span>
-        <button type="button" className="ghost" disabled={safePage + 1 >= pageCount} onClick={() => setPage(safePage + 1)}>Berikutnya</button>
-        {pending ? <button type="button" className="primary" onClick={pullAll} disabled={pulling || loading}>{pulling ? 'Mengambil…' : 'Tarik semua'}</button> : null}
+        <button type="button" className="ghost" disabled={safePage === 0} onClick={() => setPage(safePage - 1)}>Previous</button>
+        <span>Page {safePage + 1} of {pageCount}</span>
+        <button type="button" className="ghost" disabled={safePage + 1 >= pageCount} onClick={() => setPage(safePage + 1)}>Next</button>
+        {pending ? <button type="button" className="primary" onClick={pullAll} disabled={pulling || loading}>{pulling ? 'Fetching…' : 'Fetch all'}</button> : null}
       </div>
-      {loading ? <Pending label="Menggabungkan audit, pengiriman, dan percakapan…" /> : null}
-      {pulling ? <Pending label="Menarik halaman berikutnya…" /> : null}
-      {!loading && loadError ? <LoadGate error={loadError} onRetry={() => { setLoadError(''); setAttempt((n) => n + 1) }} label="Memuat log…" /> : null}
+      {loading ? <Pending label="Merging audit, deliveries, and conversations…" /> : null}
+      {pulling ? <Pending label="Fetching the next page…" /> : null}
+      {!loading && loadError ? <LoadGate error={loadError} onRetry={() => { setLoadError(''); setAttempt((n) => n + 1) }} label="Loading logs…" /> : null}
       {loading || loadError ? null : (
         <div className="log-pane">
           <LogList
             entries={pageRows}
             onOpenPeer={onOpenPeer}
             empty={entries.length
-              ? 'Tidak ada log yang cocok dengan saringan ini.'
-              : 'Tidak ada log' + (from && until ? ' pada ' + from + ' sampai ' + until : '') + (peerLabel ? ' untuk ' + peerLabel : '') + '.'}
+              ? 'No logs match this filter.'
+              : 'No logs' + (from && until ? ' from ' + from + ' to ' + until : '') + (peerLabel ? ' for ' + peerLabel : '') + '.'}
           />
         </div>
       )}
-      <p className="note">Daftar log digulung di panel ini. Halaman di atas memotong 25 baris. Muat dari server mengambil halaman berikutnya dari Hub.</p>
+      <HelpTip label="About this section" text={'The log list scrolls inside this panel. The pages above cut it into 25 rows. Load from server fetches the next page from the Hub.'} />
     </div>
   )
 }

@@ -306,3 +306,26 @@ test("writeOverride reads the local veto and force flags", () => {
   assert.deepEqual(writeOverride({ OPENCLAW_SUPERLINK_SKILL_WRITE: "0" }), { readOnly: true });
   assert.deepEqual(writeOverride({ OPENCLAW_SUPERLINK_SKILL_WRITE: "1" }), { readOnly: false });
 });
+
+test("settings reads run together with a change and every command is still answered once", async () => {
+  const { root, base } = await sandbox();
+  try {
+    const done: string[] = [];
+    const cmds: SkillCommand[] = [
+      { id: "r1", agentId: "claude-code", runtime: "claude", op: "config-get", skill: "" },
+      { ...put("notes"), id: "w1", agentId: "claude-code" },
+      { id: "r2", agentId: "claude-code", runtime: "claude", op: "config-get", skill: "" },
+      { id: "r3", agentId: "claude-code", runtime: "claude", op: "config-get", skill: "" },
+      { id: "r4", agentId: "claude-code", runtime: "claude", op: "config-get", skill: "" },
+      { id: "r5", agentId: "claude-code", runtime: "claude", op: "config-get", skill: "" },
+    ];
+    const n = await runSkillCommands(
+      { claim: async () => cmds, finish: async (id) => void done.push(id) },
+      [{ runtime: "claude", readOnly: false, writeEnabled: true, rootFor: () => root, configFile: join(base, "settings.json") } as never],
+    );
+    assert.equal(n, 6);
+    assert.deepEqual([...done].sort(), ["r1", "r2", "r3", "r4", "r5", "w1"]);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});

@@ -65,6 +65,8 @@ type server struct {
 	signer   *signer // nil = read-only dashboard
 	users    *userStore
 	writes   *writeLimiter
+	hidden   hiddenAgents
+	layouts  layoutStore
 }
 
 func newHubClient(c config) (*http.Client, error) {
@@ -139,6 +141,7 @@ func newServer(c config) (*server, error) {
 		s.cookie = "__Host-sl_dash"
 	}
 	s.loadDashSettings()
+	s.layouts.load(layoutFilePath(c.UsersFile))
 	if c.UsersFile != "" { // sessions survive a restart (e.g. an update) instead of logging everyone out
 		s.sess.restore(filepath.Join(filepath.Dir(c.UsersFile), "dashboard-sessions.json"))
 	}
@@ -160,6 +163,8 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /api/hub/{name}", s.requireSession(s.handleList))
 	s.mountUsers(mux)
 	s.mountDashSettings(mux)
+	s.mountHiddenAgents(mux)
+	s.mountLayouts(mux)
 	s.mountWrites(mux)
 	mux.Handle("GET /", s.staticFS)
 	return s.guard(mux)

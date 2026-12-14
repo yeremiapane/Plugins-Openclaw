@@ -2,15 +2,15 @@
 
 export const SOURCES = [
   { id: 'audit', path: 'hub/audit-events', key: 'events', label: 'Audit' },
-  { id: 'delivery', path: 'hub/deliveries', key: 'deliveries', label: 'Pengiriman' },
-  { id: 'conversation', path: 'hub/conversations', key: 'conversations', label: 'Percakapan' },
+  { id: 'delivery', path: 'hub/deliveries', key: 'deliveries', label: 'Deliveries' },
+  { id: 'conversation', path: 'hub/conversations', key: 'conversations', label: 'Conversations' },
 ]
 
 export const SOURCE_LABEL = Object.fromEntries(SOURCES.map((source) => [source.id, source.label]))
 
 export const LEVEL_LABEL = {
-  error: 'Masalah',
-  warn: 'Perhatian',
+  error: 'Issues',
+  warn: 'Attention',
   info: 'Info',
 }
 
@@ -49,14 +49,14 @@ function describe(source, row) {
     }
   }
   if (source === 'delivery') {
-    const tries = row.attemptCount == null ? '' : String(row.attemptCount) + ' percobaan'
+    const tries = row.attemptCount == null ? '' : String(row.attemptCount) + ' attempts'
     return {
-      title: 'Pengiriman ' + (row.state || ''),
+      title: 'Deliveries' + (row.state || ''),
       detail: row.lastError || tries || row.id || '',
     }
   }
   return {
-    title: row.topicKey || 'Percakapan',
+    title: row.topicKey || 'Conversations',
     detail: row.status || '',
   }
 }
@@ -108,7 +108,7 @@ export async function loadOne(client, path, key, pages) {
     const result = await pullPages(client, path, key, {}, pages)
     return { ...result, error: '' }
   } catch (error) {
-    return { rows: [], more: false, error: error.message || 'Gagal memuat' }
+    return { rows: [], more: false, error: error.message || 'Failed to load' }
   }
 }
 

@@ -174,6 +174,9 @@ func (s *server) handleWrite(rt writeRoute) http.HandlerFunc {
 			problem(w, http.StatusBadRequest, "invalid agentId")
 			return
 		}
+		if rt.field == "agentId" && s.refuseHidden(w, "", val) { // a binding is an owner-side agent's setting
+			return
+		}
 		var sendVal any = val
 		if rt.field == "tags" {
 			tags, ok := parseTags(val)

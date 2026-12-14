@@ -4,17 +4,18 @@ import { TABS } from './catalog.js'
 import { LoadGate, Modal, Pending, Pill, Skeleton, useDash } from './ui.jsx'
 import { PeerThread } from './conversation.jsx'
 import { ColumnPicker, FactList, ResizableTh, TimeRange, cellText, dayEndRFC3339, dayStartRFC3339, defaultColWidth, readable, useColumnWidths, useNames } from './widgets.jsx'
+import { HelpTip } from './widgets'
 
 const GROUPS = {
-  conversations: [['peerId', 'Peer'], ['topicKey', 'Topik'], ['status', 'Status']],
+  conversations: [['peerId', 'Peer'], ['topicKey', 'Topic'], ['status', 'Status']],
   deliveries: [['targetPeerId', 'Peer'], ['state', 'Status']],
-  audit: [['action', 'Aksi'], ['actorId', 'Aktor'], ['decision', 'Keputusan']],
+  audit: [['action', 'Action'], ['actorId', 'Actor'], ['decision', 'Decision']],
 }
 
 const SUMMARY = {
-  conversations: [['topicKey', 'Topik'], ['peerId', 'Peer'], ['status', 'Status', 'pill'], ['lastActivityAt', 'Aktivitas']],
-  deliveries: [['id', 'ID'], ['targetPeerId', 'Peer'], ['state', 'Status', 'pill'], ['attemptCount', 'Coba'], ['lastError', 'Error']],
-  audit: [['happenedAt', 'Waktu'], ['action', 'Aksi'], ['actorId', 'Aktor'], ['decision', 'Keputusan', 'pill']],
+  conversations: [['topicKey', 'Topic'], ['peerId', 'Peer'], ['status', 'Status', 'pill'], ['lastActivityAt', 'Activity']],
+  deliveries: [['id', 'ID'], ['targetPeerId', 'Peer'], ['state', 'Status', 'pill'], ['attemptCount', 'Tries'], ['lastError', 'Error']],
+  audit: [['happenedAt', 'Time'], ['action', 'Action'], ['actorId', 'Actor'], ['decision', 'Decision', 'pill']],
 }
 
 export function ActivityPanel({ tab, onOpenPeer }) {
@@ -110,7 +111,7 @@ export function ActivityPanel({ tab, onOpenPeer }) {
         next = page.next
       }
       if (found) setSelected(found)
-      else showError('ID itu tidak ada pada halaman yang berhasil diambil.')
+      else showError('That ID is not on the pages that were loaded.')
     } catch (error) {
       showError(error.message)
     } finally {
@@ -125,7 +126,7 @@ export function ActivityPanel({ tab, onOpenPeer }) {
   })
   const groups = new Map()
   rows.forEach((row) => {
-    const key = row[groupBy] === undefined || row[groupBy] === null || row[groupBy] === '' ? '(kosong)' : String(row[groupBy])
+    const key = row[groupBy] === undefined || row[groupBy] === null || row[groupBy] === '' ? '(empty)' : String(row[groupBy])
     if (!groups.has(key)) groups.set(key, [])
     groups.get(key).push(row)
   })
@@ -151,17 +152,17 @@ export function ActivityPanel({ tab, onOpenPeer }) {
       <section className="stack">
         <div className="filter-panel">
           <div className="filter-actions">
-            <div className="seg" role="group" aria-label="Cara melihat">
-              <button type="button" aria-pressed={mode === 'list'} onClick={() => setMode('list')}>Daftar</button>
-              <button type="button" aria-pressed={mode === 'group'} onClick={() => setMode('group')}>Kelompok</button>
+            <div className="seg" role="group" aria-label="View as">
+              <button type="button" aria-pressed={mode === 'list'} onClick={() => setMode('list')}>List</button>
+              <button type="button" aria-pressed={mode === 'group'} onClick={() => setMode('group')}>Grouped</button>
             </div>
             <ColumnPicker columns={SUMMARY[tab]} hidden={hidden} onToggle={(key) => setHidden((current) => ({ ...current, [key]: !current[key] }))} />
           </div>
           <div className="filter-row">
             {mode === 'group' ? (
               <label className="field">
-                <span>Kelompok</span>
-                <select aria-label="Kelompokkan menurut" value={groupBy} onChange={(event) => setGroupBy(event.target.value)}>
+                <span>Grouped</span>
+                <select aria-label="Group by" value={groupBy} onChange={(event) => setGroupBy(event.target.value)}>
                   {GROUPS[tab].map((item) => <option key={item[0]} value={item[0]}>{item[1]}</option>)}
                 </select>
               </label>
@@ -172,7 +173,7 @@ export function ActivityPanel({ tab, onOpenPeer }) {
                 <span>{filter[1]}</span>
                 {Array.isArray(filter[2]) ? (
                   <select aria-label={filter[1]} defaultValue="" onChange={(event) => applyFilter(filter[0], event.target.value)}>
-                    {filter[2].map((option) => <option key={option || 'any'} value={option}>{option || 'Semua'}</option>)}
+                    {filter[2].map((option) => <option key={option || 'any'} value={option}>{option || 'All'}</option>)}
                   </select>
                 ) : (
                   <input placeholder={filter[1]} aria-label={filter[1]} onBlur={(event) => applyFilter(filter[0], event.target.value)} />
@@ -180,25 +181,25 @@ export function ActivityPanel({ tab, onOpenPeer }) {
               </label>
             ))}
             <form className="field" onSubmit={findId}>
-              <span>Cari ID</span>
+              <span>Search ID</span>
               <span className="find-line">
-                <input value={query} placeholder="ID catatan" aria-label="Cari menurut ID" onChange={(event) => setQuery(event.target.value)} />
-                <button type="submit" className="primary" disabled={seeking}>Cari</button>
+                <input value={query} placeholder="Record ID" aria-label="Search by ID" onChange={(event) => setQuery(event.target.value)} />
+                <button type="submit" className="primary" disabled={seeking}>Search</button>
               </span>
             </form>
           </div>
         </div>
         <div className="chips">
           {Object.keys(counts).map((key) => <span className="chip" key={key}>{key} · {counts[key]}</span>)}
-          <span className="chip">{rows.length} dimuat{cursor ? ' · ada lagi' : ''}</span>
+          <span className="chip">{rows.length} loaded{cursor ? ' · more available' : ''}</span>
         </div>
-        {seeking ? <Pending label="Mencari ID di halaman berikutnya…" /> : null}
-        {loading ? <Skeleton label="Memuat aktivitas…" /> : loadError && rows.length === 0 ? (
-          <LoadGate error={loadError} onRetry={() => { setLoading(true); load(filters, '', false).catch((error) => setLoadError(error.message)).finally(() => setLoading(false)) }} label="Memuat aktivitas…" />
+        {seeking ? <Pending label="Looking for the ID on the next pages…" /> : null}
+        {loading ? <Skeleton label="Loading activity…" /> : loadError && rows.length === 0 ? (
+          <LoadGate error={loadError} onRetry={() => { setLoading(true); load(filters, '', false).catch((error) => setLoadError(error.message)).finally(() => setLoading(false)) }} label="Loading activity…" />
         ) : rows.length === 0 ? (
           <div className="empty-block">
-            <p className="empty">{from && until ? 'Tidak ada catatan pada rentang tanggal ini.' : emptyCopy(tab)}</p>
-            {from && until ? <button type="button" className="ghost" onClick={() => applyTime('', '')}>Tampilkan semua tanggal</button> : null}
+            <p className="empty">{from && until ? 'No records in this date range.' : emptyCopy(tab)}</p>
+            {from && until ? <button type="button" className="ghost" onClick={() => applyTime('', '')}>Show all dates</button> : null}
           </div>
         ) : mode === 'list' ? (
           <RecordTable rows={rows} columns={columns} selected={selected} onSelect={setSelected} layout={layout} />
@@ -219,7 +220,7 @@ export function ActivityPanel({ tab, onOpenPeer }) {
           <button type="button" className="ghost" disabled={more} onClick={() => {
             setMore(true)
             load(filters, cursor, true).catch((error) => showError(error.message)).finally(() => setMore(false))
-          }}>{more ? 'Memuat…' : 'Muat lagi'}</button>
+          }}>{more ? 'Loading…' : 'Load more'}</button>
         ) : null}
       </section>
       {selected ? (
@@ -232,14 +233,14 @@ export function ActivityPanel({ tab, onOpenPeer }) {
 }
 
 function emptyCopy(tab) {
-  if (tab === 'conversations') return 'Belum ada percakapan. Catatan muncul setelah pemilik memulai permintaan ke peer.'
-  if (tab === 'deliveries') return 'Belum ada pengiriman.'
-  return 'Belum ada audit.'
+  if (tab === 'conversations') return 'No conversations yet. Records appear after the owner starts a request to a peer.'
+  if (tab === 'deliveries') return 'No deliveries yet.'
+  return 'No audit records yet.'
 }
 
 function RecordTable({ rows, columns, selected, onSelect, layout }) {
   const names = useNames()
-  if (!rows.length) return <p className="empty">Tidak ada data pada tampilan ini.</p>
+  if (!rows.length) return <p className="empty">No data in this view.</p>
   const width = columns.reduce((sum, col) => sum + layout.widthOf(col[0], defaultColWidth(col[0], col[1])), 0)
   return (
     <div className="card table-wrap">
@@ -272,8 +273,8 @@ function RecordBody({ tab, row, onOpenPeer, onSelect }) {
   return (
     <div className="stack">
       <FactList row={row} />
-      {row.peerId && onOpenPeer ? <button type="button" className="ghost" onClick={() => onOpenPeer(row.peerId)}>Buka peer</button> : null}
-      {row.targetPeerId && onOpenPeer ? <button type="button" className="ghost" onClick={() => onOpenPeer(row.targetPeerId)}>Buka peer tujuan</button> : null}
+      {row.peerId && onOpenPeer ? <button type="button" className="ghost" onClick={() => onOpenPeer(row.peerId)}>Open peer</button> : null}
+      {row.targetPeerId && onOpenPeer ? <button type="button" className="ghost" onClick={() => onOpenPeer(row.targetPeerId)}>Open target peer</button> : null}
       <Related row={row} onSelect={tab === 'conversations' ? onSelect : null} />
     </div>
   )
@@ -311,35 +312,35 @@ function Related({ row, onSelect }) {
     return () => { alive = false }
   }, [client, peer])
 
-  if (!peer) return <p className="note">Catatan ini tidak punya peer, jadi pengiriman dan audit tidak bisa digabung otomatis.</p>
+  if (!peer) return <HelpTip label="About this section" text={'This record has no peer, so deliveries and audit cannot be matched automatically.'} />
   if (error) return <p className="note">{error}</p>
   if (!pack) return <Skeleton rows={4} cols={2} />
   return (
     <div className="stack">
-      <h3>Percakapan peer yang sama</h3>
-      <Mini rows={pack.conversations} empty="Tidak ada percakapan lain." render={(item) => (
+      <h3>Conversations of the same peer</h3>
+      <Mini rows={pack.conversations} empty="No other conversations." render={(item) => (
         <button type="button" className={item.id === row.id ? 'mini-row current' : 'mini-row'} onClick={() => onSelect && onSelect(item)} disabled={!onSelect}>
           <span>{readable(item, 'id')}</span>
           <Pill value={item.status} />
         </button>
       )} />
-      <h3>Pengiriman ke peer itu</h3>
-      <Mini rows={pack.deliveries} empty="Tidak ada pengiriman." render={(item) => (
+      <h3>Deliveries to that peer</h3>
+      <Mini rows={pack.deliveries} empty="No deliveries." render={(item) => (
         <div className="mini-row">
           <span className="mono">{item.id}</span>
           <Pill value={item.state} />
           <span>{item.lastError || fmt(item.createdAt)}</span>
         </div>
       )} />
-      <h3>Audit yang melibatkan peer itu</h3>
-      <Mini rows={pack.audit} empty="Tidak ada audit." render={(item) => (
+      <h3>Audit involving that peer</h3>
+      <Mini rows={pack.audit} empty="No audit records." render={(item) => (
         <div className="mini-row">
           <span>{item.action}</span>
           <Pill value={item.decision} />
           <span>{fmt(item.happenedAt)}</span>
         </div>
       )} />
-      {pack.more ? <p className="note">Yang tampil 30 catatan terbaru untuk peer ini.</p> : null}
+      {pack.more ? <p className="note">Showing the latest 30 records for this peer.</p> : null}
     </div>
   )
 }

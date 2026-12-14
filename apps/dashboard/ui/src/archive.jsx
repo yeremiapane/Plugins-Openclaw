@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react'
 import { can, fmt } from './api.js'
 import { Field, LoadGate, Modal, Pending, Pill, Skeleton, useDash } from './ui.jsx'
 import { FactList, ResizableTh, defaultColWidth, useColumnWidths } from './widgets.jsx'
+import { HelpTip } from './widgets'
 
 const ARCHIVE_COLS = [
   ['label', 'Label'],
-  ['description', 'Deskripsi'],
+  ['description', 'Description'],
   ['id', 'ID'],
-  ['revokedAt', 'Dicabut'],
-  ['createdAt', 'Dibuat'],
+  ['revokedAt', 'Revoked'],
+  ['createdAt', 'Created'],
 ]
 
 export function ArchivePanel() {
@@ -36,8 +37,8 @@ export function ArchivePanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attempt])
 
-  if (!rows && error) return <LoadGate error={error} onRetry={() => { setError(''); setAttempt((n) => n + 1) }} label="Memuat arsip…" />
-  if (!rows) return <Skeleton label="Memuat arsip…" />
+  if (!rows && error) return <LoadGate error={error} onRetry={() => { setError(''); setAttempt((n) => n + 1) }} label="Loading archive…" />
+  if (!rows) return <Skeleton label="Loading archive…" />
   const ids = rows.map((row) => row.id)
   const selected = ids.filter((id) => picked[id])
   const canWrite = me.writes && can(me.role, 'admin')
@@ -45,7 +46,7 @@ export function ArchivePanel() {
 
   return (
     <div className="stack">
-      <p className="note">Archived peers are no longer visible in the Peers, Conversations, Deliveries, or Audit sections. Audit data for these peers is only available here. Permanently deleting a peer removes the peer along with its conversations and deliveries. The audit trail is kept.</p>
+      <HelpTip label="About this section" text={'Archived peers are no longer visible in the Peers, Conversations, Deliveries, or Audit sections. Audit data for these peers is only available here. Permanently deleting a peer removes the peer along with its conversations and deliveries. The audit trail is kept.'} />
       {selected.length > 0 ? (
         <div className="bar">
           <span>{selected.length} peer in archive</span>
@@ -135,11 +136,11 @@ function ArchiveDetail({ peer, canRevoke, canPurge, onClose, onPurge, onRevoke }
     return () => { alive = false }
   }, [client, peer.id])
   return (
-    <Modal title={'Arsip ' + (peer.label || peer.id)} onClose={onClose} wide>
+    <Modal title={'Archive' + (peer.label || peer.id)} onClose={onClose} wide>
       <div className="stack">
         <FactList row={peer} />
         <h3>Audit this peer</h3>
-        <p className="note">These events are hidden from the Audit menu because the peer has been archived.</p>
+        <HelpTip label="More information" text={<>These events are hidden from the Audit menu because the peer has been archived.</>} />
         {error ? <p className="note">{error}</p> : null}
         {!audit && !error ? <Skeleton rows={3} cols={2} /> : null}
         {audit && audit.length === 0 ? <p className="note">No audit data available.</p> : null}
@@ -187,11 +188,11 @@ function RevokeModal({ peer, onClose, onDone }) {
   return (
     <Modal title="Revoke Peer Access" onClose={onClose} busy={busy}>
       <form className="stack" onSubmit={submit}>
-        <p className="note">This peer's key can no longer be used. Open conversations will be closed and cannot be continued.</p>
+        <HelpTip label="About this section" text={'This peer\'s key can no longer be used. Open conversations will be closed and cannot be continued.'} />
         <Field label="Reason">
           <input value={reason} maxLength={64} onChange={(event) => setReason(event.target.value)} required />
         </Field>
-        {busy ? <Pending label="Revolving access…" /> : null}
+        {busy ? <Pending label="Revoking access…" /> : null}
         <div className="actions">
           <button type="button" className="ghost" onClick={onClose} disabled={busy}>Cancel</button>
           <button type="submit" className="danger" disabled={busy}>Yes, revoke access</button>
@@ -208,7 +209,7 @@ function PurgeModal({ ids, onClose, onDone }) {
   async function submit(event) {
     event.preventDefault()
     if (!reason.trim()) {
-      showError('Alasan wajib diisi.')
+      showError('A reason is required.')
       return
     }
     setBusy(true)
@@ -232,8 +233,8 @@ function PurgeModal({ ids, onClose, onDone }) {
         </Field>
         {busy ? <Pending label="Deleting peer…" /> : null}
         <div className="actions">
-          <button type="button" className="ghost" onClick={onClose} disabled={busy}>Batal</button>
-          <button type="submit" className="danger" disabled={busy}>Ya, hapus selamanya</button>
+          <button type="button" className="ghost" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="submit" className="danger" disabled={busy}>Yes, delete permanently</button>
         </div>
       </form>
     </Modal>

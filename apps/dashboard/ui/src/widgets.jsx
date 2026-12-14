@@ -1,4 +1,4 @@
-import { Fragment, createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { fmt } from './api.js'
 import { Pill, useDash } from './ui.jsx'
 
@@ -39,7 +39,7 @@ export function NamesProvider({ children }) {
       if (!id) return ''
       if (peers[id]) return peers[id]
       if (invites[id]) return invites[id]
-      if (String(id).startsWith('own_')) return 'Pemilik'
+      if (String(id).startsWith('own_')) return 'Owner'
       return ''
     },
   }), [peers, invites])
@@ -69,56 +69,56 @@ function nameFor(row, key, names) {
   if (key === 'id') return row.displayName || row.label || row.topicKey || ''
   if (key === 'peerId' || key === 'targetPeerId' || key === 'proposedPeerId') return directory.peer(String(row[key] || ''))
   if (key === 'inviteId') return directory.invite(String(row[key] || ''))
-  if (key === 'ownerId') return 'Pemilik'
-  if (key === 'remoteContextId') return 'Konteks'
-  if (key === 'messageId') return 'Pesan'
+  if (key === 'ownerId') return 'Owner'
+  if (key === 'remoteContextId') return 'Context'
+  if (key === 'messageId') return 'Message'
   if (key === 'pairingId') return directory.peer(row.peerId || '')
   if (key === 'actorId' || key === 'targetId') return directory.any(String(row[key] || ''))
   return ''
 }
 
 export const HELP = {
-  id: 'Pengenal unik catatan ini di Hub.',
-  label: 'Nama singkat yang Anda beri saat membuatnya.',
-  description: 'Catatan pemilik. Agen memakai teks ini untuk memilih peer tanpa harus mengingat label persis.',
-  displayName: 'Nama yang tampil di panel. Boleh berbeda dari label teknis.',
-  tags: 'Label pendek untuk mengelompokkan peer, dipisah koma.',
-  status: 'Kondisi saat ini. active berarti boleh dipakai. revoked berarti sudah dicabut.',
-  state: 'Tahap siklus. Untuk undangan: pending belum dipakai, redeemed sudah dipakai, expired habis waktu, revoked dibatalkan.',
-  scope: 'Batas wewenang yang dibawa undangan ini.',
-  expiresAt: 'Setelah waktu ini, catatan tidak lagi berlaku.',
-  redeemedAt: 'Saat undangan berhasil dipakai untuk memulai pairing.',
-  revokedAt: 'Saat undangan atau peer dibatalkan.',
-  createdAt: 'Saat catatan dibuat.',
-  lastSeenAt: 'Terakhir kali peer terhubung ke Hub.',
-  ownerId: 'Pemilik Hub yang menaungi catatan ini.',
-  peerId: 'Peer yang menjadi lawan pada catatan ini.',
-  topicKey: 'Topik percakapan. Dipakai untuk mengarahkan permintaan ke peer yang tepat.',
-  remoteContextId: 'Pengenal konteks di sisi peer, bukan di Hub.',
-  lastActivityAt: 'Aktivitas terakhir pada percakapan ini.',
-  messageId: 'Pesan yang sedang atau sudah dikirim.',
-  targetPeerId: 'Peer yang harus menerima pengiriman ini.',
-  attemptCount: 'Berapa kali pengiriman sudah dicoba.',
-  nextAttemptAt: 'Jadwal percobaan berikutnya bila belum berhasil.',
-  ackDeadlineAt: 'Batas waktu menunggu tanda terima dari peer.',
-  ackedAt: 'Saat tanda terima masuk.',
-  execState: 'Status eksekusi di sisi penerima, kalau peer melaporkannya.',
-  quarantined: 'Ya berarti pesan ditahan dan tidak dikirim sampai ditinjau.',
-  lastError: 'Alasan kegagalan terakhir. Kosong bila belum ada gagal.',
-  actorId: 'Siapa yang melakukan aksi ini.',
-  action: 'Nama aksi yang dicatat, misalnya peer.revoke atau admin.policy.',
-  targetId: 'Objek yang dikenai aksi.',
-  decision: 'allow berarti diizinkan. deny berarti ditolak.',
-  happenedAt: 'Waktu kejadian menurut Hub.',
-  metadata: 'Rincian tambahan. Token dan rahasia tidak disimpan di sini.',
-  pairingId: 'Pengenal proses pairing.',
-  inviteId: 'Undangan yang memulai pairing ini.',
-  ownerAFingerprint: 'Sidik jari kunci pemilik. Cocokkan lewat saluran yang Anda percaya.',
-  peerBFingerprint: 'Sidik jari kunci peer. Ketik ulang saat menyetujui.',
-  name: 'Nama yang dipakai untuk masuk ke panel.',
-  role: 'viewer hanya melihat. operator mengubah peer dan undangan. admin juga mengatur pengguna dan kebijakan.',
-  disabled: 'Pengguna nonaktif tidak bisa masuk.',
-  created: 'Saat akun panel ini dibuat.',
+  id: 'Unique identifier of this record in the Hub.',
+  label: 'The short name you gave it when you created it.',
+  description: 'The owner\'s note. Agents use this text to pick a peer without having to remember the exact label.',
+  displayName: 'Name shown in the panel. It may differ from the technical label.',
+  tags: 'Short labels for grouping peers, separated by commas.',
+  status: 'Current state. active means it can be used. revoked means it has been revoked.',
+  state: 'Lifecycle stage. For invites: pending is not used yet, redeemed is used, expired has timed out, revoked is cancelled.',
+  scope: 'The scope of authority this invite carries.',
+  expiresAt: 'After this time the record is no longer valid.',
+  redeemedAt: 'When the invite was used to start a pairing.',
+  revokedAt: 'When the invite or peer was cancelled.',
+  createdAt: 'When the record was created.',
+  lastSeenAt: 'The last time the peer connected to the Hub.',
+  ownerId: 'The Hub owner this record belongs to.',
+  peerId: 'The peer on the other side of this record.',
+  topicKey: 'Conversation topic. Used to route a request to the right peer.',
+  remoteContextId: 'Context identifier on the peer\'s side, not in the Hub.',
+  lastActivityAt: 'Last activity in this conversation.',
+  messageId: 'The message being or already delivered.',
+  targetPeerId: 'The peer that must receive this delivery.',
+  attemptCount: 'How many times delivery has been tried.',
+  nextAttemptAt: 'When the next attempt is scheduled if it has not succeeded.',
+  ackDeadlineAt: 'How long to wait for the peer\'s receipt.',
+  ackedAt: 'When the receipt arrived.',
+  execState: 'Execution status on the receiving side, if the peer reports it.',
+  quarantined: 'Yes means the message is held and not sent until it is reviewed.',
+  lastError: 'Reason for the last failure. Empty if nothing has failed.',
+  actorId: 'Who performed this action.',
+  action: 'Name of the recorded action, for example peer.revoke or admin.policy.',
+  targetId: 'The object the action applied to.',
+  decision: 'allow means permitted. deny means rejected.',
+  happenedAt: 'Time of the event according to the Hub.',
+  metadata: 'Extra details. Tokens and secrets are not stored here.',
+  pairingId: 'Identifier of the pairing process.',
+  inviteId: 'The invite that started this pairing.',
+  ownerAFingerprint: 'Fingerprint of the owner\'s key. Compare it over a channel you trust.',
+  peerBFingerprint: 'Fingerprint of the peer\'s key. Type it again when approving.',
+  name: 'Name used to sign in to the panel.',
+  role: 'viewer can only look. operator changes peers and invites. admin also manages users and policy.',
+  disabled: 'A disabled user cannot sign in.',
+  created: 'When this panel account was created.',
 }
 
 export function toRFC3339(value) {
@@ -141,7 +141,7 @@ function formatDay(date) {
 }
 
 function labelDay(date) {
-  return date.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
+  return date.toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
 export function dayStartRFC3339(value) {
@@ -157,8 +157,8 @@ export function dayEndRFC3339(value) {
   return toRFC3339(date)
 }
 
-const MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember']
-const WEEKDAYS = ['Sn', 'Sl', 'Rb', 'Km', 'Jm', 'Sb', 'Mg']
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const WEEKDAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su']
 
 export function TimeRange({ from, until, onChange }) {
   const [open, setOpen] = useState(false)
@@ -226,26 +226,26 @@ export function TimeRange({ from, until, onChange }) {
   const tail = end || (!end && hover) || null
   const rangeStart = start && tail ? (tail < start ? tail : start) : null
   const rangeEnd = start && tail ? (tail < start ? start : tail) : null
-  const summary = start && end ? labelDay(start) + '  –  ' + labelDay(end) : 'Semua tanggal'
+  const summary = start && end ? labelDay(start) + '  –  ' + labelDay(end) : 'All dates'
 
   return (
     <div className="range" ref={box}>
-      <span className="field-label">Rentang tanggal</span>
+      <span className="field-label">Date range</span>
       <button type="button" className="range-trigger" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
         <span>{summary}</span>
       </button>
       {open ? (
-        <div className="range-pop" role="dialog" aria-label="Pilih rentang tanggal">
+        <div className="range-pop" role="dialog" aria-label="Choose a date range">
           <div className="range-presets">
-            <button type="button" onClick={() => preset(1)}>Hari ini</button>
-            <button type="button" onClick={() => preset(7)}>7 hari</button>
-            <button type="button" onClick={() => preset(30)}>30 hari</button>
-            <button type="button" onClick={() => commit(null, null)}>Semua</button>
+            <button type="button" onClick={() => preset(1)}>Today</button>
+            <button type="button" onClick={() => preset(7)}>7 days</button>
+            <button type="button" onClick={() => preset(30)}>30 days</button>
+            <button type="button" onClick={() => commit(null, null)}>All</button>
           </div>
           <div className="range-head">
-            <button type="button" aria-label="Bulan sebelumnya" onClick={() => setCursor(new Date(month.getFullYear(), month.getMonth() - 1, 1))}>‹</button>
+            <button type="button" aria-label="Previous month" onClick={() => setCursor(new Date(month.getFullYear(), month.getMonth() - 1, 1))}>‹</button>
             <strong>{MONTHS[month.getMonth()]} {month.getFullYear()}</strong>
-            <button type="button" aria-label="Bulan berikutnya" onClick={() => setCursor(new Date(month.getFullYear(), month.getMonth() + 1, 1))}>›</button>
+            <button type="button" aria-label="Next month" onClick={() => setCursor(new Date(month.getFullYear(), month.getMonth() + 1, 1))}>›</button>
           </div>
           <div className="range-grid" aria-hidden="true">
             {WEEKDAYS.map((name) => <span key={name}>{name}</span>)}
@@ -270,7 +270,7 @@ export function TimeRange({ from, until, onChange }) {
               )
             })}
           </div>
-          <p className="range-hint">{start && !end ? 'Pilih tanggal akhir rentang.' : 'Pilih tanggal awal, lalu tanggal akhir.'}</p>
+          <p className="range-hint">{start && !end ? 'Choose the end date of the range.' : 'Choose the start date, then the end date.'}</p>
         </div>
       ) : null}
     </div>
@@ -353,7 +353,7 @@ export function ResizableTh({ label, width, onResize }) {
         className="col-resize"
         role="separator"
         aria-orientation="vertical"
-        aria-label={'Ubah lebar ' + label}
+        aria-label={'Resize ' + label}
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={up}
@@ -382,8 +382,8 @@ export function ColumnPicker({ columns, hidden, onToggle }) {
   const shown = columns.filter((col) => !hidden[col[0]]).length
   return (
     <PickList
-      summary={'Kolom ' + shown + '/' + columns.length}
-      ariaLabel="Kolom yang tampil"
+      summary={'Columns ' + shown + '/' + columns.length}
+      ariaLabel="Visible columns"
       items={columns.map((col) => ({
         id: col[0],
         label: col[1],
@@ -411,16 +411,16 @@ export function fieldLabel(key) {
 }
 
 const NAMES = {
-  id: 'ID', label: 'Label', description: 'Deskripsi', displayName: 'Nama tampilan', tags: 'Tag',
-  status: 'Status', state: 'Status', scope: 'Cakupan', expiresAt: 'Berlaku sampai',
-  redeemedAt: 'Dipakai pada', revokedAt: 'Dibatalkan pada', createdAt: 'Dibuat', lastSeenAt: 'Terakhir terlihat',
-  ownerId: 'Pemilik', peerId: 'Peer', topicKey: 'Topik', remoteContextId: 'Konteks remote',
-  lastActivityAt: 'Aktivitas terakhir', messageId: 'Pesan', targetPeerId: 'Peer tujuan',
-  attemptCount: 'Percobaan', nextAttemptAt: 'Percobaan berikutnya', ackDeadlineAt: 'Batas tanda terima',
-  ackedAt: 'Diterima pada', execState: 'Eksekusi', quarantined: 'Karantina', lastError: 'Error terakhir',
-  actorId: 'Aktor', action: 'Aksi', targetId: 'Target', decision: 'Keputusan', happenedAt: 'Waktu',
-  metadata: 'Metadata', pairingId: 'Pairing', inviteId: 'Undangan', ownerAFingerprint: 'Sidik jari pemilik',
-  peerBFingerprint: 'Sidik jari peer', name: 'Nama', role: 'Peran', disabled: 'Nonaktif', created: 'Dibuat',
+  id: 'ID', label: 'Label', description: 'Description', displayName: 'Display name', tags: 'Tag',
+  status: 'Status', state: 'Status', scope: 'Scope', expiresAt: 'Valid until',
+  redeemedAt: 'Used at', revokedAt: 'Cancelled at', createdAt: 'Created', lastSeenAt: 'Last seen',
+  ownerId: 'Owner', peerId: 'Peer', topicKey: 'Topic', remoteContextId: 'Remote context',
+  lastActivityAt: 'Last activity', messageId: 'Message', targetPeerId: 'Target peer',
+  attemptCount: 'Attempts', nextAttemptAt: 'Next attempt', ackDeadlineAt: 'Receipt deadline',
+  ackedAt: 'Received at', execState: 'Execution', quarantined: 'Quarantined', lastError: 'Last error',
+  actorId: 'Actor', action: 'Action', targetId: 'Target', decision: 'Decision', happenedAt: 'Time',
+  metadata: 'Metadata', pairingId: 'Pairing', inviteId: 'Invites', ownerAFingerprint: 'Owner fingerprint',
+  peerBFingerprint: 'Peer fingerprint', name: 'Name', role: 'Role', disabled: 'Disabled', created: 'Created',
 }
 
 function HelpIcon() {
@@ -437,25 +437,38 @@ export function HelpTip({ label, text }) {
   const [open, setOpen] = useState(false)
   const [pos, setPos] = useState(null)
   const box = useRef(null)
+  const bubble = useRef(null)
   function place() {
     const node = box.current
     if (!node) return
     const rect = node.getBoundingClientRect()
-    const width = Math.min(260, window.innerWidth - 24)
-    const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12))
-    setPos({ left, top: rect.bottom + 8, width })
+    const width = Math.min(320, window.innerWidth - 24)
+    const height = bubble.current ? bubble.current.offsetHeight : 0
+    // Offsets are relative to the icon itself, so no ancestor (blur, transform) can shift the bubble.
+    const dx = Math.max(12 - rect.left, Math.min(0, window.innerWidth - 12 - width - rect.left))
+    const flip = height > 0 && rect.bottom + 10 + height > window.innerHeight - 12 && rect.top - 10 - height > 12
+    setPos({ dx, width, flip, arrow: Math.max(14, Math.min(rect.width / 2 - dx, width - 14)) })
   }
+  useLayoutEffect(() => {
+    if (open) place()
+  }, [open, text])
   useEffect(() => {
     if (!open) return undefined
-    place()
     function onDoc(event) {
       if (box.current && !box.current.contains(event.target)) setOpen(false)
     }
+    function onKey(event) {
+      if (event.key === 'Escape') setOpen(false)
+    }
     window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
     document.addEventListener('mousedown', onDoc)
+    document.addEventListener('keydown', onKey)
     return () => {
       window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
       document.removeEventListener('mousedown', onDoc)
+      document.removeEventListener('keydown', onKey)
     }
   }, [open])
   return (
@@ -464,13 +477,18 @@ export function HelpTip({ label, text }) {
         type="button"
         className="help-toggle"
         aria-expanded={open}
-        aria-label={(open ? 'Sembunyikan penjelasan ' : 'Lihat penjelasan ') + label}
+        aria-label={(open ? 'Hide help: ' : 'Show help: ') + label}
         onClick={() => setOpen((value) => !value)}
       >
         <HelpIcon />
       </button>
-      {open && pos ? (
-        <span className="help-bubble" role="tooltip" style={{ left: pos.left, top: pos.top, width: pos.width }}>
+      {open ? (
+        <span
+          ref={bubble}
+          className={'help-bubble' + (pos && pos.flip ? ' above' : '')}
+          role="tooltip"
+          style={pos ? { left: pos.dx, width: pos.width, '--arrow': pos.arrow + 'px' } : { left: 0, visibility: 'hidden' }}
+        >
           {text}
         </span>
       ) : null}

@@ -4,6 +4,7 @@ import { SOURCES, mergeEntries, peerRef, toEntry } from './integrate.js'
 import { LogList } from './logs.jsx'
 import { Field, Modal, Pending, Pill, Skeleton, useDash } from './ui.jsx'
 import { FactList, fieldLabel } from './widgets.jsx'
+import { HelpTip } from './widgets'
 
 function peerFrom(body) {
   if (!body || typeof body !== 'object') return null
@@ -28,7 +29,7 @@ export function PeerDialog({ id, seed, onClose, onChanged, onOpenLogs }) {
   function reload() {
     return client.api('hub/peers/' + encodeURIComponent(id)).then((body) => {
       const next = peerFrom(body)
-      if (!next) throw new Error('Detail peer tidak lengkap.')
+      if (!next) throw new Error('Peer details are incomplete.')
       setPeer((current) => ({ ...(current || {}), ...CLEARABLE, ...next }))
       setError('')
       return next
@@ -46,7 +47,7 @@ export function PeerDialog({ id, seed, onClose, onChanged, onOpenLogs }) {
       if (!alive) return
       const next = peerFrom(body)
       if (!next) {
-        if (!(seed && seed.id === id)) setError('Detail peer tidak lengkap.')
+        if (!(seed && seed.id === id)) setError('Peer details are incomplete.')
         return
       }
       setPeer((current) => ({ ...(current || {}), ...CLEARABLE, ...next }))
@@ -74,16 +75,16 @@ export function PeerDialog({ id, seed, onClose, onChanged, onOpenLogs }) {
             ['status', peer.status], ['description', peer.description],
             ['lastSeenAt', fmt(peer.lastSeenAt)], ['revokedAt', fmt(peer.revokedAt)], ['createdAt', fmt(peer.createdAt)],
           ]} />
-          <h3>Percakapan</h3>
+          <h3>Conversations</h3>
           <p className="note">Total {peer.conversations ? peer.conversations.total : 0}</p>
           {writable ? (
             <PeerEditor peer={peer} onSaved={(message) => { showOk(message); reload().then(onChanged) }} />
           ) : null}
           <div className="panel-h">
-            <h3>Log peer</h3>
-            {onOpenLogs ? <button type="button" className="ghost" onClick={() => onOpenLogs(peer.id)}>Buka log lengkap</button> : null}
+            <h3>Peer log</h3>
+            {onOpenLogs ? <button type="button" className="ghost" onClick={() => onOpenLogs(peer.id)}>Open full log</button> : null}
           </div>
-          <p className="note">20 catatan terbaru dari audit, percakapan, dan pengiriman, digabung menurut waktu.</p>
+          <HelpTip label="More information" text={<>Latest 20 records from audit, conversations, and deliveries, merged by time.</>} />
           <PeerLogs id={peer.id} />
         </div>
       ) : null}
@@ -133,64 +134,61 @@ function PeerEditor({ peer, onSaved }) {
 
   return (
     <div className="stack">
-      <h3>Ubah peer</h3>
-      <Field label="Nama tampilan">
-        <input value={name} maxLength={64} placeholder="Nama yang tampil di panel" onChange={(event) => setName(event.target.value)} />
+      <h3>Edit peer</h3>
+      <Field label="Display name">
+        <input value={name} maxLength={64} placeholder="Name shown in the panel" onChange={(event) => setName(event.target.value)} />
       </Field>
-      <button type="button" className="primary" disabled={busy !== ''} onClick={() => save('/display-name', { displayName: name }, 'Nama tampilan disimpan')}>
-        {busy === '/display-name' ? 'Menyimpan…' : 'Simpan nama'}
+      <button type="button" className="primary" disabled={busy !== ''} onClick={() => save('/display-name', { displayName: name }, 'Display name saved')}>
+        {busy === '/display-name' ? 'Saving…' : 'Save name'}
       </button>
-      <Field label="Tag, dipisah koma (maks 10)">
-        <input value={tags} maxLength={400} placeholder="lab, kantor" onChange={(event) => setTags(event.target.value)} />
+      <Field label="Tags, comma separated (max 10)">
+        <input value={tags} maxLength={400} placeholder="lab, office" onChange={(event) => setTags(event.target.value)} />
       </Field>
-      <button type="button" className="ghost" disabled={busy !== ''} onClick={() => save('/tags', { tags }, 'Tag disimpan')}>
-        {busy === '/tags' ? 'Menyimpan…' : 'Simpan tag'}
+      <button type="button" className="ghost" disabled={busy !== ''} onClick={() => save('/tags', { tags }, 'Tags saved')}>
+        {busy === '/tags' ? 'Saving…' : 'Save tags'}
       </button>
-      <Field label="Deskripsi">
-        <textarea value={description} maxLength={512} rows={3} placeholder="Catatan untuk mengenali peer ini" onChange={(event) => setDescription(event.target.value)} />
+      <Field label="Description">
+        <textarea value={description} maxLength={512} rows={3} placeholder="A note to recognise this peer" onChange={(event) => setDescription(event.target.value)} />
       </Field>
-      <button type="button" className="ghost" disabled={busy !== ''} onClick={() => save('/description', { description: normalizeText(description) }, 'Deskripsi disimpan')}>
-        {busy === '/description' ? 'Menyimpan…' : 'Simpan deskripsi'}
+      <button type="button" className="ghost" disabled={busy !== ''} onClick={() => save('/description', { description: normalizeText(description) }, 'Description saved')}>
+        {busy === '/description' ? 'Saving…' : 'Save description'}
       </button>
       <div className="stack">
-        <h3>Jalan otomatis</h3>
+        <h3>Autostart</h3>
         <p className="note">
-          Status: <strong>{peer.autostart === false ? 'Dijeda' : 'Aktif'}</strong>
-          {peer.serviceState ? ' · service di mesin: ' + ({ installed: 'terpasang', removed: 'dilepas', unavailable: 'tidak tersedia di mesin ini', error: 'gagal' }[peer.serviceState] || peer.serviceState) : ''}
+          Status: <strong>{peer.autostart === false ? 'Paused' : 'Active'}</strong>
+          {peer.serviceState ? ' · service on the machine: ' + ({ installed: 'installed', removed: 'removed', unavailable: 'not available on this machine', error: 'failed' }[peer.serviceState] || peer.serviceState) : ''}
         </p>
-        <p className="note">
-          Aktif: peer memasang dirinya sebagai service OS (Windows Scheduled Task, macOS LaunchAgent, Linux systemd) sehingga hidup lagi setelah mesin atau terminal restart.
-          Dijeda: pendaftaran itu dilepas pada pemeriksaan berikutnya. Mesin yang tersambung menerima perintah itu segera; kalau bangunnya terlewat, paling lama sekitar 15 detik. Peer yang sedang berjalan tidak dimatikan.
-        </p>
+        <HelpTip label="Autostart" text="Active: the peer registers itself as an OS service so it restarts with the machine. Paused: the registration is removed on the next check (about 15 s at most). A running peer is not stopped." />
         <button type="button" className={peer.autostart === false ? 'primary' : 'ghost'} disabled={busy !== ''}
-          onClick={() => save('/autostart', { autostart: peer.autostart === false ? 'on' : 'off' }, peer.autostart === false ? 'Jalan otomatis diaktifkan' : 'Jalan otomatis dijeda')}>
-          {busy === '/autostart' ? 'Menyimpan…' : (peer.autostart === false ? 'Aktifkan jalan otomatis' : 'Jedakan jalan otomatis')}
+          onClick={() => save('/autostart', { autostart: peer.autostart === false ? 'on' : 'off' }, peer.autostart === false ? 'Autostart enabled' : 'Autostart paused')}>
+          {busy === '/autostart' ? 'Saving…' : (peer.autostart === false ? 'Enable autostart' : 'Pause autostart')}
         </button>
       </div>
-      <Field label="Alasan pencabutan">
+      <Field label="Revocation reason">
         <input value={reason} maxLength={64} onChange={(event) => setReason(event.target.value)} />
       </Field>
       {confirm ? (
         <div className="stack">
-          <p className="note">Peer ini tidak akan bisa dipakai lagi. Alasan: {reason.trim()}</p>
+          <p className="note">This peer can no longer be used. Reason: {reason.trim()}</p>
           <div className="actions">
-            <button type="button" className="ghost" onClick={() => setConfirm(false)} disabled={busy === 'revoke'}>Batal</button>
+            <button type="button" className="ghost" onClick={() => setConfirm(false)} disabled={busy === 'revoke'}>Cancel</button>
             <button type="button" className="danger" disabled={busy === 'revoke'} onClick={() => {
               setBusy('revoke')
               client.post('hub/peers/' + encodeURIComponent(peer.id) + '/revoke', { reason: reason.trim() })
-                .then(() => { setConfirm(false); onSaved('Peer dicabut') })
+                .then(() => { setConfirm(false); onSaved('Peer revoked') })
                 .catch((error) => showError(error.message))
                 .finally(() => setBusy(''))
-            }}>{busy === 'revoke' ? 'Mencabut…' : 'Ya, cabut'}</button>
+            }}>{busy === 'revoke' ? 'Revoking…' : 'Yes, revoke'}</button>
           </div>
         </div>
       ) : (
         <button type="button" className="danger" disabled={busy !== ''} onClick={() => {
-          if (!reason.trim()) { showError('Alasan pencabutan wajib diisi.'); return }
+          if (!reason.trim()) { showError('A revocation reason is required.'); return }
           setConfirm(true)
-        }}>Cabut peer</button>
+        }}>Revoke peer</button>
       )}
-      {busy && busy !== 'revoke' ? <Pending label="Menyimpan perubahan peer…" /> : null}
+      {busy && busy !== 'revoke' ? <Pending label="Saving peer changes…" /> : null}
     </div>
   )
 }
@@ -228,7 +226,7 @@ function PeerLogs({ id }) {
   return (
     <div className="stack">
       {errors.length ? <p className="note">{errors.join(' · ')}</p> : null}
-      <LogList entries={entries} empty="Peer ini belum punya audit, percakapan, atau pengiriman." />
+      <LogList entries={entries} empty="This peer has no audit, conversations, or deliveries yet." />
     </div>
   )
 }
@@ -274,53 +272,53 @@ export function PairingDialog({ id, onClose, onChanged }) {
           <FactList row={item} keys={['pairingId', 'inviteId', 'peerId', 'state', 'ownerAFingerprint', 'peerBFingerprint', 'expiresAt', 'createdAt']} />
           {actionable ? (
             <>
-              <h3>Tindakan</h3>
+              <h3>Actions</h3>
               {pending && can(me.role, 'admin') ? (
                 <>
-                  <p className="note">Cocokkan fingerprint peer di atas dengan yang ditampilkan di perangkat peer, lalu ketik ulang di sini.</p>
-                  <Field label="Fingerprint peer">
+                  <HelpTip label="About this section" text={'Compare the peer fingerprint above with the one shown on the peer device, then type it again here.'} />
+                  <Field label="Peer fingerprint">
                     <input value={fingerprint} maxLength={128} autoComplete="off" onChange={(event) => setFingerprint(event.target.value)} />
                   </Field>
-                  <Field label="Password Anda">
+                  <Field label="Your password">
                     <input type="password" value={password} maxLength={256} autoComplete="current-password" onChange={(event) => setPassword(event.target.value)} />
                   </Field>
                   {confirm === 'approve' ? (
                 <div className="stack">
-                  <p className="note">Peer akan menjadi aktif setelah fingerprint dan password diterima.</p>
+                  <HelpTip label="More information" text={<>The peer becomes active after the fingerprint and password are accepted.</>} />
                   <div className="actions">
-                    <button type="button" className="ghost" onClick={() => setConfirm('')} disabled={busy !== ''}>Batal</button>
-                    <button type="button" className="primary" disabled={busy !== ''} onClick={() => run('/approve', { fingerprint: fingerprint.trim(), password }, 'Peer disetujui dan aktif')}>Ya, setujui</button>
+                    <button type="button" className="ghost" onClick={() => setConfirm('')} disabled={busy !== ''}>Cancel</button>
+                    <button type="button" className="primary" disabled={busy !== ''} onClick={() => run('/approve', { fingerprint: fingerprint.trim(), password }, 'Peer approved and active')}>Yes, approve</button>
                   </div>
                 </div>
               ) : (
                 <button type="button" className="primary" onClick={() => {
-                  if (!fingerprint.trim() || !password) { showError('Fingerprint dan password wajib diisi.'); return }
+                  if (!fingerprint.trim() || !password) { showError('Fingerprint and password are required.'); return }
                   setConfirm('approve')
-                }}>Setujui peer</button>
+                }}>Approve peer</button>
               )}
                 </>
               ) : null}
-              {pending && !can(me.role, 'admin') ? <p className="note">Hanya admin yang dapat menyetujui.</p> : null}
-              <Field label="Alasan penolakan">
+              {pending && !can(me.role, 'admin') ? <p className="note">Only admins can approve.</p> : null}
+              <Field label="Rejection reason">
                 <input value={reason} maxLength={64} onChange={(event) => setReason(event.target.value)} />
               </Field>
               {confirm === 'reject' ? (
                 <div className="stack">
-                  <p className="note">Pairing akan ditolak. Alasan: {reason.trim()}</p>
+                  <p className="note">The pairing will be rejected. Reason: {reason.trim()}</p>
                   <div className="actions">
-                    <button type="button" className="ghost" onClick={() => setConfirm('')} disabled={busy !== ''}>Batal</button>
-                    <button type="button" className="danger" disabled={busy !== ''} onClick={() => run('/reject', { reason: reason.trim() }, 'Pairing ditolak')}>Ya, tolak</button>
+                    <button type="button" className="ghost" onClick={() => setConfirm('')} disabled={busy !== ''}>Cancel</button>
+                    <button type="button" className="danger" disabled={busy !== ''} onClick={() => run('/reject', { reason: reason.trim() }, 'Pairing rejected')}>Yes, reject</button>
                   </div>
                 </div>
               ) : (
                 <button type="button" className="danger" onClick={() => {
-                  if (!reason.trim()) { showError('Alasan wajib diisi.'); return }
+                  if (!reason.trim()) { showError('A reason is required.'); return }
                   setConfirm('reject')
-                }}>Tolak pairing</button>
+                }}>Reject pairing</button>
               )}
             </>
           ) : null}
-          {busy ? <Pending label="Menyimpan keputusan…" /> : null}
+          {busy ? <Pending label="Saving decision…" /> : null}
         </div>
       )}
     </Modal>

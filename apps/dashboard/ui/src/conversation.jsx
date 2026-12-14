@@ -2,8 +2,9 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { can, fmt } from './api.js'
 import { Pill, Skeleton, useDash } from './ui.jsx'
 import { FactList, useNames } from './widgets.jsx'
+import { HelpTip } from './widgets'
 
-const SENDER = { owner: 'Pemilik', peer: 'Peer', hub: 'Hub' }
+const SENDER = { owner: 'Owner', peer: 'Peer', hub: 'Hub' }
 const PAGE = 10
 const MAX_SEEK_PAGES = 10
 
@@ -165,14 +166,14 @@ export function PeerThread({ peerId, focusId }) {
   }
   function copyJSON() {
     const text = JSON.stringify({ peer: peerId, conversations: groups }, null, 2)
-    if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => flash('Tersalin'), () => flash('Gagal menyalin'))
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => flash('Copied'), () => flash('Copy failed'))
   }
   function downloadJSON() {
     const blob = new Blob([JSON.stringify({ peer: peerId, conversations: groups }, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = 'pesan-' + peerId + '.json'
+    link.download = 'messages-' + peerId + '.json'
     link.click()
     URL.revokeObjectURL(url)
   }
@@ -201,29 +202,29 @@ export function PeerThread({ peerId, focusId }) {
       <header className="thread-h">
         <div>
           <strong>{peerName}</strong>
-          <span className="note"> · {ordered.length} percakapan dimuat{chosen ? ' · ' + chosen + ' pesan dipilih' : ''}</span>
+          <span className="note"> · {ordered.length} conversations loaded{chosen ? ' · ' + chosen + ' messages selected' : ''}</span>
         </div>
-        <div className="tabs" role="toolbar" aria-label="Informasi tambahan">
-          {[['info', 'Info'], ['deliveries', 'Pengiriman'], ['audit', 'Audit'], ['meta', 'Metadata']].map(([key, label]) => (
+        <div className="tabs" role="toolbar" aria-label="Additional information">
+          {[['info', 'Info'], ['deliveries', 'Deliveries'], ['audit', 'Audit'], ['meta', 'Metadata']].map(([key, label]) => (
             <button key={key} type="button" className={panel === key ? 'tab on' : 'tab'} aria-pressed={panel === key} onClick={() => openPanel(key)}>{label}</button>
           ))}
         </div>
       </header>
-      {!canChat ? <p className="note thread-n">Isi percakapan hanya terlihat oleh admin; peran Anda melihat kerangkanya saja.</p> : null}
+      {!canChat ? <HelpTip label="Access" text="Conversation content is visible to admins only; your role sees the outline only." /> : null}
       <div className="thread-body">
-        <div className="chat" role="log" aria-label="Percakapan dengan peer">
-          {cursor ? <button type="button" className="ghost" disabled={loading} onClick={() => loadPage(cursor)}>Muat percakapan yang lebih lama</button> : null}
+        <div className="chat" role="log" aria-label="Conversation with peer">
+          {cursor ? <button type="button" className="ghost" disabled={loading} onClick={() => loadPage(cursor)}>Load older conversations</button> : null}
           {error ? <p className="note">{error}</p> : null}
           {loading && ordered.length === 0 ? <Skeleton rows={5} cols={1} /> : null}
-          {!loading && !error && ordered.length === 0 ? <p className="empty">Belum ada percakapan dengan peer ini.</p> : null}
+          {!loading && !error && ordered.length === 0 ? <p className="empty">No conversations with this peer yet.</p> : null}
           {ordered.map((conv) => (
             <Fragment key={conv.id}>
               <div className={conv.id === focusId ? 'sep focus' : 'sep'} ref={conv.id === focusId ? focusRef : null}>
-                <span>{conv.topicKey || 'Percakapan'}</span>
+                <span>{conv.topicKey || 'Conversation'}</span>
                 <Pill value={conv.status} />
                 <span>{fmt(conv.createdAt)}</span>
-                <button type="button" className="ghost small" onClick={() => openInfo(conv.id)}>Info lengkap</button>
-                <button type="button" className="ghost small" onClick={() => selectAllIn(conv)}>Pilih semua pesan</button>
+                <button type="button" className="ghost small" onClick={() => openInfo(conv.id)}>Full info</button>
+                <button type="button" className="ghost small" onClick={() => selectAllIn(conv)}>Select all messages</button>
               </div>
               <Bubbles
                 detail={details[conv.id]}
@@ -237,12 +238,12 @@ export function PeerThread({ peerId, focusId }) {
         {panel ? (
           <aside className="thread-side" aria-label={panel}>
             <div className="tabs">
-              <button type="button" className="tab" onClick={copyJSON} disabled={!groups.length}>Salin JSON</button>
-              <button type="button" className="tab" onClick={downloadJSON} disabled={!groups.length}>Unduh JSON</button>
-              <button type="button" className="tab" onClick={() => { setSelected({}); setInfoConv('') }} disabled={!groups.length}>Kosongkan</button>
+              <button type="button" className="tab" onClick={copyJSON} disabled={!groups.length}>Copy JSON</button>
+              <button type="button" className="tab" onClick={downloadJSON} disabled={!groups.length}>Download JSON</button>
+              <button type="button" className="tab" onClick={() => { setSelected({}); setInfoConv('') }} disabled={!groups.length}>Clear</button>
               {copied ? <span className="note">{copied}</span> : null}
             </div>
-            {!canChat ? <p className="note">Ekspor tidak memuat isi pesan untuk peran Anda.</p> : null}
+            {!canChat ? <HelpTip label="More information" text={<>The export does not include message content for your role.</>} /> : null}
             <ScopePane tab={panel} groups={groups} loading={!side.deliveries || !side.audit} onRemove={toggleMessage} />
           </aside>
         ) : null}
@@ -255,7 +256,7 @@ function Bubbles({ detail, canChat, selected, onToggle }) {
   if (!detail) return <Skeleton rows={2} cols={1} />
   if (detail.error) return <p className="note">{detail.error}</p>
   const messages = detail.messages || []
-  if (messages.length === 0) return <p className="note">Belum ada pesan.</p>
+  if (messages.length === 0) return <p className="note">No messages yet.</p>
   return (
     <>
       {messages.map((message) => {
@@ -274,15 +275,15 @@ function Bubbles({ detail, canChat, selected, onToggle }) {
           >
             <div className="bubble-h">
               <label className="bubble-pick">
-                <input type="checkbox" checked={on} onChange={() => onToggle(message.id)} aria-label="Pilih pesan ini" />
+                <input type="checkbox" checked={on} onChange={() => onToggle(message.id)} aria-label="Select this message" />
                 <strong>{SENDER[message.from] || message.from}</strong>
               </label>
               <span>{message.kind} · {fmt(message.createdAt)}</span>
             </div>
             {canChat && message.text ? <p className="bubble-t">{message.text}</p> : null}
-            {!canChat ? <p className="bubble-t muted">Isi disembunyikan · {message.sizeBytes} B</p> : null}
+            {!canChat ? <p className="bubble-t muted">Content hidden · {message.sizeBytes} B</p> : null}
             {(message.attachmentRefs || []).map((ref, index) => (
-              <p className="note" key={index}>Lampiran: {ref.name || ref.id}{ref.mimeType ? ' (' + ref.mimeType + ')' : ''}</p>
+              <p className="note" key={index}>Attachments: {ref.name || ref.id}{ref.mimeType ? ' (' + ref.mimeType + ')' : ''}</p>
             ))}
           </div>
         )
@@ -294,14 +295,14 @@ function Bubbles({ detail, canChat, selected, onToggle }) {
 // ScopePane shows one tab of information for exactly what is selected: the
 // chosen messages, or one whole conversation when no message is chosen.
 function ScopePane({ tab, groups, loading, onRemove }) {
-  if (groups.length === 0) return <p className="note">Pilih satu atau beberapa pesan (klik bubble atau kotak centangnya), atau tekan "Info lengkap" pada sebuah percakapan. Panel ini hanya menampilkan data untuk yang dipilih.</p>
+  if (groups.length === 0) return <HelpTip label="About this section" text={'Select one or more messages (click the bubble or its checkbox), or press "Full info" on a conversation. This panel only shows data for what is selected.'} />
   return (
     <div className="stack">
-      {tab !== 'info' && tab !== 'meta' && loading ? <p className="note">Memuat pengiriman dan audit…</p> : null}
+      {tab !== 'info' && tab !== 'meta' && loading ? <p className="note">Loading deliveries and audit…</p> : null}
       {groups.map((group) => (
         <section key={group.conversation.id} className="card msg-card stack">
           <header className="msg-card-h">
-            <strong>{group.conversation.topicKey || 'Percakapan'}</strong>
+            <strong>{group.conversation.topicKey || 'Conversation'}</strong>
             <Pill value={group.conversation.status} />
           </header>
           {group.messages.length === 0 ? <ConversationScope tab={tab} group={group} /> : group.messages.map((rec) => (
@@ -319,7 +320,7 @@ function Rows({ items, empty, render }) {
 }
 
 const deliveryRow = (item) => (
-  <div className="mini-row"><span className="mono">{item.id}</span><Pill value={item.state} /><span>coba {item.attemptCount}{item.lastError ? ' · ' + item.lastError : ''}</span></div>
+  <div className="mini-row"><span className="mono">{item.id}</span><Pill value={item.state} /><span>tries {item.attemptCount}{item.lastError ? ' · ' + item.lastError : ''}</span></div>
 )
 const auditRow = (item) => (
   <div className="mini-row"><span>{item.action}</span><Pill value={item.decision} /><span>{fmt(item.happenedAt)}</span></div>
@@ -328,15 +329,15 @@ const auditRow = (item) => (
 function ConversationScope({ tab, group }) {
   const conv = group.conversation
   if (tab === 'info') return <FactList row={conv} keys={['id', 'peerId', 'remoteContextId', 'createdAt', 'lastActivityAt', 'expiresAt']} />
-  if (tab === 'deliveries') return <Rows items={group.deliveries} empty="Tidak ada pengiriman untuk percakapan ini." render={deliveryRow} />
-  if (tab === 'audit') return <Rows items={group.audit} empty="Tidak ada audit yang terkait." render={auditRow} />
+  if (tab === 'deliveries') return <Rows items={group.deliveries} empty="No deliveries for this conversation." render={deliveryRow} />
+  if (tab === 'audit') return <Rows items={group.audit} empty="No related audit records." render={auditRow} />
   return (
     <div className="stack">
-      <Rows items={group.turns} empty="Belum ada turn." render={(turn) => (
-        <div className="mini-row"><span className="mono">{turn.id}</span><Pill value={turn.status} /><span>{turn.initiatedByOwner ? 'pemilik' : 'peer'} · {fmt(turn.createdAt)}</span></div>
+      <Rows items={group.turns} empty="No turns yet." render={(turn) => (
+        <div className="mini-row"><span className="mono">{turn.id}</span><Pill value={turn.status} /><span>{turn.initiatedByOwner ? 'owner' : 'peer'} · {fmt(turn.createdAt)}</span></div>
       )} />
-      {group.truncated ? <p className="note">Hanya 500 pesan terakhir percakapan ini.</p> : null}
-      <details><summary>Data mentah</summary><pre className="raw">{JSON.stringify({ conversation: conv, turns: group.turns }, null, 2)}</pre></details>
+      {group.truncated ? <p className="note">Only the last 500 messages of this conversation.</p> : null}
+      <details><summary>Raw data</summary><pre className="raw">{JSON.stringify({ conversation: conv, turns: group.turns }, null, 2)}</pre></details>
     </div>
   )
 }
@@ -348,27 +349,27 @@ function MessageScope({ tab, rec, group, onRemove }) {
     <section className="card msg-card">
       <header className="msg-card-h">
         <strong>{SENDER[message.from] || message.from} · {message.kind}</strong>
-        <button type="button" className="icon" aria-label="Lepas pilihan" onClick={() => onRemove(message.id)}>×</button>
+        <button type="button" className="icon" aria-label="Clear selection" onClick={() => onRemove(message.id)}>×</button>
       </header>
       {tab === 'info' ? (
         <dl className="bubble-d">
           <dt>ID</dt><dd className="mono">{message.id}</dd>
-          <dt>Waktu</dt><dd>{fmt(message.createdAt)}</dd>
-          <dt>Pengirim</dt><dd>{SENDER[message.from] || message.from}</dd>
-          <dt>Jenis</dt><dd>{message.kind}</dd>
-          <dt>Ukuran</dt><dd>{message.sizeBytes} B · {message.attachments} lampiran</dd>
-          <dt>Percakapan</dt><dd className="mono">{group.conversation.id}</dd>
+          <dt>Time</dt><dd>{fmt(message.createdAt)}</dd>
+          <dt>Sender</dt><dd>{SENDER[message.from] || message.from}</dd>
+          <dt>Type</dt><dd>{message.kind}</dd>
+          <dt>Size</dt><dd>{message.sizeBytes} B · {message.attachments} attachments</dd>
+          <dt>Conversation</dt><dd className="mono">{group.conversation.id}</dd>
         </dl>
       ) : null}
-      {tab === 'deliveries' ? (rec.delivery ? deliveryRow(rec.delivery) : <p className="note">Tidak ada pengiriman untuk pesan ini.</p>) : null}
-      {tab === 'audit' ? <Rows items={rec.audit} empty="Tidak ada audit yang terkait pesan ini." render={auditRow} /> : null}
+      {tab === 'deliveries' ? (rec.delivery ? deliveryRow(rec.delivery) : <p className="note">No deliveries for this message.</p>) : null}
+      {tab === 'audit' ? <Rows items={rec.audit} empty="No audit records related to this message." render={auditRow} /> : null}
       {tab === 'meta' ? (
         <div className="stack">
           <dl className="bubble-d">
             <dt>Turn</dt><dd className="mono">{message.turnId}</dd>
-            <dt>Status turn</dt><dd>{turn ? turn.status + ' · ' + (turn.initiatedByOwner ? 'pemilik' : 'peer') : 'tidak diketahui'}</dd>
+            <dt>Turn status</dt><dd>{turn ? turn.status + ' · ' + (turn.initiatedByOwner ? 'owner' : 'peer') : 'unknown'}</dd>
           </dl>
-          <details><summary>Data mentah</summary><pre className="raw">{JSON.stringify({ message, delivery: rec.delivery, audit: rec.audit, turn }, null, 2)}</pre></details>
+          <details><summary>Raw data</summary><pre className="raw">{JSON.stringify({ message, delivery: rec.delivery, audit: rec.audit, turn }, null, 2)}</pre></details>
         </div>
       ) : null}
     </section>

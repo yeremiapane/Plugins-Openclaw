@@ -18,7 +18,8 @@ const minIdleMinutes = 5
 // dashSettings are the dashboard's own, admin-editable settings. They live in
 // a small JSON file beside the users file, so they survive restarts.
 type dashSettings struct {
-	IdleMinutes int `json:"idleMinutes"`
+	IdleMinutes  int      `json:"idleMinutes"`
+	HiddenAgents []string `json:"hiddenAgents,omitempty"`
 }
 
 func settingsFilePath(usersFile string) string {
@@ -48,11 +49,25 @@ func (s *server) loadDashSettings() {
 		return
 	}
 	var v dashSettings
-	if err := json.Unmarshal(raw, &v); err != nil || !s.validIdle(v.IdleMinutes) {
+	if err := json.Unmarshal(raw, &v); err != nil {
 		slog.Warn("dashboard settings invalid, using defaults")
 		return
 	}
+	s.hidden.replace(v.HiddenAgents)
+	if !s.validIdle(v.IdleMinutes) {
+		slog.Warn("dashboard idle setting invalid, using the default")
+		return
+	}
 	s.sess.setIdle(time.Duration(v.IdleMinutes) * time.Minute)
+}
+
+// persistSettings writes every saved setting (idle limit and hidden agents) in one file.
+func (s *server) persistSettings() error {
+	path := settingsFilePath(s.cfg.UsersFile)
+	if path == "" {
+		return nil
+	}
+	return saveDashSettings(path, dashSettings{IdleMinutes: s.idleMinutes(), HiddenAgents: s.hidden.list()})
 }
 
 func saveDashSettings(path string, v dashSettings) error {
@@ -98,7 +113,7 @@ func (s *server) handleDashSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if path := settingsFilePath(s.cfg.UsersFile); path != "" {
-		if err := saveDashSettings(path, dashSettings{IdleMinutes: b.IdleMinutes}); err != nil {
+		if err := saveDashSettings(path, dashSettings{IdleMinutes: b.IdleMinutes, HiddenAgents: s.hidden.list()}); err != nil {
 			slog.Error("dashboard settings save", "error", err)
 			problem(w, http.StatusInternalServerError, "could not save settings")
 			return

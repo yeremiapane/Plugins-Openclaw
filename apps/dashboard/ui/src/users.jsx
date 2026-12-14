@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react'
 import { fmt } from './api.js'
 import { Field, LoadGate, Modal, Pending, Pill, Skeleton, useDash } from './ui.jsx'
 import { FactList, ResizableTh, defaultColWidth, useColumnWidths } from './widgets.jsx'
+import { HelpTip } from './widgets'
 
 const USER_COLS = [
   ['name', 'User'],
   ['role', 'Role'],
   ['status', 'Status'],
-  ['created', 'Dibuat'],
-  ['__action', 'Aksi'],
+  ['created', 'Created'],
+  ['__action', 'Actions'],
 ]
 
 export default function UsersPanel() {
@@ -35,15 +36,15 @@ export default function UsersPanel() {
   }, [me.userMgmt, attempt])
 
   if (!me.userMgmt) {
-    return <p className="note">Manajemen user belum aktif: set DASH_USERS_FILE pada dashboard.</p>
+    return <p className="note">User management is not enabled: set DASH_USERS_FILE on the dashboard.</p>
   }
-  if (!items && error) return <LoadGate error={error} onRetry={() => { setError(''); setAttempt((n) => n + 1) }} rows={5} label="Memuat user…" />
-  if (!items) return <Skeleton rows={5} label="Memuat user…" />
+  if (!items && error) return <LoadGate error={error} onRetry={() => { setError(''); setAttempt((n) => n + 1) }} rows={5} label="Loading users…" />
+  if (!items) return <Skeleton rows={5} label="Loading users…" />
 
   return (
     <div className="stack">
       <div className="actions">
-        <button type="button" className="primary" onClick={() => setAdding(true)}>Tambah user</button>
+        <button type="button" className="primary" onClick={() => setAdding(true)}>Add user</button>
       </div>
       <div className="card table-wrap">
         <table className="grid-table" style={{ width: USER_COLS.reduce((sum, col) => sum + layout.widthOf(col[0], defaultColWidth(col[0], col[1])), 0) }}>
@@ -57,7 +58,7 @@ export default function UsersPanel() {
           <tbody>
             {items.map((user) => (
               <tr key={user.name}>
-                <td>{user.name}{user.name === me.user ? ' (Anda)' : ''}</td>
+                <td>{user.name}{user.name === me.user ? ' (you)' : ''}</td>
                 <td>
                   {user.name === me.user ? user.role : (
                     <select
@@ -72,7 +73,7 @@ export default function UsersPanel() {
                 <td><Pill value={user.disabled ? 'disabled' : 'active'} /></td>
                 <td>{fmt(user.created)}</td>
                 <td>
-                  <button type="button" className="ghost" onClick={() => setDialog({ kind: 'detail', user })}>Detail</button>
+                  <button type="button" className="ghost" onClick={() => setDialog({ kind: 'detail', user })}>Details</button>
                 </td>
               </tr>
             ))}
@@ -83,7 +84,7 @@ export default function UsersPanel() {
       {adding ? (
         <AddUser
           onClose={() => setAdding(false)}
-          onDone={() => { setAdding(false); showOk('User ditambahkan'); reload() }}
+          onDone={() => { setAdding(false); showOk('User added'); reload() }}
         />
       ) : null}
       {dialog ? (
@@ -116,12 +117,12 @@ function AddUser({ onClose, onDone }) {
   }
 
   return (
-    <Modal title="Tambah user" onClose={onClose} busy={busy}>
+    <Modal title="Add user" onClose={onClose} busy={busy}>
       <form className="stack" onSubmit={submit}>
         <Field label="Username (3-32: a-z 0-9 . _ -)">
           <input value={username} maxLength={32} autoComplete="off" onChange={(event) => setUsername(event.target.value)} required />
         </Field>
-        <Field label="Password baru (min 12)">
+        <Field label="New password (min 12)">
           <input type="password" value={password} maxLength={256} autoComplete="new-password" onChange={(event) => setPassword(event.target.value)} required />
         </Field>
         <Field label="Role">
@@ -129,13 +130,13 @@ function AddUser({ onClose, onDone }) {
             {['viewer', 'operator', 'admin'].map((item) => <option key={item} value={item}>{item}</option>)}
           </select>
         </Field>
-        <Field label="Password Anda">
+        <Field label="Your password">
           <input type="password" value={current} maxLength={256} autoComplete="current-password" onChange={(event) => setCurrent(event.target.value)} required />
         </Field>
-        {busy ? <Pending label="Menyimpan user…" /> : null}
+        {busy ? <Pending label="Saving user…" /> : null}
         <div className="actions">
-          <button type="button" className="ghost" onClick={onClose} disabled={busy}>Batal</button>
-          <button type="submit" className="primary" disabled={busy}>{busy ? 'Menyimpan…' : 'Tambah'}</button>
+          <button type="button" className="ghost" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="submit" className="primary" disabled={busy}>{busy ? 'Saving…' : 'Add'}</button>
         </div>
       </form>
     </Modal>
@@ -161,39 +162,39 @@ function UserDialog({ dialog, onClose, onDone, onKind }) {
     title = user.name
     body = (
       <div className="stack">
-        <FactList row={{ name: user.name, role: user.role, disabled: user.disabled ? 'ya' : 'tidak', created: user.created }} keys={['name', 'role', 'disabled', 'created']} />
-        {user.name === me.user ? <p className="note">Password Anda diubah lewat tombol Ubah password di menu samping.</p> : (
+        <FactList row={{ name: user.name, role: user.role, disabled: user.disabled ? 'yes' : 'no', created: user.created }} keys={['name', 'role', 'disabled', 'created']} />
+        {user.name === me.user ? <HelpTip label="More information" text={<>Change your own password with the Change password button in the side menu.</>} /> : (
           <div className="actions">
             <button type="button" className="primary" onClick={() => onKind('password')}>Reset password</button>
-            <button type="button" className="ghost" onClick={() => onKind('role')}>Ubah peran</button>
+            <button type="button" className="ghost" onClick={() => onKind('role')}>Change role</button>
             <button type="button" className="ghost" onClick={() => {
               client.post('users/' + encodeURIComponent(user.name) + '/disabled', { disabled: !user.disabled })
-                .then(() => onDone(user.disabled ? 'Pengguna diaktifkan.' : 'Pengguna dinonaktifkan.'))
+                .then(() => onDone(user.disabled ? 'User enabled.' : 'User disabled.'))
                 .catch((error) => showError(error.message))
-            }}>{user.disabled ? 'Aktifkan' : 'Nonaktifkan'}</button>
-            <button type="button" className="danger" onClick={() => onKind('delete')}>Hapus</button>
+            }}>{user.disabled ? 'Enable' : 'Disable'}</button>
+            <button type="button" className="danger" onClick={() => onKind('delete')}>Delete</button>
           </div>
         )}
       </div>
     )
   } else if (dialog.kind === 'role') {
-    title = 'Ubah role ' + user.name
+    title = 'Change role ' + user.name
     body = (
       <form className="stack" onSubmit={(event) => {
         event.preventDefault()
-        run(() => client.post('users/' + encodeURIComponent(user.name) + '/role', { role, current }).then(() => 'Peran diubah'))
+        run(() => client.post('users/' + encodeURIComponent(user.name) + '/role', { role, current }).then(() => 'Role changed'))
       }}>
-        <Field label="Peran baru">
+        <Field label="New role">
           <select value={role} onChange={(event) => setRole(event.target.value)}>
             {['viewer', 'operator', 'admin'].map((item) => <option key={item} value={item}>{item}</option>)}
           </select>
         </Field>
-        <Field label="Password Anda">
+        <Field label="Your password">
           <input type="password" value={current} maxLength={256} autoComplete="current-password" onChange={(event) => setCurrent(event.target.value)} required />
         </Field>
         <div className="actions">
-          <button type="button" className="ghost" onClick={onClose} disabled={busy}>Batal</button>
-          <button type="submit" className="primary" disabled={busy}>Simpan</button>
+          <button type="button" className="ghost" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="submit" className="primary" disabled={busy}>Save</button>
         </div>
       </form>
     )
@@ -202,29 +203,29 @@ function UserDialog({ dialog, onClose, onDone, onKind }) {
     body = (
       <form className="stack" onSubmit={(event) => {
         event.preventDefault()
-        run(() => client.post('users/' + encodeURIComponent(user.name) + '/password', { password, current }).then(() => 'Password direset; sesi user diakhiri'))
+        run(() => client.post('users/' + encodeURIComponent(user.name) + '/password', { password, current }).then(() => 'Password reset; the user\'s sessions were ended'))
       }}>
-        <Field label="Password baru (min 12)">
+        <Field label="New password (min 12)">
           <input type="password" value={password} maxLength={256} autoComplete="new-password" onChange={(event) => setPassword(event.target.value)} required />
         </Field>
-        <Field label="Password Anda">
+        <Field label="Your password">
           <input type="password" value={current} maxLength={256} autoComplete="current-password" onChange={(event) => setCurrent(event.target.value)} required />
         </Field>
         <div className="actions">
-          <button type="button" className="ghost" onClick={onClose} disabled={busy}>Batal</button>
-          <button type="submit" className="primary" disabled={busy}>Simpan</button>
+          <button type="button" className="ghost" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="submit" className="primary" disabled={busy}>Save</button>
         </div>
       </form>
     )
   } else {
-    title = 'Hapus ' + user.name + '?'
+    title = 'Delete ' + user.name + '?'
     body = (
       <div className="stack">
-        <p className="note">User ini akan dihapus dan tidak bisa masuk lagi.</p>
+        <p className="note">This user will be deleted and can no longer sign in.</p>
         <div className="actions">
-          <button type="button" className="ghost" onClick={onClose} disabled={busy}>Batal</button>
-          <button type="button" className="danger" disabled={busy} onClick={() => run(() => client.del('users/' + encodeURIComponent(user.name)).then(() => 'User dihapus'))}>
-            {busy ? 'Menghapus…' : 'Ya, hapus'}
+          <button type="button" className="ghost" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="button" className="danger" disabled={busy} onClick={() => run(() => client.del('users/' + encodeURIComponent(user.name)).then(() => 'User deleted'))}>
+            {busy ? 'Deleting…' : 'Yes, delete'}
           </button>
         </div>
       </div>
@@ -234,7 +235,7 @@ function UserDialog({ dialog, onClose, onDone, onKind }) {
   return (
     <Modal title={title} onClose={onClose} busy={busy}>
       {body}
-      {busy ? <Pending label="Memproses…" /> : null}
+      {busy ? <Pending label="Processing…" /> : null}
     </Modal>
   )
 }

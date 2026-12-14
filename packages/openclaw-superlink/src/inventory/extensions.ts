@@ -37,6 +37,10 @@ interface Req {
   mode?: unknown;
   repair?: unknown;
   allowed?: unknown;
+  /** approve: the waiting request (Hermes request id, OpenClaw pairing code). */
+  ref?: unknown;
+  scope?: unknown;
+  fresh?: unknown;
   code?: unknown;
   clientId?: unknown;
 }
@@ -103,9 +107,18 @@ const channelDef = (id: string): ChannelDef | undefined => CHANNELS.find((c) => 
 
 // ---- helpers --------------------------------------------------------------------------------
 
+// Each hermes start reads a lot of files. Measured on the Docker container: three at once took 28 s, one after
+// another 13 s, so the quick read-only calls take turns. Long jobs (installs, logins) are not held in the line.
+let hermesTurn: Promise<unknown> = Promise.resolve();
 async function cli(cmd: string, args: string[], configFile: string, timeoutMs = 120_000, stdin?: string): Promise<{ code: number; out: string }> {
-  const as = await asOwner(configFile);
-  return run(cmd, args, { timeoutMs, as, maxOut: 600_000, ...(stdin === undefined ? {} : { stdin }) });
+  const go = async () => {
+    const as = await asOwner(configFile);
+    return run(cmd, args, { timeoutMs, as, maxOut: 600_000, ...(stdin === undefined ? {} : { stdin }) });
+  };
+  if (cmd !== "hermes" || timeoutMs > 60_000) return go();
+  const mine = hermesTurn.then(go, go);
+  hermesTurn = mine.catch(() => undefined);
+  return mine;
 }
 
 const cleanOut = (s: string): string => clean(s).split("\n").filter((l) => !l.trim().startsWith("⚠") && !l.startsWith("[plugins]")).join("\n").trim();
@@ -133,8 +146,113 @@ interface Item {
   detail?: string;
   /** User ids allowed to message this channel. Not a secret. Empty means nobody is listed. */
   allow?: string[];
+  /** Hermes: people and chats the bot has already seen on this channel (pairing store and channel directory). Not secrets. */
+  detected?: Detected;
   /** An MCP server already has a saved token. Survives a dashboard reload. */
   signedIn?: boolean;
+}
+export interface Detected {
+  /** People who asked to talk to the bot or were approved: waiting = pairing code not yet approved. */
+  accounts: { id: string; name: string; state: "waiting" | "approved"; /** Waiting only: what "approve" needs (Hermes request id, OpenClaw pairing code). */ ref?: string; account?: string; since?: string; /** Approved only: where the permission lives, so the right thing is removed. */ src?: "pairing" | "allowlist" }[];
+  /** Groups, channels and direct chats Hermes has seen. */
+  chats: { id: string; name: string; type: string; /** True when the group is on the bot's allow list (so it can be removed). */ allowed?: boolean }[];
+}
+const DETECT_MAX = 50;
+/** A Hermes request id (16 hex) or an OpenClaw pairing code (letters and digits). */
+const PAIR_REF = /^[A-Za-z0-9]{4,32}$/;
+/** OpenClaw: `openclaw pairing list --channel X --json` -> people waiting for approval. */
+export function openclawPending(json: unknown): Detected {
+  const accounts: Detected["accounts"] = [];
+  for (const e of asArray(rec(json).requests)) {
+    const r = rec(e);
+    const meta = rec(r.meta);
+    const code = dstr(r.code, 32);
+    const id = dstr(meta.senderId ?? r.id, 64);
+    if (!id || !PAIR_REF.test(code)) continue;
+    const name = dstr(meta.username ?? meta.name ?? meta.displayName ?? meta.firstName);
+    const account = dstr(meta.accountId, 64);
+    accounts.push({ id, name, state: "waiting", ref: code, ...(account ? { account } : {}), ...(typeof r.createdAt === "string" ? { since: dstr(r.createdAt, 40) } : {}) });
+  }
+  return { accounts: accounts.slice(0, DETECT_MAX), chats: [] };
+}
+/** Who OpenClaw lets in and which groups it answers in: the config's allow lists plus approved pairings. */
+export function openclawAccess(cfg: unknown, stored: { account: string; entry: string }[]): Detected {
+  const c = rec(cfg);
+  const accounts: Detected["accounts"] = [];
+  const seen = new Set<string>();
+  const add = (raw: unknown, src: "pairing" | "allowlist", account?: string) => {
+    const id = dstr(raw, 64).replace(/^(telegram|tg):/i, "");
+    if (!id || id === "*" || seen.has(id)) return;
+    seen.add(id);
+    accounts.push({ id, name: "", state: "approved", src, ...(account && account !== "default" ? { account } : {}) });
+  };
+  for (const x of stored) add(x.entry, "pairing", x.account);
+  for (const x of asArray(c.allowFrom)) add(x, "allowlist");
+  for (const [a, v] of Object.entries(rec(c.accounts))) for (const x of asArray(rec(v).allowFrom)) add(x, "allowlist", a);
+  const chats: Detected["chats"] = [];
+  const seenChat = new Set<string>();
+  const groups = (m: unknown) => { for (const id0 of Object.keys(rec(m))) { const id = dstr(id0, 120); if (id && id !== "*" && !seenChat.has(id)) { seenChat.add(id); chats.push({ id, name: id, type: "group", allowed: true }); } } };
+  groups(c.groups);
+  for (const v of Object.values(rec(c.accounts))) groups(rec(v).groups);
+  return { accounts: accounts.slice(0, DETECT_MAX), chats: chats.slice(0, DETECT_MAX) };
+}
+/** OpenClaw keeps pairing approvals in its state database; node:sqlite reads it without any extra tool. */
+async function openclawDb(configFile: string, write: boolean): Promise<{ prepare(sql: string): { all(...a: unknown[]): unknown[]; run(...a: unknown[]): { changes: number | bigint } }; close(): void } | undefined> {
+  try {
+    const mod = (await import("node:" + "sqlite")) as { DatabaseSync: new (f: string, o?: { readOnly?: boolean }) => never };
+    return new mod.DatabaseSync(join(dirname(configFile), "state", "openclaw.sqlite"), write ? {} : { readOnly: true });
+  } catch {
+    return undefined;
+  }
+}
+async function openclawStoredAllow(configFile: string): Promise<{ channel: string; account: string; entry: string }[]> {
+  const db = await openclawDb(configFile, false);
+  if (!db) return [];
+  try {
+    return (db.prepare("select channel_key, account_id, entry from channel_pairing_allow_entries order by sort_order limit 500").all() as Record<string, unknown>[]).map((r) => ({ channel: String(r.channel_key), account: String(r.account_id), entry: String(r.entry) }));
+  } catch {
+    return [];
+  } finally {
+    db.close();
+  }
+}
+const dstr = (v: unknown, n = 80): string => (typeof v === "string" || typeof v === "number" ? String(v).replace(/[\u0000-\u001f]/g, " ").trim().slice(0, n) : "");
+/** Reads Hermes' pairing store and channel directory (already-parsed JSON) for one platform. */
+const PAIRING_TTL_S = 3600;
+/** The Hermes setting that lists the groups a bot answers in, where a platform has one. */
+const HERMES_CHAT_ENV: Record<string, string> = { telegram: "TELEGRAM_GROUP_ALLOWED_CHATS", discord: "DISCORD_ALLOWED_CHANNELS" };
+export function hermesDetected(platform: string, files: { pending?: unknown; approved?: unknown; directory?: unknown; now?: number; allowedUsers?: string[]; allowedChats?: string[] }): Detected {
+  const now = files.now ?? Date.now() / 1000;
+  const accounts: Detected["accounts"] = [];
+  const seen = new Set<string>();
+  const people = (src: unknown, state: "waiting" | "approved") => {
+    for (const [key, v] of Object.entries(rec(src))) {
+      const r = rec(v);
+      const id = dstr(state === "waiting" ? r.user_id : key, 64);
+      if (!id || seen.has(id)) continue;
+      const created = typeof r.created_at === "number" ? r.created_at : undefined;
+      if (state === "waiting" && created !== undefined && now - created > PAIRING_TTL_S) continue; // the code has expired
+      seen.add(id);
+      accounts.push({ id, name: dstr(r.user_name), state, ...(state === "waiting" && PAIR_REF.test(key) ? { ref: key.toLowerCase() } : {}), ...(created !== undefined && state === "waiting" ? { since: new Date(created * 1000).toISOString() } : {}) });
+    }
+  };
+  people(files.pending, "waiting");
+  people(files.approved, "approved");
+  for (const a of accounts) if (a.state === "approved") a.src = "pairing";
+  for (const u of files.allowedUsers ?? []) {
+    const id = dstr(u, 64);
+    if (id && id !== "*" && !seen.has(id)) { seen.add(id); accounts.push({ id, name: "", state: "approved", src: "allowlist" }); }
+  }
+  const chats: Detected["chats"] = [];
+  const allowedChats = new Set((files.allowedChats ?? []).filter((x) => x && x !== "*"));
+  const seenChat = new Set<string>();
+  for (const e of asArray(rec(rec(files.directory).platforms)[platform])) {
+    const r = rec(e);
+    const id = dstr(r.id, 120);
+    if (id && !seenChat.has(id)) { seenChat.add(id); chats.push({ id, name: dstr(r.name) || id, type: dstr(r.type, 20) || "chat", ...(allowedChats.has(id) ? { allowed: true } : {}) }); }
+  }
+  for (const id of allowedChats) if (!seenChat.has(id)) chats.push({ id, name: id, type: "group", allowed: true });
+  return { accounts: accounts.slice(0, DETECT_MAX), chats: chats.slice(0, DETECT_MAX) };
 }
 const short = (s: unknown, n = 240): string | undefined => (typeof s === "string" && s.trim() ? s.replace(/\s+/g, " ").trim().slice(0, n) : undefined);
 const asArray = (v: unknown, ...keys: string[]): unknown[] => {
@@ -183,8 +301,40 @@ interface Target {
   label?: string;
 }
 
+/** Model named in a Hermes config.yaml (`model:` block, `default:` or `model:` key); "—" when none is set. */
+export function hermesModelOf(yaml: string): string {
+  const m = /^model:[ \t]*\n((?:[ \t]+.*\n?|[ \t]*\n)*)/m.exec(yaml.replace(/\r/g, ""));
+  if (m) {
+    const k = /^[ \t]+(?:default|model):[ \t]*["']?([^"'#\n]+?)["']?[ \t]*(?:#.*)?$/m.exec(m[1]!);
+    if (k) return k[1]!.trim();
+  }
+  const flat = /^model:[ \t]*["']?([^"'#\n]+?)["']?[ \t]*(?:#.*)?$/m.exec(yaml.replace(/\r/g, ""));
+  return flat ? flat[1]!.trim() : "—";
+}
+
+async function hermesProfilesDirect(configFile: string): Promise<Target[] | undefined> {
+  try {
+    const home = dirname(configFile);
+    const res: Target[] = [{ id: "default", label: hermesModelOf(await readFile(configFile, "utf8").catch(() => "")) }];
+    const names = (await readdir(join(home, "profiles"), { withFileTypes: true }).catch(() => []))
+      .filter((d) => d.isDirectory() && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(d.name))
+      .map((d) => d.name)
+      .sort();
+    for (const id of names) {
+      res.push({ id, label: hermesModelOf(await readFile(join(home, "profiles", id, "config.yaml"), "utf8").catch(() => "")) });
+    }
+    return res;
+  } catch {
+    return undefined;
+  }
+}
+
 async function listTargets(runtime: AgentRuntime, configFile: string): Promise<Target[]> {
   if (runtime === "hermes") {
+    // Starting the hermes CLI costs seconds; the profiles are plain folders, so read them directly and
+    // only fall back to the CLI if the layout is not what we expect.
+    const direct = await hermesProfilesDirect(configFile);
+    if (direct) return direct;
     const out = cleanOut((await cli("hermes", ["profile", "list"], configFile, 60_000)).out).split("\n");
     const start = out.findIndex((l) => /^\s*─{3,}/.test(l));
     const res: Target[] = [];
@@ -469,7 +619,7 @@ function envMap(text: string): Record<string, string> {
 }
 
 /** Hermes channels from the catalog, with connection state read from the machine's .env. Token values are not copied. */
-export function hermesChannelItems(envText: string, facts?: { whatsapp?: { phone?: string; name?: string } }): Item[] {
+export function hermesChannelItems(envText: string, facts?: { whatsapp?: { phone?: string; name?: string }; detected?: Record<string, Detected> }): Item[] {
   const env = envMap(envText);
   const items: Item[] = [];
   for (const c of CHANNELS) {
@@ -485,7 +635,7 @@ export function hermesChannelItems(envText: string, facts?: { whatsapp?: { phone
     } else if (enabled && allow !== undefined) {
       detail = [detail, audienceNote(allow.join(","), openAll)].filter(Boolean).join(" · ");
     }
-    items.push({ kind: "channel", name: c.id, enabled, status: c.auth, description: `${c.label}: ${c.hint}`, detail, ...(allow ? { allow } : {}) });
+    items.push({ kind: "channel", name: c.id, enabled, status: c.auth, description: `${c.label}: ${c.hint}`, detail, ...(allow ? { allow } : {}), ...(enabled && facts?.detected?.[c.id] ? { detected: facts.detected[c.id] } : {}) });
   }
   return items;
 }
@@ -563,16 +713,46 @@ async function listCodex(configFile: string): Promise<Item[]> {
 
 async function channelItems(runtime: AgentRuntime, configFile: string): Promise<Item[]> {
   if (runtime === "hermes") {
-    const [text, creds] = await Promise.all([
+    const home = dirname(configFile);
+    const json = async (...parts: string[]): Promise<unknown> => {
+      try { return JSON.parse((await readFile(join(home, ...parts), "utf8")).replace(/^\uFEFF/, "")); } catch { return undefined; }
+    };
+    const [text, creds, directory] = await Promise.all([
       readFile(hermesEnvFile(configFile), "utf8").catch(() => ""),
-      readFile(join(dirname(configFile), "whatsapp", "session", "creds.json"), "utf8").catch(() => ""),
+      readFile(join(home, "whatsapp", "session", "creds.json"), "utf8").catch(() => ""),
+      json("channel_directory.json"),
     ]);
-    return hermesChannelItems(text, { whatsapp: whatsappPublicIdentity(creds) });
+    const detected: Record<string, Detected> = {};
+    for (const c of CHANNELS) {
+      if (c.hermesAllow === undefined) continue;
+      const [pending, approved] = await Promise.all(
+        [`${c.id}-pending.json`, `${c.id}-approved.json`].map(async (f) => (await json("platforms", "pairing", f)) ?? (await json("pairing", f))),
+      );
+      const env = envMap(text);
+      const list = (n: string | undefined): string[] => (n === undefined ? [] : (env[n] ?? "").split(",").map((x) => x.trim()).filter(Boolean));
+      detected[c.id] = hermesDetected(c.id, { pending, approved, directory, allowedUsers: list(c.hermesAllow), allowedChats: list(HERMES_CHAT_ENV[c.id]) });
+    }
+    return hermesChannelItems(text, { whatsapp: whatsappPublicIdentity(creds), detected });
   }
   if (runtime !== "openclaw") return [];
   const set = new Set<string>();
-  const j = rec(jsonOf((await cli("openclaw", ["channels", "list", "--json"], configFile, 60_000)).out));
+  // The channel list, the whole channel config and the approvals table are independent reads: fetch them together.
+  const [listed, allCfg, stored] = await Promise.all([
+    cli("openclaw", ["channels", "list", "--json"], configFile, 60_000),
+    cli("openclaw", ["config", "get", "channels", "--json"], configFile, 30_000),
+    openclawStoredAllow(configFile),
+  ]);
+  const j = rec(jsonOf(listed.out));
+  const cfgAll = rec(jsonOf(allCfg.out));
   for (const k of Object.keys(rec(j.chat))) set.add(k);
+  const pending: Record<string, Detected> = {};
+  await Promise.all(CHANNELS.filter((c) => set.has(c.id)).map(async (c) => {
+    const r = await cli("openclaw", ["pairing", "list", "--channel", c.id, "--json"], configFile, 30_000);
+    if (r.code !== 0) return;
+    const d = openclawPending(jsonOf(r.out));
+    const access = openclawAccess(cfgAll[c.id], stored.filter((x) => x.channel === c.id));
+    pending[c.id] = { accounts: [...d.accounts, ...access.accounts].slice(0, DETECT_MAX), chats: access.chats };
+  }));
   return CHANNELS.map((c) => ({
     kind: "channel" as const,
     name: c.id,
@@ -580,37 +760,63 @@ async function channelItems(runtime: AgentRuntime, configFile: string): Promise<
     status: c.auth,
     description: `${c.label}: ${c.hint}`,
     detail: set.has(c.id) ? "tersambung" : "belum tersambung",
+    ...(pending[c.id] ? { detected: pending[c.id] } : {}),
   }));
 }
 
 // ---- reading --------------------------------------------------------------------------------
 
 /** ext-get: {action: "list" | "search" | "info", kind?, name?, query?} */
+const LIST_TTL_MS = 15_000;
+const listCache = new Map<string, { at: number; p: Promise<ConfigResult> }>();
+/** Forget the saved lists: something was changed, so the next read must ask the machine. */
+export function clearExtCache(): void {
+  listCache.clear();
+}
+
+async function extList(runtime: AgentRuntime, configFile: string): Promise<ConfigResult> {
+  try {
+    let items: Item[] = [];
+    let available: Item[] = [];
+    // Each Hermes CLI call takes seconds on slow disks, so the independent reads run side by side.
+    const [main, channels, targets, toolsets] = await Promise.all([
+      (async (): Promise<{ items: Item[]; available: Item[] }> => {
+        if (runtime === "hermes") return { items: await listHermes(configFile), available: [] };
+        if (runtime === "openclaw") return { items: await listOpenclaw(configFile), available: [] };
+        if (runtime === "codex") return { items: await listCodex(configFile), available: [] };
+        if (runtime === "claude") return await listClaude(configFile, false);
+        return { items: [], available: [] };
+      })(),
+      channelItems(runtime, configFile),
+      listTargets(runtime, configFile),
+      runtime === "hermes" ? listToolsets(configFile) : Promise.resolve([] as Item[]),
+    ]);
+    items = main.items;
+    available = main.available;
+    items.push(...toolsets);
+    return ok(`${items.length} installed`, { items, channels, targets, available: available.length, runtime });
+  } catch (e) {
+    return fail(e instanceof Error ? e.message.slice(0, 120) : "error");
+  }
+}
+
 export async function extGet(runtime: AgentRuntime, configFile: string | undefined, content: string): Promise<ConfigResult> {
   if (configFile === undefined) return fail("this machine has no settings directory for this agent");
   const q = parse(content);
   if (!q) return fail("invalid request");
   try {
     if (q.action === "list") {
-      let items: Item[] = [];
-      let available: Item[] = [];
-      // Each Hermes CLI call takes seconds on slow disks, so the independent reads run side by side.
-      const [main, channels, targets, toolsets] = await Promise.all([
-        (async (): Promise<{ items: Item[]; available: Item[] }> => {
-          if (runtime === "hermes") return { items: await listHermes(configFile), available: [] };
-          if (runtime === "openclaw") return { items: await listOpenclaw(configFile), available: [] };
-          if (runtime === "codex") return { items: await listCodex(configFile), available: [] };
-          if (runtime === "claude") return await listClaude(configFile, false);
-          return { items: [], available: [] };
-        })(),
-        channelItems(runtime, configFile),
-        listTargets(runtime, configFile),
-        runtime === "hermes" ? listToolsets(configFile) : Promise.resolve([] as Item[]),
-      ]);
-      items = main.items;
-      available = main.available;
-      items.push(...toolsets);
-      return ok(`${items.length} installed`, { items, channels, targets, available: available.length, runtime });
+      // Each CLI start costs seconds, so a list asked again within a few seconds is answered from the last one;
+      // "fresh" (the reload button) skips it, and any change clears it.
+      const key = `${runtime}|${configFile}`;
+      const hit = listCache.get(key);
+      if (hit && q.fresh !== true && Date.now() - hit.at < LIST_TTL_MS) return await hit.p;
+      const entry = { at: Number.POSITIVE_INFINITY, p: extList(runtime, configFile) };
+      listCache.set(key, entry); // a second ask while this one runs shares it
+      const r = await entry.p;
+      entry.at = Date.now(); // the clock starts when the answer is ready, not when the work began
+      if (!r.ok && listCache.get(key) === entry) listCache.delete(key);
+      return r;
     }
     if (q.action === "search") {
       const term = typeof q.query === "string" ? q.query.trim().slice(0, 80) : "";
@@ -744,6 +950,14 @@ async function prepareHermesWhatsapp(configFile: string, q: Req): Promise<string
 
 /** ext-act: install, remove, enable, disable, settings, credentials, MCP and channel setup, sign-in. */
 export async function extAct(runtime: AgentRuntime, configFile: string | undefined, content: string): Promise<ConfigResult> {
+  try {
+    return await extActInner(runtime, configFile, content);
+  } finally {
+    clearExtCache();
+  }
+}
+
+async function extActInner(runtime: AgentRuntime, configFile: string | undefined, content: string): Promise<ConfigResult> {
   if (configFile === undefined) return fail("this machine has no settings directory for this agent");
   const q = parse(content);
   if (!q) return fail("invalid request");
@@ -777,6 +991,8 @@ export async function extAct(runtime: AgentRuntime, configFile: string | undefin
       if (act === "setenv") return await setSecret(runtime, configFile, kind, name, q, profile);
       if (act === "mcp-cred") return await setMcpCredential(runtime, configFile, kind, name, q, profile);
       if (act === "allow" && kind === "channel" && runtime === "hermes") return await setChannelAllow(configFile, name, q, profile);
+      if (act === "approve" && kind === "channel") return await approvePairing(runtime, configFile, name, q, profile);
+      if (act === "remove-access" && kind === "channel") return await revokeAccess(runtime, configFile, name, q, profile);
       if (act === "probe" && kind === "mcp" && runtime === "hermes") {
         const r = await cli("hermes", hp(profile, ["mcp", "test", name]), configFile, 60_000, "");
         const detail = cleanOut(r.out).slice(0, 2500);
@@ -805,6 +1021,91 @@ async function setChannelAllow(configFile: string, name: string, q: Req, profile
   if (!allowListOk(c.id, allowed)) return fail("invalid allow list");
   const r = await cli("hermes", hp(profile, ["config", "set", c.hermesAllow, allowed]), configFile, 60_000, "");
   return r.code === 0 ? ok(allowed === "" ? `allow list for ${c.label} cleared` : allowed === "*" ? `${c.label} is open to everyone` : `allow list for ${c.label} saved`) : fail(`could not save the allow list: ${tidy(r.out) || `exit ${String(r.code)}`}`);
+}
+
+/** Approves one waiting pairing request: the sender can then talk to the bot. Hermes takes the request id, OpenClaw the code. */
+async function approvePairing(runtime: AgentRuntime, configFile: string, name: string, q: Req, profile?: string): Promise<ConfigResult> {
+  const c = channelDef(name);
+  if (!c) return fail("unknown channel");
+  const ref = typeof q.ref === "string" ? q.ref.trim() : "";
+  if (!PAIR_REF.test(ref)) return fail("invalid pairing reference");
+  if (runtime === "hermes") {
+    if (c.hermesAllow === undefined) return fail("this channel has no pairing");
+    const r = await cli("hermes", hp(profile, ["pairing", "approve", c.id, ref]), configFile, 60_000, "");
+    const text = cleanOut(r.out);
+    return r.code === 0 && /Approved!/i.test(text) ? ok(`approved on ${c.label}`) : fail(/locked out/i.test(text) ? `${c.label} is locked after too many wrong codes; try again later` : /not found|expired/i.test(text) ? "the request was not found or has expired: ask the person to message the bot again" : "could not approve the request");
+  }
+  if (runtime !== "openclaw") return fail("this agent has no pairing");
+  const account = typeof q.account === "string" && ACCOUNT_RE.test(q.account) ? ["--account", q.account] : [];
+  const r = await cli("openclaw", ["pairing", "approve", "--channel", c.id, ...account, ref], configFile, 60_000, "");
+  return r.code === 0 && /Approved/i.test(cleanOut(r.out)) ? ok(`approved on ${c.label}`) : fail(/No pending pairing request/i.test(cleanOut(r.out)) ? "the request was not found or has expired: ask the person to message the bot again" : "could not approve the request");
+}
+
+const ACCESS_ID = /^[-A-Za-z0-9_.@:+#]{1,120}$/;
+/** Takes a person or a group off a channel: they can no longer talk to the bot. */
+async function revokeAccess(runtime: AgentRuntime, configFile: string, name: string, q: Req, profile?: string): Promise<ConfigResult> {
+  const c = channelDef(name);
+  if (!c) return fail("unknown channel");
+  const id = typeof q.ref === "string" ? q.ref.trim() : "";
+  if (!ACCESS_ID.test(id) || id === "*" || id.startsWith("-") && runtime === "hermes" && q.scope !== "chat") return fail("invalid id");
+  const scope = q.scope === "chat" ? "chat" : q.scope === "user" ? "user" : "";
+  if (!scope) return fail("say whether this is a person or a group");
+  const without = (list: string): string => list.split(",").map((x) => x.trim()).filter((x) => x && x !== id).join(",");
+  if (runtime === "hermes") {
+    const envFile = hermesEnvFile(configFile, profile);
+    const envName = scope === "chat" ? HERMES_CHAT_ENV[c.id] : c.hermesAllow;
+    if (!envName) return fail(scope === "chat" ? `${c.label} has no group list to remove from` : "this channel has no allow list");
+    let done = false;
+    if (scope === "user") {
+      const r = await cli("hermes", hp(profile, ["pairing", "revoke", c.id, id]), configFile, 60_000, "");
+      if (r.code === 0 && /revoked|removed/i.test(cleanOut(r.out)) && !/not (found|approved)/i.test(cleanOut(r.out))) done = true;
+    }
+    const cur = (await envValue(envFile, envName)) ?? "";
+    if (cur.split(",").map((x) => x.trim()).includes(id)) {
+      const r = await cli("hermes", hp(profile, ["config", "set", envName, without(cur)]), configFile, 60_000, "");
+      if (r.code !== 0) return fail(`could not update the list: ${tidy(r.out) || `exit ${String(r.code)}`}`);
+      done = true;
+    }
+    return done ? ok(`${scope === "chat" ? "group" : "access"} removed from ${c.label}`) : fail("not found: it may already be removed");
+  }
+  if (runtime !== "openclaw") return fail("this agent has no channel access list");
+  let done = false;
+  const base = `channels.${c.id}`;
+  const cfg = rec(jsonOf((await cli("openclaw", ["config", "get", base, "--json"], configFile, 30_000)).out));
+  const put = async (path: string, value: unknown): Promise<string | undefined> => {
+    const r = await cli("openclaw", ["config", "set", path, JSON.stringify(value), "--strict-json"], configFile, 60_000, "");
+    return r.code === 0 ? undefined : `could not update the config: ${tidy(r.out) || `exit ${String(r.code)}`}`;
+  };
+  const bare = (x: unknown) => String(x).replace(/^(telegram|tg):/i, "");
+  const targets: [string, Record<string, unknown>][] = [[base, cfg], ...Object.entries(rec(cfg.accounts)).filter(([a]) => ACCOUNT_RE.test(a)).map(([a, v]): [string, Record<string, unknown>] => [`${base}.accounts.${a}`, rec(v)])];
+  for (const [path, node] of targets) {
+    if (scope === "user" && Array.isArray(node.allowFrom) && node.allowFrom.some((x) => bare(x) === id)) {
+      const e = await put(`${path}.allowFrom`, node.allowFrom.filter((x) => bare(x) !== id));
+      if (e) return fail(e);
+      done = true;
+    }
+    if (scope === "chat" && Object.hasOwn(rec(node.groups), id)) {
+      const g = { ...rec(node.groups) };
+      delete g[id];
+      const e = await put(`${path}.groups`, g);
+      if (e) return fail(e);
+      done = true;
+    }
+  }
+  if (scope === "user") {
+    const db = await openclawDb(configFile, true);
+    if (db) {
+      try {
+        const r = db.prepare("delete from channel_pairing_allow_entries where channel_key = ? and entry in (?, ?, ?)").run(c.id, id, `telegram:${id}`, `tg:${id}`);
+        if (Number(r.changes) > 0) done = true;
+      } catch {
+        return fail("could not update the pairing store");
+      } finally {
+        db.close();
+      }
+    }
+  }
+  return done ? ok(`${scope === "chat" ? "group" : "access"} removed from ${c.label}`) : fail("not found: it may already be removed");
 }
 
 async function setMcpCredential(runtime: AgentRuntime, configFile: string, kind: ExtKind, name: string, q: Req, profile?: string): Promise<ConfigResult> {

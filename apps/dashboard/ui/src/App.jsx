@@ -11,29 +11,30 @@ import { DashContext, ErrorDialog, Pending, Skeleton, Toasts, useDash } from './
 import { NamesProvider } from './widgets.jsx'
 import { OwnPassword } from './password.jsx'
 import { formatPlace, parsePlace } from './place.js'
+import { HelpTip } from './widgets'
 
 const ConfigPanel = lazy(() => import('./config.jsx'))
 const UsersPanel = lazy(() => import('./users.jsx'))
 const MapPanel = lazy(() => import('./map.jsx'))
 
 const NAV = [
-  { title: 'Ringkasan', items: ['overview', 'logs'] },
-  { title: 'Operasi', items: ['map', 'peers', 'invites', 'pairings', 'archive'] },
-  { title: 'Aktivitas', items: ['conversations', 'deliveries', 'audit'] },
-  { title: 'Sistem', items: ['config', 'users'] },
+  { title: 'Summary', items: ['overview', 'logs'] },
+  { title: 'Operations', items: ['map', 'peers', 'invites', 'pairings', 'archive'] },
+  { title: 'Activity', items: ['conversations', 'deliveries', 'audit'] },
+  { title: 'System', items: ['config', 'users'] },
 ]
 
 const BLURB = {
-  overview: 'Kondisi peer lintas mesin, pengiriman, dan audit dalam satu layar.',
-  logs: 'Audit, pengiriman, dan percakapan diurutkan dalam satu linimasa.',
-  map: 'Peta sambungan owner, peer, dan percakapan. Tarik panah untuk menambah peer.',
-  peers: 'Mesin yang sudah terpasang. Cari, saring, lalu buka detailnya.',
-  invites: 'Kode undangan untuk memasangkan mesin baru.',
-  pairings: 'Persetujuan dua arah sebelum sebuah peer boleh aktif.',
-  archive: 'Peer yang dicabut, beserta jejak yang masih tersimpan.',
-  conversations: 'Percakapan antara pemilik dan peer.',
-  deliveries: 'Antrean pengiriman pesan ke peer.',
-  audit: 'Keputusan izin dan penolakan yang dicatat Hub.',
+  overview: 'Peer health across machines, deliveries, and audit in one screen.',
+  logs: 'Audit, deliveries, and conversations ordered on a single timeline.',
+  map: 'Map of owner, peer, and conversation connections. Drag the arrow to add a peer.',
+  peers: 'Machines that are already enrolled. Search, filter, then open the details.',
+  invites: 'Invite codes for enrolling a new machine.',
+  pairings: 'Two-way approval before a peer may become active.',
+  archive: 'Revoked peers, with the records that are still kept.',
+  conversations: 'Conversations between the owner and peers.',
+  deliveries: 'Queue of messages being delivered to peers.',
+  audit: 'Allow and deny decisions recorded by the Hub.',
   config: 'Configure your hub and its behavior.',
   users: 'Configure your hub users dashboard.',
 }
@@ -80,7 +81,7 @@ export default function App() {
   const logPeer = place.logPeer
 
   const showError = useCallback((message) => {
-    setAlert({ message: message || 'Terjadi kesalahan.' })
+    setAlert({ message: message || 'Something went wrong.' })
   }, [])
   const showOk = useCallback((message) => {
     const id = Math.random().toString(36).slice(2)
@@ -260,8 +261,7 @@ export default function App() {
               </button>
               <div className="top-copy">
                 <p className="kicker">{(NAV.find((group) => group.items.includes(tab)) || NAV[0]).title}</p>
-                <h1>{TABS[tab].label}</h1>
-                <p className="lede">{BLURB[tab]}</p>
+                <h1>{TABS[tab].label} {BLURB[tab] ? <HelpTip label={TABS[tab].label} text={BLURB[tab]} /> : null}</h1>
               </div>
             </header>
             <main className="page">

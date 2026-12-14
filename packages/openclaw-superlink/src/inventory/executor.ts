@@ -154,6 +154,17 @@ function commandRank(op: string): number {
   return 0;
 }
 
+/** Commands that only read: safe to run at the same time as each other. */
+const PARALLEL_OPS = new Set(["config-get", "config-models", "config-raw-get", "secret-key", "ext-get"]);
+const PARALLEL_READS = 4;
+/** Changes never overlap, even when a second poll starts while the first is still working. */
+let writeTail: Promise<unknown> = Promise.resolve();
+function writeLock(fn: () => Promise<void>): Promise<void> {
+  const run = writeTail.then(fn, fn);
+  writeTail = run.catch(() => undefined);
+  return run;
+}
+
 /** Claim and apply everything pending for the given targets. Never throws. */
 export async function runSkillCommands(io: SkillCommandIO, targets: readonly SkillTarget[], log?: (l: string) => void, onLimits?: (l: { pollSeconds?: number; autostart?: boolean }) => void): Promise<number> {
   let n = 0;
@@ -167,7 +178,7 @@ export async function runSkillCommands(io: SkillCommandIO, targets: readonly Ski
     }
     onLimits?.({ ...(cmds.pollSeconds === undefined ? {} : { pollSeconds: cmds.pollSeconds }), ...(cmds.autostart === undefined ? {} : { autostart: cmds.autostart }) });
     const ordered = cmds.map((c, i) => ({ c, i })).sort((a, b) => commandRank(a.c.op) - commandRank(b.c.op) || a.i - b.i).map((x) => x.c);
-    for (const c of ordered) {
+    const handle = async (c: (typeof ordered)[number]): Promise<void> => {
       let r: ApplyResult;
       if (c.runtime && c.runtime !== t.runtime) {
         r = { ok: false, message: "command is for a different runtime" };
@@ -216,7 +227,15 @@ export async function runSkillCommands(io: SkillCommandIO, targets: readonly Ski
         log?.(`skill result not delivered: ${e instanceof Error ? e.message : "error"}`);
       }
       n++;
-    }
+    };
+    // Reads are independent CLI calls that each take seconds: run them side by side. Changes keep their order, one at a time.
+    const reads = ordered.filter((c) => PARALLEL_OPS.has(c.op));
+    const rest = ordered.filter((c) => !PARALLEL_OPS.has(c.op));
+    const lanes: Promise<void>[] = [];
+    let next = 0;
+    for (let w = 0; w < Math.min(PARALLEL_READS, reads.length); w++) lanes.push((async () => { while (next < reads.length) await handle(reads[next++]!); })());
+    lanes.push(writeLock(async () => { for (const c of rest) await handle(c); }));
+    await Promise.all(lanes);
   }
   return n;
 }

@@ -2,8 +2,9 @@ import { Fragment, useEffect, useRef, useState } from 'react'
 import { can, fmt, isNumberField } from './api.js'
 import { POLICY_FIELDS } from './catalog.js'
 import { Field, LoadGate, Modal, Pending, Skeleton, useDash } from './ui.jsx'
+import { HelpTip } from './widgets'
 
-const UNIT_LABEL = { h: 'jam', m: 'menit', s: 'detik' }
+const UNIT_LABEL = { h: 'hours', m: 'minutes', s: 'seconds' }
 
 function parseGoDuration(raw) {
   const s = String(raw ?? '').trim()
@@ -22,20 +23,20 @@ function coarsestUnit(totalSeconds) {
 }
 
 function numberUnit(name) {
-  if (/Bytes/.test(name)) return 'byte'
-  if (/Qps/.test(name)) return 'permintaan/detik'
+  if (/Bytes/.test(name)) return 'bytes'
+  if (/Qps/.test(name)) return 'requests/second'
   if (/Burst/.test(name)) return 'burst'
-  if (/Turns/.test(name)) return 'giliran'
-  if (/Cap/.test(name)) return 'permintaan'
-  if (/Attempts/.test(name)) return 'kali'
-  if (/Connections|PerIp/.test(name)) return 'koneksi'
+  if (/Turns/.test(name)) return 'turns'
+  if (/Cap/.test(name)) return 'requests'
+  if (/Attempts/.test(name)) return 'times'
+  if (/Connections|PerIp/.test(name)) return 'connections'
   return ''
 }
 
 function cleanLabel(label, chip) {
   if (!chip) return label
   return label.replace(/\s*\(([^)]*)\)/, (_, inner) => {
-    const rest = inner.replace(/^\s*byte\s*,?\s*/i, '').replace(/^\s*menit\s*,?\s*/i, '').trim()
+    const rest = inner.replace(/^\s*bytes?\s*,?\s*/i, '').replace(/^\s*(menit|minutes?)\s*,?\s*/i, '').trim()
     return rest ? ' (' + rest + ')' : ''
   })
 }
@@ -84,15 +85,15 @@ function PasswordModal({ busy, onClose, onSubmit }) {
   const [password, setPassword] = useState('')
   const who = me && me.user ? me.user : 'admin'
   return (
-    <Modal title="Kata sandi admin" onClose={onClose} busy={busy}>
+    <Modal title="Admin password" onClose={onClose} busy={busy}>
       <form onSubmit={(event) => { event.preventDefault(); if (password) onSubmit(password) }}>
-        <Field label={'Kata sandi ' + who}>
+        <Field label={'Password ' + who}>
           <input type="password" autoComplete="current-password" maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} />
         </Field>
-        <p className="note">Masukkan kata sandi akun {who} yang sedang login untuk menyimpan perubahan ini.</p>
+        <p className="note">Enter the password of the account {who} that is signed in to save this change.</p>
         <div className="actions">
-          <button type="button" className="ghost" onClick={onClose} disabled={busy}>Batal</button>
-          <button type="submit" className="primary" disabled={busy || !password}>{busy ? 'Menyimpan…' : 'Simpan perubahan'}</button>
+          <button type="button" className="ghost" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="submit" className="primary" disabled={busy || !password}>{busy ? 'Saving…' : 'Save changes'}</button>
         </div>
       </form>
     </Modal>
@@ -103,8 +104,8 @@ function edgeText(edge) {
   return 'Status: ' + (edge.status || 'pending')
     + (edge.publicUrl ? ' · ' + edge.publicUrl : '')
     + (edge.detail ? ' · ' + edge.detail : '')
-    + (edge.rolledBack ? ' · dikembalikan' : '')
-    + (edge.reachable ? ' · terjangkau' : '')
+    + (edge.rolledBack ? ' · restored' : '')
+    + (edge.reachable ? ' · reachable' : '')
 }
 
 export default function ConfigPanel() {
@@ -123,13 +124,13 @@ export default function ConfigPanel() {
     return () => { alive = false }
   }, [client])
 
-  if (!cfg && error) return <LoadGate error={error} onRetry={() => { reload().catch(() => {}) }} rows={8} label="Memuat konfigurasi hub…" />
-  if (!cfg) return <Skeleton rows={8} label="Memuat konfigurasi hub…" />
+  if (!cfg && error) return <LoadGate error={error} onRetry={() => { reload().catch(() => {}) }} rows={8} label="Loading hub configuration…" />
+  if (!cfg) return <Skeleton rows={8} label="Loading hub configuration…" />
 
   const sections = Object.keys(cfg).filter((name) => name !== 'edge')
   return (
     <div className="stack">
-      {error ? <LoadGate error={error} onRetry={reload} rows={4} label="Memuat konfigurasi hub…" /> : null}
+      {error ? <LoadGate error={error} onRetry={reload} rows={4} label="Loading hub configuration…" /> : null}
       {can(me.role, 'admin') ? <SessionForm /> : null}
       <EdgeCard edge={cfg.edge || {}} onSaved={reload} />
       {sections.map((name) => (
@@ -174,18 +175,18 @@ function SessionForm() {
     return () => { alive = false }
   }, [client, attempt])
 
-  if (!info && error) return <LoadGate error={error} onRetry={() => { setError(''); setAttempt((n) => n + 1) }} rows={3} label="Memuat sesi…" />
-  if (!info) return <Skeleton rows={3} label="Memuat sesi…" />
+  if (!info && error) return <LoadGate error={error} onRetry={() => { setError(''); setAttempt((n) => n + 1) }} rows={3} label="Loading session…" />
+  if (!info) return <Skeleton rows={3} label="Loading session…" />
 
   function submit(event) {
     event.preventDefault()
     const value = Number(minutes)
     if (!Number.isInteger(value) || value < info.minIdleMinutes || value > info.maxIdleMinutes) {
-      showError('Waktu idle harus bilangan bulat antara ' + info.minIdleMinutes + ' dan ' + info.maxIdleMinutes + ' menit.')
+      showError('Idle time must be a whole number between ' + info.minIdleMinutes + ' and ' + info.maxIdleMinutes + ' minutes.')
       return
     }
     if (value === info.idleMinutes) {
-      showOk('Tidak ada perubahan.')
+      showOk('No changes.')
       return
     }
     setAsk(true)
@@ -198,22 +199,22 @@ function SessionForm() {
       setInfo(body)
       setMinutes(String(body.idleMinutes))
       setAsk(false)
-      showOk('Waktu idle disimpan: ' + body.idleMinutes + ' menit.')
+      showOk('Idle time saved: ' + body.idleMinutes + ' minutes.')
     }).catch((error) => showError(error.message)).finally(() => setBusy(false))
   }
 
   return (
     <>
       <form className="panel" onSubmit={submit}>
-        <h2>Sesi dashboard</h2>
+        <h2>Dashboard session</h2>
         <div className="grid">
-          <Field label={'Batas idle (' + info.minIdleMinutes + '–' + info.maxIdleMinutes + ')'}>
-            <UnitValue step="1" min={info.minIdleMinutes} max={info.maxIdleMinutes} unit="menit" value={minutes} onChange={(event) => setMinutes(event.target.value)} />
+          <Field label={'Idle limit (' + info.minIdleMinutes + '–' + info.maxIdleMinutes + ')'}>
+            <UnitValue step="1" min={info.minIdleMinutes} max={info.maxIdleMinutes} unit="minutes" value={minutes} onChange={(event) => setMinutes(event.target.value)} />
           </Field>
         </div>
-        <p className="note">Pengguna yang tidak aktif selama waktu ini harus login lagi. Berlaku langsung untuk semua sesi yang sedang berjalan; batas total sesi tetap {info.maxIdleMinutes} menit.{info.persisted ? '' : ' Pengaturan ini tidak disimpan permanen dan kembali ke bawaan saat dashboard restart.'}</p>
+        <HelpTip label="More information" text={<>Users who are inactive for this long must sign in again. Applies immediately to every running session; the total session limit stays {info.maxIdleMinutes} minutes.{info.persisted ? '' : ' This setting is not stored permanently and returns to the default when the dashboard restarts.'}</>} />
         <div className="actions">
-          <button type="submit" className="primary" disabled={busy}>{busy ? 'Menyimpan…' : 'Simpan waktu idle'}</button>
+          <button type="submit" className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save idle time'}</button>
         </div>
       </form>
       {ask ? <PasswordModal busy={busy} onClose={() => { if (!busy) setAsk(false) }} onSubmit={save} /> : null}
@@ -241,8 +242,8 @@ function EdgeCard({ edge, onSaved }) {
         setStatus(edgeText(next))
         if (next.status === 'active' || next.status === 'failed' || ticks > 40) {
           setWaiting(false)
-          if (next.status === 'failed') showError(next.detail || 'Tepi publik gagal diterapkan.')
-          if (next.status === 'active') showOk('Akses publik sudah aktif.')
+          if (next.status === 'failed') showError(next.detail || 'The public edge could not be applied.')
+          if (next.status === 'active') showOk('Public access is now active.')
           Promise.resolve(saved.current()).catch(() => {})
         }
       }).catch(() => {})
@@ -253,7 +254,7 @@ function EdgeCard({ edge, onSaved }) {
   if (!editable) {
     return (
       <section className="panel">
-        <h2>Akses publik</h2>
+        <h2>Public access</h2>
         <p className="note">{status}</p>
         {edge.peerNote ? <p className="note">{edge.peerNote}</p> : null}
       </section>
@@ -280,7 +281,7 @@ function EdgeForm({ edge, status, waiting, onStart }) {
   function submit(event) {
     event.preventDefault()
     if (!dirty) {
-      showOk('Tidak ada perubahan.')
+      showOk('No changes.')
       return
     }
     setAsk(true)
@@ -296,7 +297,7 @@ function EdgeForm({ edge, status, waiting, onStart }) {
     }).then((body) => {
       setToken('')
       setAsk(false)
-      showOk('Akses publik disimpan. ' + ((body && body.peerNote) || ''))
+      showOk('Public access saved. ' + ((body && body.peerNote) || ''))
       onStart()
     }).catch((error) => showError(error.message)).finally(() => setBusy(false))
   }
@@ -304,26 +305,26 @@ function EdgeForm({ edge, status, waiting, onStart }) {
   return (
     <>
       <form className="panel" onSubmit={submit}>
-        <h2>Akses publik</h2>
+        <h2>Public access</h2>
         <div className="grid">
-          <Field label="Moda">
+          <Field label="Mode">
             <select value={mode} onChange={(event) => setMode(event.target.value)}>
-              <option value="ngrok">Ngrok (pembantu)</option>
-              <option value="domain">Domain sendiri</option>
+              <option value="ngrok">ngrok (helper)</option>
+              <option value="domain">Own domain</option>
             </select>
           </Field>
           <Field label="Domain">
             <input value={domain} maxLength={253} onChange={(event) => setDomain(event.target.value)} />
           </Field>
-          <Field label="Token ngrok">
-            <input type="password" autoComplete="off" maxLength={255} value={token} placeholder={edge.tokenConfigured ? 'kosongkan jika token tidak diganti' : 'token ngrok'} onChange={(event) => setToken(event.target.value)} />
+          <Field label="ngrok token">
+            <input type="password" autoComplete="off" maxLength={255} value={token} placeholder={edge.tokenConfigured ? 'leave empty to keep the current token' : 'ngrok token'} onChange={(event) => setToken(event.target.value)} />
           </Field>
         </div>
         <p className="note">{status}</p>
-        {waiting ? <Pending label="Tepi masih menerapkan perubahan. Status diperbarui otomatis." /> : null}
+        {waiting ? <Pending label="The edge is still applying the change. Status updates automatically." /> : null}
         {edge.peerNote ? <p className="note">{edge.peerNote}</p> : null}
         <div className="actions">
-          <button type="submit" className="primary" disabled={busy}>{busy ? 'Menyimpan…' : 'Simpan akses publik'}</button>
+          <button type="submit" className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save public access'}</button>
         </div>
       </form>
       {ask ? <PasswordModal busy={busy} onClose={() => { if (!busy) setAsk(false) }} onSubmit={save} /> : null}
@@ -372,8 +373,8 @@ function PolicyForm({ onSaved }) {
     return () => { alive = false }
   }, [client, attempt])
 
-  if (!cfg && error) return <LoadGate error={error} onRetry={() => { setError(''); setAttempt((n) => n + 1) }} rows={6} label="Memuat kebijakan…" />
-  if (!cfg) return <Skeleton rows={6} label="Memuat kebijakan…" />
+  if (!cfg && error) return <LoadGate error={error} onRetry={() => { setError(''); setAttempt((n) => n + 1) }} rows={6} label="Loading policy…" />
+  if (!cfg) return <Skeleton rows={6} label="Loading policy…" />
 
   const groups = []
   POLICY_FIELDS.forEach((field) => {
@@ -392,11 +393,11 @@ function PolicyForm({ onSaved }) {
       const raw = (values[field[0]] || '').trim()
       const unit = units[field[0]]
       if (unit) {
-        if (!/^\d+$/.test(raw)) return { error: 'Isi "' + field[1] + '" dengan angka bulat.' }
+        if (!/^\d+$/.test(raw)) return { error: 'Enter "' + field[1] + '" as a whole number.' }
         body[field[0]] = raw + unit
       } else if (isNumberField(field[0])) {
         const num = Number(raw)
-        if (raw === '' || !Number.isFinite(num)) return { error: 'Isi "' + field[1] + '" dengan angka yang valid.' }
+        if (raw === '' || !Number.isFinite(num)) return { error: 'Enter "' + field[1] + '" as a valid number.' }
         body[field[0]] = num
       } else {
         body[field[0]] = raw
@@ -414,7 +415,7 @@ function PolicyForm({ onSaved }) {
     }
     const changed = POLICY_FIELDS.some((field) => !sameSetting(built.body[field[0]], baseline[field[0]]))
     if (!changed) {
-      showOk('Tidak ada perubahan.')
+      showOk('No changes.')
       return
     }
     setAsk(true)
@@ -428,7 +429,7 @@ function PolicyForm({ onSaved }) {
     }
     setBusy(true)
     client.post('hub/policy', { ...built.body, password }).then(() => {
-      showOk('Kebijakan disimpan. Ukuran pesan, QPS, dan burst pada koneksi yang sudah terbuka berubah pada frame berikutnya. Handshake tidak diulang.')
+      showOk('Policy saved. Message size, QPS, and burst on connections that are already open change on the next frame. The handshake is not repeated.')
       setAsk(false)
       return client.api('hub/config').then((body) => {
         applyConfig(body)
@@ -440,7 +441,7 @@ function PolicyForm({ onSaved }) {
   return (
     <>
       <form className="panel" onSubmit={submit}>
-        <h2>Kebijakan operasional</h2>
+        <h2>Operational policy</h2>
         {groups.map((group) => (
           <section key={group.name} className="stack">
             <h3>{group.name}</h3>
@@ -454,7 +455,7 @@ function PolicyForm({ onSaved }) {
                         value={values[field[0]] || field[4][0]}
                         onChange={(event) => setValues((current) => ({ ...current, [field[0]]: event.target.value }))}
                       >
-                        {field[4].map((opt) => <option key={opt} value={opt}>{opt === 'strict' ? 'strict (tanpa binding = ditolak)' : opt === 'open' ? 'open (tanpa binding = diizinkan)' : opt}</option>)}
+                        {field[4].map((opt) => <option key={opt} value={opt}>{opt === 'strict' ? 'strict (no binding = denied)' : opt === 'open' ? 'open (no binding = allowed)' : opt}</option>)}
                       </select>
                     ) : chip ? (
                       <UnitValue step={units[field[0]] ? '1' : 'any'} unit={chip} value={values[field[0]] || ''} onChange={(event) => setValues((current) => ({ ...current, [field[0]]: event.target.value }))} />
@@ -471,10 +472,10 @@ function PolicyForm({ onSaved }) {
             </div>
           </section>
         ))}
-        <p className="note">Batas baca, tulis, ping, ACK, ukuran pesan, serta QPS dan burst per peer dipakai pada frame atau percobaan berikutnya. Handshake yang sudah selesai tidak diulang. Batas jumlah koneksi dan kecepatan terima berlaku untuk koneksi baru. Satuan di samping angka tetap dan tidak dapat diubah.</p>
-        {busy ? <Pending label="Menyimpan kebijakan…" /> : null}
+        <HelpTip label="About this section" text={'Read, write, ping, and ACK limits, message size, and per-peer QPS and burst are used on the next frame or attempt. A handshake that has already completed is not repeated. Connection-count and receive-rate limits apply to new connections. The unit next to each number is fixed and cannot be changed.'} />
+        {busy ? <Pending label="Saving policy…" /> : null}
         <div className="actions">
-          <button type="submit" className="primary" disabled={busy}>{busy ? 'Menyimpan…' : 'Simpan kebijakan'}</button>
+          <button type="submit" className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save policy'}</button>
         </div>
       </form>
       {ask ? <PasswordModal busy={busy} onClose={() => { if (!busy) setAsk(false) }} onSubmit={save} /> : null}

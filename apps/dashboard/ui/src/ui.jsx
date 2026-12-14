@@ -25,7 +25,7 @@ export function Pending({ label }) {
   )
 }
 
-export function Skeleton({ rows = 6, cols = 4, label = 'Memuat data…' }) {
+export function Skeleton({ rows = 6, cols = 4, label = 'Loading data…' }) {
   return (
     <div className="skeleton" aria-busy="true" aria-live="polite">
       <p className="pending" role="status"><span className="spin" aria-hidden="true" /><span>{label}</span></p>
@@ -46,8 +46,8 @@ export function LoadGate({ loading, error, onRetry, rows = 6, cols = 4, label })
   if (error) {
     return (
       <div className="load-fail" role="alert">
-        <p className="note err">Gagal memuat: {error}</p>
-        {onRetry ? <button type="button" className="ghost" onClick={onRetry}>Muat ulang</button> : null}
+        <p className="note err">Failed to load: {error}</p>
+        {onRetry ? <button type="button" className="ghost" onClick={onRetry}>Reload</button> : null}
       </div>
     )
   }
@@ -130,8 +130,8 @@ export function Modal({ title, children, onClose, busy, wide }) {
       <div className={wide ? 'modal wide' : 'modal'} style={style} role="dialog" aria-modal="true" aria-labelledby="modal-title" ref={ref}>
         <header className="modal-h">
           <h2 id="modal-title">{title}</h2>
-          {size ? <button type="button" className="icon" onClick={resetSize} title="Kembalikan ukuran awal" aria-label="Kembalikan ukuran awal">↺</button> : null}
-          <button type="button" className="icon" onClick={onClose} disabled={busy} aria-label="Tutup">
+          {size ? <button type="button" className="icon" onClick={resetSize} title="Restore original size" aria-label="Restore original size">↺</button> : null}
+          <button type="button" className="icon" onClick={onClose} disabled={busy} aria-label="Close">
             ×
           </button>
         </header>
@@ -160,8 +160,8 @@ export function ErrorDialog({ message, onClose }) {
     >
       <div className="modal alert" role="alertdialog" aria-modal="true" aria-labelledby="err-title" aria-describedby="err-body">
         <header className="modal-h">
-          <h2 id="err-title">Tidak dapat diselesaikan</h2>
-          <button ref={button} type="button" className="icon" onClick={onClose} aria-label="Tutup">
+          <h2 id="err-title">Could not be completed</h2>
+          <button ref={button} type="button" className="icon" onClick={onClose} aria-label="Close">
             ×
           </button>
         </header>
@@ -178,7 +178,7 @@ export function Toasts({ items, onClose }) {
       {items.map((item) => (
         <div className="toast" key={item.id} role="status">
           <p>{item.message}</p>
-          <button type="button" className="icon" aria-label="Tutup pemberitahuan" onClick={() => onClose(item.id)}>
+          <button type="button" className="icon" aria-label="Dismiss notification" onClick={() => onClose(item.id)}>
             ×
           </button>
         </div>

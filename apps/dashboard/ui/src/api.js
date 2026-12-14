@@ -18,7 +18,7 @@ export function createClient(onUnauthorized) {
     }
     if (session && res.status === 401) {
       onUnauthorized()
-      throw new ApiError('Sesi berakhir, silakan masuk lagi.', 401)
+      throw new ApiError('Your session has ended. Please sign in again.', 401)
     }
     if (!res.ok) {
       throw new ApiError(body.error || body.title || ('HTTP ' + res.status), res.status)
@@ -77,7 +77,7 @@ export function createClient(onUnauthorized) {
           body: JSON.stringify({ username, password }),
         })
       } catch {
-        throw new ApiError('Tidak dapat menghubungi server.', 0)
+        throw new ApiError('Could not reach the server.', 0)
       }
       let body = {}
       try {
@@ -85,8 +85,8 @@ export function createClient(onUnauthorized) {
       } catch {
         body = {}
       }
-      if (res.status === 429) throw new ApiError('Terlalu banyak percobaan. Coba lagi nanti.', 429)
-      if (!res.ok) throw new ApiError(res.status === 401 || res.status === 403 ? 'Username atau password salah.' : 'Login gagal. Coba lagi nanti.', res.status)
+      if (res.status === 429) throw new ApiError('Too many attempts. Try again later.', 429)
+      if (!res.ok) throw new ApiError(res.status === 401 || res.status === 403 ? 'Wrong username or password.' : 'Login failed. Try again later.', res.status)
       csrf = body.csrf || ''
       return body
     },
@@ -123,7 +123,7 @@ export function fmt(value) {
   if (typeof value === 'string' && /^\d{4}-\d\d-\d\dT/.test(value)) {
     const date = new Date(value)
     if (!Number.isNaN(date.getTime())) {
-      return date.toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+      return date.toLocaleString('en-US', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
     }
   }
   if (typeof value === 'object') return JSON.stringify(value)
