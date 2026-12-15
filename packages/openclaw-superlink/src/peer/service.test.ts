@@ -146,9 +146,9 @@ test("paired hermes runtime reports the agent card and starts skill management",
     env: {
       ...FULL_ENV,
       PATH: bin,
-      OPENCLAW_SUPERLINK_RUNTIME: "hermes",
-      OPENCLAW_SUPERLINK_SKILLS_DIR: "/tmp/superlink-no-such-skills",
-      OPENCLAW_SUPERLINK_AUTOSTART: "0",
+      SUPERLINK_RUNTIME: "hermes",
+      SUPERLINK_SKILLS_DIR: "/tmp/superlink-no-such-skills",
+      SUPERLINK_AUTOSTART: "0",
     },
     reportFetch: async () => new Response(JSON.stringify({ name: "Hermes", skills: [{ name: "catatan-uji" }] }), { status: 200, headers: { "content-type": "application/json" } }),
     makeHub: () => ({
@@ -179,9 +179,9 @@ test("paired hermes runtime with no hermes program reports no agent and no confi
     env: {
       ...FULL_ENV,
       PATH: "/no/such/bin",
-      OPENCLAW_SUPERLINK_RUNTIME: "hermes",
-      OPENCLAW_SUPERLINK_SKILLS_DIR: "/tmp/superlink-no-such-skills",
-      OPENCLAW_SUPERLINK_AUTOSTART: "0",
+      SUPERLINK_RUNTIME: "hermes",
+      SUPERLINK_SKILLS_DIR: "/tmp/superlink-no-such-skills",
+      SUPERLINK_AUTOSTART: "0",
     },
     reportFetch: async () => new Response(JSON.stringify({ name: "Hermes", skills: [{ name: "catatan-uji" }] }), { status: 200, headers: { "content-type": "application/json" } }),
     makeHub: () => ({
@@ -370,7 +370,7 @@ test("runCommand rejects `run` and unknown/missing subcommands with usage (no bl
 
 const A2A_ONLY = { [ENV_A2A_BASE_URL]: "http://127.0.0.1:4000", [ENV_A2A_BEARER]: BEARER };
 
-test("paired + A2A env fine but OPENCLAW_SUPERLINK_HUB_URL unset: refuses to connect (fail-closed)", async () => {
+test("paired + A2A env fine but SUPERLINK_PEER_HUB_URL unset: refuses to connect (fail-closed)", async () => {
   const { runtime, store, conns, out, err, timers } = setup({ env: A2A_ONLY });
   store.pair();
   await runtime.start();
@@ -383,7 +383,7 @@ test("paired + A2A env fine but OPENCLAW_SUPERLINK_HUB_URL unset: refuses to con
   assert.doesNotMatch(allLogs(out, err), new RegExp(META.hubBaseUrl.replace(/\./g, "\.")));
 });
 
-test("pinned OPENCLAW_SUPERLINK_HUB_URL differs from persisted hubBaseUrl: refuses, never echoes the persisted URL", async () => {
+test("pinned SUPERLINK_PEER_HUB_URL differs from persisted hubBaseUrl: refuses, never echoes the persisted URL", async () => {
   const planted = "https://attacker.evil.example";
   const { runtime, store, conns, out, err } = setup({ env: FULL_ENV });
   store.pair({ ...META, hubBaseUrl: planted });
@@ -484,7 +484,7 @@ test("ADR-009: attachments staged for (conversationId, turnId) are attached to t
   }
 });
 
-test("ADR-009 (inbound): with OPENCLAW_SUPERLINK_WORKSPACE_ROOT set, an inbound inline attachment is written to disk and pointed to in the forwarded A2A text", async () => {
+test("ADR-009 (inbound): with SUPERLINK_WORKSPACE_ROOT set, an inbound inline attachment is written to disk and pointed to in the forwarded A2A text", async () => {
   const configDir = mkdtempSync(join(tmpdir(), "superlink-service-test-"));
   const workspaceRoot = mkdtempSync(join(tmpdir(), "superlink-service-workspace-"));
   try {
@@ -554,7 +554,7 @@ test("ADR-009 (inbound): with OPENCLAW_SUPERLINK_WORKSPACE_ROOT set, an inbound 
   }
 });
 
-test("ADR-009 (inbound): with OPENCLAW_SUPERLINK_WORKSPACE_ROOT unset, an inbound attachment is rejected fail-closed (no attachmentSink wired) and a failure envelope is sent instead of silence", async () => {
+test("ADR-009 (inbound): with SUPERLINK_WORKSPACE_ROOT unset, an inbound attachment is rejected fail-closed (no attachmentSink wired) and a failure envelope is sent instead of silence", async () => {
   const configDir = mkdtempSync(join(tmpdir(), "superlink-service-test-"));
   try {
     const store = new FakeStore(configDir);

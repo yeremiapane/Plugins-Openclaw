@@ -8,6 +8,7 @@ import { LiveGuardSigner } from "../owner/guard.js";
 import { loadOwnerIdentity, ownerKeyPath } from "../owner/identity.js";
 import { collectHostInventory, hostSkillTargets, reportHostInventory } from "./host.js";
 import { startSkillPoller, watchSkillWake, writeOverride } from "./executor.js";
+import { adoptLegacyEnv } from "../shared/env-compat.js";
 
 /**
  * `superlink-inventory`: publish the Claude Code and Codex agents/skills on
@@ -60,7 +61,7 @@ async function main(): Promise<number> {
   if (!process.argv.includes("--watch")) return 0;
   setInterval(() => void once().catch((e) => process.stderr.write(`inventory failed: ${e instanceof Error ? e.message : "error"}\n`)), 10 * 60_000);
   // Changes follow the Hub's admin setting unless this machine overrides it.
-  const over = writeOverride(process.env);
+  const over = writeOverride(adoptLegacyEnv(process.env));
   const poller = startSkillPoller(
     { claim: (r) => hub.claimSkillCommands(r), finish: (id, ok, m, content) => hub.finishSkillCommand(id, ok, m, content) },
     () => hostSkillTargets().map((t) => ({ ...t, ...over, afterWrite: once })),

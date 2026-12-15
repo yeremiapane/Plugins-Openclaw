@@ -32,6 +32,7 @@ import { OwnerAgentReporter } from "./owner/agent-report.js";
 import { OwnerSkillExecutor } from "./owner/skill-exec.js";
 import { writeOverride } from "./inventory/executor.js";
 import type { OpenClawPluginApi, OpenClawPluginEntry } from "./sdk/openclaw-host-types.js";
+import { adoptLegacyEnv } from "./shared/env-compat.js";
 
 export const PLUGIN_ID = "openclaw-superlink";
 
@@ -96,9 +97,9 @@ class HostHubAttachmentUploader implements PeerAttachmentUploader {
 export function wirePeer(host: OpenClawHost, env: Env, runtime?: PeerRuntime): PeerRuntime {
   const configDir = resolveConfigDir({ env });
   // Inside OpenClaw the peer runtime is this gateway. A copy keeps the caller's env unchanged.
-  const peerEnv: Env = { ...env };
-  if (peerEnv["OPENCLAW_SUPERLINK_RUNTIME"] === undefined || peerEnv["OPENCLAW_SUPERLINK_RUNTIME"] === "") {
-    peerEnv["OPENCLAW_SUPERLINK_RUNTIME"] = "openclaw";
+  const peerEnv: Env = adoptLegacyEnv({ ...env });
+  if (peerEnv["SUPERLINK_RUNTIME"] === undefined || peerEnv["SUPERLINK_RUNTIME"] === "") {
+    peerEnv["SUPERLINK_RUNTIME"] = "openclaw";
   }
   const peer = runtime ?? new PeerRuntime({ store: new PeerIdentityStore(configDir), env: peerEnv });
   host.services.registerService(peer);
@@ -143,14 +144,15 @@ function coachAgentsMd(section: Parameters<typeof ensureAgentsMdSection>[0], env
 }
 
 export function activate(host: OpenClawHost, env: Env = process.env): SuperlinkRole {
+  adoptLegacyEnv(env);
   const role = resolveSuperlinkRole(env);
   if (role === "owner") {
     const { conversations, commands, wssConfig, skillHub } = wireOwner(env);
-    const ownerReporter = new OwnerAgentReporter({ hub: ownerHub(env), ...((env["OPENCLAW_SUPERLINK_CONFIG_FILE"] ?? env["OPENCLAW_CONFIG_PATH"]) ? { configFile: (env["OPENCLAW_SUPERLINK_CONFIG_FILE"] ?? env["OPENCLAW_CONFIG_PATH"])! } : {}), log: (l) => console.warn(`superlink: ${l}`) });
+    const ownerReporter = new OwnerAgentReporter({ hub: ownerHub(env), ...((env["SUPERLINK_CONFIG_FILE"] ?? env["OPENCLAW_CONFIG_PATH"]) ? { configFile: (env["SUPERLINK_CONFIG_FILE"] ?? env["OPENCLAW_CONFIG_PATH"])! } : {}), log: (l) => console.warn(`superlink: ${l}`) });
     host.services.registerService(ownerReporter);
-    // Changing skills follows the Hub's admin setting; OPENCLAW_SUPERLINK_SKILL_WRITE=0 vetoes it on this machine.
+    // Changing skills follows the Hub's admin setting; SUPERLINK_SKILL_WRITE=0 vetoes it on this machine.
     host.services.registerService(
-      new OwnerSkillExecutor({ hub: skillHub, log: (l) => console.warn(`superlink: ${l}`), ...writeOverride(env), ...((env["OPENCLAW_CONFIG_PATH"] ?? env["OPENCLAW_SUPERLINK_CONFIG_FILE"]) ? { configFile: (env["OPENCLAW_SUPERLINK_CONFIG_FILE"] ?? env["OPENCLAW_CONFIG_PATH"])! } : {}), afterWrite: () => ownerReporter.reportOnce() }),
+      new OwnerSkillExecutor({ hub: skillHub, log: (l) => console.warn(`superlink: ${l}`), ...writeOverride(env), ...((env["OPENCLAW_CONFIG_PATH"] ?? env["SUPERLINK_CONFIG_FILE"]) ? { configFile: (env["SUPERLINK_CONFIG_FILE"] ?? env["OPENCLAW_CONFIG_PATH"])! } : {}), afterWrite: () => ownerReporter.reportOnce() }),
     );
     const tracker = new ConversationTracker();
     registerAskTool(host, conversations, wssConfig, tracker);

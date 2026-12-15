@@ -1,5 +1,5 @@
 // Owner attachment downloads are explicit opt-in.
-export const ENV_OWNER_WORKSPACE_ROOT = "OPENCLAW_SUPERLINK_OWNER_WORKSPACE_ROOT";
+export const ENV_OWNER_WORKSPACE_ROOT = "SUPERLINK_OWNER_WORKSPACE_ROOT";
 
 export interface OwnerRunConfigOptions {
   ownerWorkspaceRoot?: string;

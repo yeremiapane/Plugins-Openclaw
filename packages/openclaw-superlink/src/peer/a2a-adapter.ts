@@ -8,7 +8,7 @@ import type { A2aContextStore } from "./a2a-context-store.js";
 import { parseAttachmentRefs, type AttachmentRef } from "../protocol/attachment.js";
 import type { AttachmentSink } from "./attachment-sink.js";
 
-export const ENV_A2A_BASE_URL = "OPENCLAW_SUPERLINK_A2A_URL";
+export const ENV_A2A_BASE_URL = "SUPERLINK_A2A_URL";
 
 export function resolveA2aBaseUrl(opts: {
   baseUrl?: string;

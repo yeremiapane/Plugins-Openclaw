@@ -1,0 +1,164 @@
+{
+  "cases": [
+    {
+      "action": "peer.invite",
+      "resourceId": "res-peer.invite",
+      "nonceHex": "0102030405060708090a0b0c0d0e0f10",
+      "issuedAtUnix": 1760000000,
+      "ownerSeedHex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "ownerPublicKeyHex": "4fd099ccd47d7893dfe9ec24414ecb0d9b5420232aad30d91c465be33cbe65c4",
+      "messageHex": "6f70656e636c61772d73757065726c696e6b3a6c6976652d67756172643a76310a706565722e696e766974650a7265732d706565722e696e766974650a41514944424155474277674a4367734d4451345045410a31373630303030303030",
+      "signatureHex": "913fb7724e0ebd852765e971f3008fbe7c7ac1277390e9ef86abcd87767c0c45eb5d4177b37c35ef1b6451b355d3f99d03b5daa2bd28c5f37c084001247bda05",
+      "guardProof": {
+        "nonce": "AQIDBAUGBwgJCgsMDQ4PEA",
+        "issuedAt": 1760000000,
+        "signature": "kT-3ck4OvYUnZelx8wCPvnx6wSdzkOnvhqvNh3Z8DEXrXUF3s3w17xtkUbNV0_mdA7Xaor0oxfN8CEABJHvaBQ"
+      },
+      "guardToken": "eyJub25jZSI6IkFRSURCQVVHQndnSkNnc01EUTRQRUEiLCJpc3N1ZWRBdCI6MTc2MDAwMDAwMCwic2lnbmF0dXJlIjoia1QtM2NrNE92WVVuWmVseDh3Q1B2bng2d1NkemtPbnZocXZOaDNaOERFWHJYVUYzczN3MTd4dGtVYk5WMF9tZEE3WGFvcjBveGZOOENFQUJKSHZhQlEifQ"
+    },
+    {
+      "action": "pairing.approve",
+      "resourceId": "res-pairing.approve",
+      "nonceHex": "1112131415161718191a1b1c1d1e1f20",
+      "issuedAtUnix": 1760000000,
+      "ownerSeedHex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "ownerPublicKeyHex": "4fd099ccd47d7893dfe9ec24414ecb0d9b5420232aad30d91c465be33cbe65c4",
+      "messageHex": "6f70656e636c61772d73757065726c696e6b3a6c6976652d67756172643a76310a70616972696e672e617070726f76650a7265732d70616972696e672e617070726f76650a45524954464255574678675a476873634852346649410a31373630303030303030",
+      "signatureHex": "01afefaecb18298c8c6cbda38fd1e65b75d75023a95a407dd4bdc0d73560930bcb96784fb593fe48a08264d380e09dc6737a756015fcb63e0f4b462235576600",
+      "guardProof": {
+        "nonce": "ERITFBUWFxgZGhscHR4fIA",
+        "issuedAt": 1760000000,
+        "signature": "Aa_vrssYKYyMbL2jj9HmW3XXUCOpWkB91L3A1zVgkwvLlnhPtZP-SKCCZNOA4J3Gc3p1YBX8tj4PS0YiNVdmAA"
+      },
+      "guardToken": "eyJub25jZSI6IkVSSVRGQlVXRnhnWkdoc2NIUjRmSUEiLCJpc3N1ZWRBdCI6MTc2MDAwMDAwMCwic2lnbmF0dXJlIjoiQWFfdnJzc1lLWXlNYkwyamo5SG1XM1hYVUNPcFdrQjkxTDNBMXpWZ2t3dkxsbmhQdFpQLVNLQ0NaTk9BNEozR2MzcDFZQlg4dGo0UFMwWWlOVmRtQUEifQ"
+    },
+    {
+      "action": "pairing.reject",
+      "resourceId": "res-pairing.reject",
+      "nonceHex": "2122232425262728292a2b2c2d2e2f30",
+      "issuedAtUnix": 1760000000,
+      "ownerSeedHex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "ownerPublicKeyHex": "4fd099ccd47d7893dfe9ec24414ecb0d9b5420232aad30d91c465be33cbe65c4",
+      "messageHex": "6f70656e636c61772d73757065726c696e6b3a6c6976652d67756172643a76310a70616972696e672e72656a6563740a7265732d70616972696e672e72656a6563740a4953496a4a43556d4a7967704b6973734c5334764d410a31373630303030303030",
+      "signatureHex": "c0cf257ccef78868ca93de7d2278a5d85c831fbbebb57e01bb3dca7d38c81cfcf7a3072aa23b670c48558f20481729db91dd7acd6ef694317f014b8b43cb9b08",
+      "guardProof": {
+        "nonce": "ISIjJCUmJygpKissLS4vMA",
+        "issuedAt": 1760000000,
+        "signature": "wM8lfM73iGjKk959Inil2FyDH7vrtX4Buz3KfTjIHPz3owcqojtnDEhVjyBIFynbkd16zW72lDF_AUuLQ8ubCA"
+      },
+      "guardToken": "eyJub25jZSI6IklTSWpKQ1VtSnlncEtpc3NMUzR2TUEiLCJpc3N1ZWRBdCI6MTc2MDAwMDAwMCwic2lnbmF0dXJlIjoid004bGZNNzNpR2pLazk1OUluaWwyRnlESDd2cnRYNEJ1ejNLZlRqSUhQejNvd2Nxb2p0bkRFaFZqeUJJRnluYmtkMTZ6VzcybERGX0FVdUxROHViQ0EifQ"
+    },
+    {
+      "action": "peer.revoke",
+      "resourceId": "res-peer.revoke",
+      "nonceHex": "3132333435363738393a3b3c3d3e3f40",
+      "issuedAtUnix": 1760000000,
+      "ownerSeedHex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "ownerPublicKeyHex": "4fd099ccd47d7893dfe9ec24414ecb0d9b5420232aad30d91c465be33cbe65c4",
+      "messageHex": "6f70656e636c61772d73757065726c696e6b3a6c6976652d67756172643a76310a706565722e7265766f6b650a7265732d706565722e7265766f6b650a4d54497a4e4455324e7a67354f6a73385054345f51410a31373630303030303030",
+      "signatureHex": "c46d2a803286e2ab1bec7dfb722c250ec932dc6eff969b3b326b431629bc8d28ca563876f94d0e86de681d8bfddda3ae653ffe990f7e58f55f8692a6c2f6970f",
+      "guardProof": {
+        "nonce": "MTIzNDU2Nzg5Ojs8PT4_QA",
+        "issuedAt": 1760000000,
+        "signature": "xG0qgDKG4qsb7H37ciwlDsky3G7_lps7MmtDFim8jSjKVjh2-U0Oht5oHYv93aOuZT_-mQ9-WPVfhpKmwvaXDw"
+      },
+      "guardToken": "eyJub25jZSI6Ik1USXpORFUyTnpnNU9qczhQVDRfUUEiLCJpc3N1ZWRBdCI6MTc2MDAwMDAwMCwic2lnbmF0dXJlIjoieEcwcWdES0c0cXNiN0gzN2Npd2xEc2t5M0c3X2xwczdNbXRERmltOGpTaktWamgyLVUwT2h0NW9IWXY5M2FPdVpUXy1tUTktV1BWZmhwS213dmFYRHcifQ"
+    },
+    {
+      "action": "conversation.initiate",
+      "resourceId": "res-conversation.initiate",
+      "nonceHex": "4142434445464748494a4b4c4d4e4f50",
+      "issuedAtUnix": 1760000000,
+      "ownerSeedHex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "ownerPublicKeyHex": "4fd099ccd47d7893dfe9ec24414ecb0d9b5420232aad30d91c465be33cbe65c4",
+      "messageHex": "6f70656e636c61772d73757065726c696e6b3a6c6976652d67756172643a76310a636f6e766572736174696f6e2e696e6974696174650a7265732d636f6e766572736174696f6e2e696e6974696174650a51554a44524556475230684a536b744d5455355055410a31373630303030303030",
+      "signatureHex": "3c343488a3917b70f3c3d67c5000538903352cd1f85e6e4b232cefa4fc6b704bbcd1108fa5ef3d2ca8a85821d33a0fc00ae68e3acc12b3d44375a16b64e4a605",
+      "guardProof": {
+        "nonce": "QUJDREVGR0hJSktMTU5PUA",
+        "issuedAt": 1760000000,
+        "signature": "PDQ0iKORe3Dzw9Z8UABTiQM1LNH4Xm5LIyzvpPxrcEu80RCPpe89LKioWCHTOg_ACuaOOswSs9RDdaFrZOSmBQ"
+      },
+      "guardToken": "eyJub25jZSI6IlFVSkRSRVZHUjBoSlNrdE1UVTVQVUEiLCJpc3N1ZWRBdCI6MTc2MDAwMDAwMCwic2lnbmF0dXJlIjoiUERRMGlLT1JlM0R6dzlaOFVBQlRpUU0xTE5INFhtNUxJeXp2cFB4cmNFdTgwUkNQcGU4OUxLaW9XQ0hUT2dfQUN1YU9Pc3dTczlSRGRhRnJaT1NtQlEifQ"
+    },
+    {
+      "action": "conversation.ask",
+      "resourceId": "res-conversation.ask",
+      "nonceHex": "5152535455565758595a5b5c5d5e5f60",
+      "issuedAtUnix": 1760000000,
+      "ownerSeedHex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "ownerPublicKeyHex": "4fd099ccd47d7893dfe9ec24414ecb0d9b5420232aad30d91c465be33cbe65c4",
+      "messageHex": "6f70656e636c61772d73757065726c696e6b3a6c6976652d67756172643a76310a636f6e766572736174696f6e2e61736b0a7265732d636f6e766572736174696f6e2e61736b0a55564a54564656575631685a576c74635856356659410a31373630303030303030",
+      "signatureHex": "9607687e97a6fb33f4c82c5e3b88c2af762ed8b880714e05404674de3c8dbe26ddb69096371d3b8dfa9c01bbea0b021225064210788a2a1d569003941f79e204",
+      "guardProof": {
+        "nonce": "UVJTVFVWV1hZWltcXV5fYA",
+        "issuedAt": 1760000000,
+        "signature": "lgdofpem-zP0yCxeO4jCr3Yu2LiAcU4FQEZ03jyNvibdtpCWNx07jfqcAbvqCwISJQZCEHiKKh1WkAOUH3niBA"
+      },
+      "guardToken": "eyJub25jZSI6IlVWSlRWRlZXVjFoWldsdGNYVjVmWUEiLCJpc3N1ZWRBdCI6MTc2MDAwMDAwMCwic2lnbmF0dXJlIjoibGdkb2ZwZW0telAweUN4ZU80akNyM1l1MkxpQWNVNEZRRVowM2p5TnZpYmR0cENXTngwN2pmcWNBYnZxQ3dJU0pRWkNFSGlLS2gxV2tBT1VIM25pQkEifQ"
+    },
+    {
+      "action": "clarification.answer",
+      "resourceId": "res-clarification.answer",
+      "nonceHex": "6162636465666768696a6b6c6d6e6f70",
+      "issuedAtUnix": 1760000000,
+      "ownerSeedHex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "ownerPublicKeyHex": "4fd099ccd47d7893dfe9ec24414ecb0d9b5420232aad30d91c465be33cbe65c4",
+      "messageHex": "6f70656e636c61772d73757065726c696e6b3a6c6976652d67756172643a76310a636c6172696669636174696f6e2e616e737765720a7265732d636c6172696669636174696f6e2e616e737765720a59574a6a5a47566d5a326870616d74736257357663410a31373630303030303030",
+      "signatureHex": "686b60570583f3ca388b1b242990957c9ad0ad5e2c3b6919f4ac027ba3122c4fbf7af100f89f0afb47120b331d7a6d077fac30ca38680b1384152a99a507d004",
+      "guardProof": {
+        "nonce": "YWJjZGVmZ2hpamtsbW5vcA",
+        "issuedAt": 1760000000,
+        "signature": "aGtgVwWD88o4ixskKZCVfJrQrV4sO2kZ9KwCe6MSLE-_evEA-J8K-0cSCzMdem0Hf6wwyjhoCxOEFSqZpQfQBA"
+      },
+      "guardToken": "eyJub25jZSI6IllXSmpaR1ZtWjJocGFtdHNiVzV2Y0EiLCJpc3N1ZWRBdCI6MTc2MDAwMDAwMCwic2lnbmF0dXJlIjoiYUd0Z1Z3V0Q4OG80aXhza0taQ1ZmSnJRclY0c08ya1o5S3dDZTZNU0xFLV9ldkVBLUo4Sy0wY1NDek1kZW0wSGY2d3d5amhvQ3hPRUZTcVpwUWZRQkEifQ"
+    },
+    {
+      "action": "attachment.upload",
+      "resourceId": "res-attachment.upload",
+      "nonceHex": "7172737475767778797a7b7c7d7e7f80",
+      "issuedAtUnix": 1760000000,
+      "ownerSeedHex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "ownerPublicKeyHex": "4fd099ccd47d7893dfe9ec24414ecb0d9b5420232aad30d91c465be33cbe65c4",
+      "messageHex": "6f70656e636c61772d73757065726c696e6b3a6c6976652d67756172643a76310a6174746163686d656e742e75706c6f61640a7265732d6174746163686d656e742e75706c6f61640a63584a7a6448563264336835656e74386658355f67410a31373630303030303030",
+      "signatureHex": "92f3cc871b7ba0055ca6bd8928ce5ff9fef1187e1577857078030a514bfc1e8cfaec514fcb8e7a8b0f3c51d84443f092d2bf99c405ba701da9c1bb39d6a54304",
+      "guardProof": {
+        "nonce": "cXJzdHV2d3h5ent8fX5_gA",
+        "issuedAt": 1760000000,
+        "signature": "kvPMhxt7oAVcpr2JKM5f-f7xGH4Vd4VweAMKUUv8Hoz67FFPy456iw88UdhEQ_CS0r-ZxAW6cB2pwbs51qVDBA"
+      },
+      "guardToken": "eyJub25jZSI6ImNYSnpkSFYyZDNoNWVudDhmWDVfZ0EiLCJpc3N1ZWRBdCI6MTc2MDAwMDAwMCwic2lnbmF0dXJlIjoia3ZQTWh4dDdvQVZjcHIySktNNWYtZjd4R0g0VmQ0VndlQU1LVVV2OEhvejY3RkZQeTQ1Nml3ODhVZGhFUV9DUzByLVp4QVc2Y0IycHdiczUxcVZEQkEifQ"
+    },
+    {
+      "action": "peer.describe",
+      "resourceId": "res-peer.describe",
+      "nonceHex": "8182838485868788898a8b8c8d8e8f90",
+      "issuedAtUnix": 1760000000,
+      "ownerSeedHex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "ownerPublicKeyHex": "4fd099ccd47d7893dfe9ec24414ecb0d9b5420232aad30d91c465be33cbe65c4",
+      "messageHex": "6f70656e636c61772d73757065726c696e6b3a6c6976652d67756172643a76310a706565722e64657363726962650a7265732d706565722e64657363726962650a67594b44684957476834694a696f754d6a5936506b410a31373630303030303030",
+      "signatureHex": "46e9438e201991f6340daa39fbbffb3eaaa729a0ead33c23f2e572d0b901f3aee3afc83b82e08bb0cc8c925921ebe8faa8f7d1766d1fbab355e27b25df64fc08",
+      "guardProof": {
+        "nonce": "gYKDhIWGh4iJiouMjY6PkA",
+        "issuedAt": 1760000000,
+        "signature": "RulDjiAZkfY0Dao5-7_7PqqnKaDq0zwj8uVy0LkB867jr8g7guCLsMyMklkh6-j6qPfRdm0furNV4nsl32T8CA"
+      },
+      "guardToken": "eyJub25jZSI6ImdZS0RoSVdHaDRpSmlvdU1qWTZQa0EiLCJpc3N1ZWRBdCI6MTc2MDAwMDAwMCwic2lnbmF0dXJlIjoiUnVsRGppQVprZlkwRGFvNS03XzdQcXFuS2FEcTB6d2o4dVZ5MExrQjg2N2pyOGc3Z3VDTHNNeU1rbGtoNi1qNnFQZlJkbTBmdXJOVjRuc2wzMlQ4Q0EifQ"
+    },
+    {
+      "action": "skill.exec",
+      "resourceId": "res-skill.exec",
+      "nonceHex": "9192939495969798999a9b9c9d9e9fa0",
+      "issuedAtUnix": 1760000000,
+      "ownerSeedHex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "ownerPublicKeyHex": "4fd099ccd47d7893dfe9ec24414ecb0d9b5420232aad30d91c465be33cbe65c4",
+      "messageHex": "6f70656e636c61772d73757065726c696e6b3a6c6976652d67756172643a76310a736b696c6c2e657865630a7265732d736b696c6c2e657865630a6b5a4b546c4a57576c35695a6d7075636e5a36666f410a31373630303030303030",
+      "signatureHex": "3222e44209a54d3c1cacead7cc18a138ae40fa989618dfd744bcfa55115b8abbdd44078fee4aa803e00a152f135a04ecd7e227ac4122cd517d12a44a4aed6a06",
+      "guardProof": {
+        "nonce": "kZKTlJWWl5iZmpucnZ6foA",
+        "issuedAt": 1760000000,
+        "signature": "MiLkQgmlTTwcrOrXzBihOK5A-piWGN_XRLz6VRFbirvdRAeP7kqoA-AKFS8TWgTs1-InrEEizVF9EqRKSu1qBg"
+      },
+      "guardToken": "eyJub25jZSI6ImtaS1RsSldXbDVpWm1wdWNuWjZmb0EiLCJpc3N1ZWRBdCI6MTc2MDAwMDAwMCwic2lnbmF0dXJlIjoiTWlMa1FnbWxUVHdjck9yWHpCaWhPSzVBLXBpV0dOX1hSTHo2VlJGYmlydmRSQWVQN2txb0EtQUtGUzhUV2dUczEtSW5yRUVpelZGOUVxUktTdTFxQmcifQ"
+    }
+  ]
+}

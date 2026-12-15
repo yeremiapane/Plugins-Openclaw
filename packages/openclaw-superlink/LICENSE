@@ -1,0 +1,28 @@
+COMPANY SOURCE-AVAILABLE LICENSE
+Version 1.0 | Draft for legal review
+
+Copyright (c) 2026 Hypernet Technologies
+
+1. Scope
+"Licensor" means the copyright holder identified above. "Software" means the code and related materials that the Licensor expressly makes available under this License, in source or compiled form. "Modifications" means changes to the Software and derivative works based on it, but does not include independently developed code merely because it communicates with the Software.
+
+2. Permissions
+Subject to this License, the Licensor grants any recipient a non-exclusive, worldwide, royalty-free, non-transferable, and non-sublicensable copyright license to download, copy, run, and modify the Software for personal use or for the recipient's own internal organizational operations, including for-profit operations. The recipient may integrate the Software and Modifications into its internal systems and make copies needed for those purposes, including backups. An organization may make those copies available to its own employees solely for its internal operations, provided it takes reasonable steps to ensure their compliance with this License. This permission is not limited to customers of the Licensor or to use with any product of the Licensor.
+
+3. Restrictions
+Except as stated in Section 4, permitted by applicable law independently of this License, or separately authorized in writing by the Licensor, you may not:
+(a) publish, distribute, or otherwise provide any part of the Software or Modifications, in source or compiled form, to anyone outside the scope of Section 2, whether free of charge or for payment;
+(b) sell, resell, rent, sublicense, or offer the Software or Modifications for sale or license, whether separately or bundled into another product; or
+(c) provide third parties with access to the Software or Modifications as a hosted service, managed service, or other external offering, whether free of charge or for payment. Using the Software internally while operating a business that serves customers does not by itself violate this clause, provided those customers are not given access to the Software or Modifications as part of that offering.
+
+4. Public Repository and Platform Rights
+This License does not limit rights granted under applicable hosting platform terms, including any rights those terms grant to view or fork a public repository through the platform. The availability of those features does not itself grant additional rights under this License to publish Modifications, redistribute copies outside the platform, or sell or offer the Software as a service. You may direct others to the Licensor's public repository so they can obtain their own copies.
+
+5. Notices and Third-Party Materials
+Keep existing copyright, license, and attribution notices intact in all copies of the Software and Modifications. Third-party materials are governed by their applicable licenses, and this License does not limit any rights granted under those separate licenses. No trademark rights are granted. All rights not expressly granted are reserved by their respective holders.
+
+6. Termination
+The permissions granted under this License terminate automatically if you violate its terms. Upon termination, stop using the Software and Modifications and delete the copies under your control, except to the extent retention is required by law or a separate right permits continued possession. Sections 5 through 7 survive termination.
+
+7. Warranty and Liability
+To the extent permitted by applicable law, the Software is provided as is, without express or implied warranties, including warranties of merchantability, fitness for a particular purpose, and non-infringement. To the extent permitted by applicable law, the Licensor is not liable for claims, losses, or damages arising from the Software or its use. Nothing in this License excludes or limits a warranty, right, or liability that cannot lawfully be excluded or limited.

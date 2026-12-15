@@ -12,8 +12,8 @@ import {
 } from "../crypto/keys.js";
 import type { PairingState } from "../hub-client/types.js";
 
-export const ENV_CONFIG_DIR = "OPENCLAW_SUPERLINK_CONFIG_DIR";
-export const ENV_HUB_URL = "OPENCLAW_SUPERLINK_HUB_URL";
+export const ENV_CONFIG_DIR = "SUPERLINK_PEER_CONFIG_DIR";
+export const ENV_HUB_URL = "SUPERLINK_PEER_HUB_URL";
 
 export interface PeerPairingMetadata {
   hubBaseUrl: string;
@@ -41,7 +41,7 @@ export function resolveHubBaseUrl(opts: ConfigLocationOptions = {}): string | un
   return opts.hubBaseUrl ?? env[ENV_HUB_URL];
 }
 
-export const ENV_ALLOW_INSECURE_HUB = "OPENCLAW_SUPERLINK_ALLOW_INSECURE_HUB";
+export const ENV_ALLOW_INSECURE_HUB = "SUPERLINK_ALLOW_INSECURE_HUB";
 
 export function isSecureHubUrl(url: string, opts: ConfigLocationOptions = {}): boolean {
   if (url.startsWith("https://")) return true;

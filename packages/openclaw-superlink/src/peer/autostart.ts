@@ -13,6 +13,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { PEER_ENV_KEYS, adoptLegacyEnv, modernName } from "../shared/env-compat.js";
 
 export type ServicePlatform = "win32" | "darwin" | "linux";
 export type ServiceState = "installed" | "not-installed" | "unavailable";
@@ -44,9 +45,8 @@ export interface ServiceIO {
   exec: ExecFn;
 }
 
-export const ENV_PREFIX = "OPENCLAW_SUPERLINK_";
-export const ENV_AUTOSTART_LOCAL = "OPENCLAW_SUPERLINK_AUTOSTART";
-export const ENV_SERVICE = "OPENCLAW_SUPERLINK_SERVICE";
+export const ENV_AUTOSTART_LOCAL = "SUPERLINK_AUTOSTART";
+export const ENV_SERVICE = "SUPERLINK_SERVICE";
 
 /** Real command runner. Never throws: a missing binary is code 127. */
 export const defaultExec: ExecFn = (file, args) =>
@@ -99,16 +99,17 @@ export const logPathOf = (ctx: ServiceCtx): string => join(ctx.configDir, "peer.
 
 // ---- env file -------------------------------------------------------------------------------
 
-/** The settings the service must remember: every OPENCLAW_SUPERLINK_* variable, pinned to this config dir. */
+/** The settings the service must remember: the peer variables (PEER_ENV_KEYS, never owner secrets), pinned to this config dir. */
 export function collectServiceEnv(env: Record<string, string | undefined>, configDir: string): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(env)) {
-    if (!k.startsWith(ENV_PREFIX) || v === undefined || v === "") continue;
+  const src = adoptLegacyEnv({ ...env });
+  for (const [k, v] of Object.entries(src)) {
+    if (!PEER_ENV_KEYS.includes(k) || v === undefined || v === "") continue;
     if (k === ENV_SERVICE || k === ENV_AUTOSTART_LOCAL) continue;
     assertClean(v, k);
     out[k] = v;
   }
-  out["OPENCLAW_SUPERLINK_CONFIG_DIR"] = configDir;
+  out["SUPERLINK_PEER_CONFIG_DIR"] = configDir;
   out[ENV_SERVICE] = "1";
   return out;
 }
@@ -119,7 +120,7 @@ export function renderEnvFile(vars: Record<string, string>): string {
   return `${lines.join("\n")}\n`;
 }
 
-/** Only OPENCLAW_SUPERLINK_* keys are honoured, so a tampered file cannot set PATH or NODE_OPTIONS. */
+/** Only the known peer keys are honoured (old OPENCLAW_SUPERLINK_* names map to the new ones), so a tampered file cannot set PATH or NODE_OPTIONS. */
 export function parseEnvFile(text: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const raw of text.split(/\r?\n/)) {
@@ -128,8 +129,9 @@ export function parseEnvFile(text: string): Record<string, string> {
     const eq = line.indexOf("=");
     if (eq < 1) continue;
     const k = line.slice(0, eq).trim();
-    if (!/^OPENCLAW_SUPERLINK_[A-Z0-9_]+$/.test(k)) continue;
-    out[k] = line.slice(eq + 1);
+    const name = PEER_ENV_KEYS.includes(k) ? k : modernName(k);
+    if (name === undefined || !PEER_ENV_KEYS.includes(name)) continue;
+    out[name] = line.slice(eq + 1);
   }
   return out;
 }

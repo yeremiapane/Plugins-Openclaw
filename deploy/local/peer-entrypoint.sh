@@ -16,11 +16,11 @@ if [ "${START_A2A_STUB:-}" = "1" ]; then
   done
 fi
 
-if [ -n "${OPENCLAW_SUPERLINK_CONFIG_FILE:-}" ] && [ ! -e "$OPENCLAW_SUPERLINK_CONFIG_FILE" ]; then
-  mkdir -p "$(dirname "$OPENCLAW_SUPERLINK_CONFIG_FILE")"
-  case "$OPENCLAW_SUPERLINK_CONFIG_FILE" in
+if [ -n "${SUPERLINK_CONFIG_FILE:-}" ] && [ ! -e "$SUPERLINK_CONFIG_FILE" ]; then
+  mkdir -p "$(dirname "$SUPERLINK_CONFIG_FILE")"
+  case "$SUPERLINK_CONFIG_FILE" in
     *.yaml|*.yml)
-      cat > "$OPENCLAW_SUPERLINK_CONFIG_FILE" <<'EOF'
+      cat > "$SUPERLINK_CONFIG_FILE" <<'EOF'
 model:
   provider: "local"
   default: "stub"
@@ -29,7 +29,7 @@ agent:
 EOF
       ;;
     *.json)
-      cat > "$OPENCLAW_SUPERLINK_CONFIG_FILE" <<'EOF'
+      cat > "$SUPERLINK_CONFIG_FILE" <<'EOF'
 {
   "agents": {
     "defaults": {
@@ -42,8 +42,8 @@ EOF
   esac
 fi
 
-if [ -n "${OPENCLAW_SUPERLINK_SKILLS_DIR:-}" ]; then
-  skill="$OPENCLAW_SUPERLINK_SKILLS_DIR/catatan-uji/SKILL.md"
+if [ -n "${SUPERLINK_SKILLS_DIR:-}" ]; then
+  skill="$SUPERLINK_SKILLS_DIR/catatan-uji/SKILL.md"
   if [ ! -e "$skill" ]; then
     mkdir -p "$(dirname "$skill")"
     cat > "$skill" <<'EOF'
@@ -64,7 +64,7 @@ echo "setelah join, container ini sendiri yang menjalankan sambungan"
 # The image CLI is rebuilt with this container. The copy under $HOME/.local
 # stays for interactive join and can be an older install on the volume.
 image_cli="/opt/superlink/dist/peer/cli.js"
-cfg="${OPENCLAW_SUPERLINK_CONFIG_DIR:-${HOME}/.openclaw/superlink}"
+cfg="${SUPERLINK_PEER_CONFIG_DIR:-${HOME}/.openclaw/superlink}"
 while true; do
   if [ -f "$image_cli" ] && [ -f "$cfg/peer.json" ] && [ -f "$cfg/peer.key" ]; then
     echo "peer sudah join; menjalankan sambungan"

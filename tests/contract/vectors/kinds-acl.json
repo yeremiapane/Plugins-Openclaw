@@ -1,0 +1,112 @@
+{
+  "knownKinds": [
+    "QUESTION",
+    "CLARIFICATION_RESPONSE",
+    "CONVERSATION_CLOSE",
+    "ANSWER",
+    "CLARIFICATION_REQUEST",
+    "ACK",
+    "HEARTBEAT",
+    "DELIVERY_STATUS",
+    "ERROR",
+    "SESSION_EXPIRED",
+    "PEER_REVOKED",
+    "NEW_CONVERSATION",
+    "TOOL_EXECUTE"
+  ],
+  "unknownKinds": [
+    "WHATEVER",
+    "NOPE"
+  ],
+  "ownerAllowed": [
+    "QUESTION",
+    "CLARIFICATION_RESPONSE",
+    "CONVERSATION_CLOSE"
+  ],
+  "peerAllowed": [
+    "ANSWER",
+    "CLARIFICATION_REQUEST",
+    "ACK",
+    "HEARTBEAT"
+  ],
+  "hubAllowed": [
+    "DELIVERY_STATUS",
+    "ERROR",
+    "SESSION_EXPIRED",
+    "PEER_REVOKED"
+  ],
+  "rejectedFromPeer": [
+    "QUESTION",
+    "NEW_CONVERSATION",
+    "TOOL_EXECUTE"
+  ],
+  "conversationBound": {
+    "ACK": false,
+    "ANSWER": true,
+    "CLARIFICATION_REQUEST": true,
+    "CLARIFICATION_RESPONSE": true,
+    "CONVERSATION_CLOSE": true,
+    "DELIVERY_STATUS": true,
+    "ERROR": true,
+    "HEARTBEAT": false,
+    "NEW_CONVERSATION": true,
+    "PEER_REVOKED": true,
+    "QUESTION": true,
+    "SESSION_EXPIRED": true,
+    "TOOL_EXECUTE": true
+  },
+  "structuralCases": [
+    {
+      "name": "valid conversation-bound frame",
+      "envelope": {
+        "version": 1,
+        "messageId": "m-1",
+        "type": "QUESTION",
+        "conversationId": "c-1",
+        "timestamp": "2026-01-02T03:04:05Z"
+      },
+      "valid": true
+    },
+    {
+      "name": "missing messageId",
+      "envelope": {
+        "version": 1,
+        "type": "QUESTION",
+        "conversationId": "c-1",
+        "timestamp": "2026-01-02T03:04:05Z"
+      },
+      "valid": false
+    },
+    {
+      "name": "unknown kind",
+      "envelope": {
+        "version": 1,
+        "messageId": "m-2",
+        "type": "WHATEVER",
+        "conversationId": "c-1",
+        "timestamp": "2026-01-02T03:04:05Z"
+      },
+      "valid": false
+    },
+    {
+      "name": "ACK without conversationId is valid (transport frame)",
+      "envelope": {
+        "version": 1,
+        "messageId": "m-3",
+        "type": "ACK",
+        "timestamp": "2026-01-02T03:04:05Z"
+      },
+      "valid": true
+    },
+    {
+      "name": "QUESTION without conversationId is invalid (conversation-bound)",
+      "envelope": {
+        "version": 1,
+        "messageId": "m-4",
+        "type": "QUESTION",
+        "timestamp": "2026-01-02T03:04:05Z"
+      },
+      "valid": false
+    }
+  ]
+}

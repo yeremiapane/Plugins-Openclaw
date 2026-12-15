@@ -52,26 +52,26 @@ test("service name is unit-safe and stable", () => {
   assert.match(serviceName("../../etc; rm -rf"), /^superlink-peer-[a-z0-9]+$/);
 });
 
-test("env file: only OPENCLAW_SUPERLINK_* survives, config dir pinned, service flag set", () => {
+test("env file: only SUPERLINK_* survives, config dir pinned, service flag set", () => {
   const vars = collectServiceEnv(
-    { OPENCLAW_SUPERLINK_HUB_URL: "https://hub", OPENCLAW_SUPERLINK_A2A_BEARER: "s3cret", PATH: "/bin", NODE_OPTIONS: "--evil", OPENCLAW_SUPERLINK_AUTOSTART: "1" },
+    { SUPERLINK_PEER_HUB_URL: "https://hub", SUPERLINK_A2A_BEARER: "s3cret", PATH: "/bin", NODE_OPTIONS: "--evil", SUPERLINK_AUTOSTART: "1" },
     "/cfg",
   );
-  assert.deepEqual(Object.keys(vars).sort(), ["OPENCLAW_SUPERLINK_A2A_BEARER", "OPENCLAW_SUPERLINK_CONFIG_DIR", "OPENCLAW_SUPERLINK_HUB_URL", "OPENCLAW_SUPERLINK_SERVICE"]);
+  assert.deepEqual(Object.keys(vars).sort(), ["SUPERLINK_A2A_BEARER", "SUPERLINK_PEER_CONFIG_DIR", "SUPERLINK_PEER_HUB_URL", "SUPERLINK_SERVICE"]);
   assert.deepEqual(parseEnvFile(renderEnvFile(vars)), vars);
   // a tampered file cannot smuggle other variables in
-  assert.deepEqual(parseEnvFile("PATH=/x\nNODE_OPTIONS=--y\n# c\nOPENCLAW_SUPERLINK_HUB_URL=https://h\n"), { OPENCLAW_SUPERLINK_HUB_URL: "https://h" });
-  assert.throws(() => collectServiceEnv({ OPENCLAW_SUPERLINK_HUB_URL: "a\nPATH=b" }, "/cfg"));
+  assert.deepEqual(parseEnvFile("PATH=/x\nNODE_OPTIONS=--y\n# c\nSUPERLINK_PEER_HUB_URL=https://h\n"), { SUPERLINK_PEER_HUB_URL: "https://h" });
+  assert.throws(() => collectServiceEnv({ SUPERLINK_PEER_HUB_URL: "a\nPATH=b" }, "/cfg"));
 });
 
 test("--env-file fills the environment without overriding what is already set", () => {
   const dir = mkdtempSync(join(tmpdir(), "envf-"));
   const f = join(dir, "service.env");
-  writeFileSync(f, "OPENCLAW_SUPERLINK_HUB_URL=https://file\nOPENCLAW_SUPERLINK_RUNTIME=claude\n");
-  const env: Record<string, string | undefined> = { OPENCLAW_SUPERLINK_HUB_URL: "https://shell" };
+  writeFileSync(f, "SUPERLINK_PEER_HUB_URL=https://file\nSUPERLINK_RUNTIME=claude\n");
+  const env: Record<string, string | undefined> = { SUPERLINK_PEER_HUB_URL: "https://shell" };
   assert.equal(loadEnvFileFromArgv(["run", "--env-file", f], env), f);
-  assert.equal(env["OPENCLAW_SUPERLINK_HUB_URL"], "https://shell");
-  assert.equal(env["OPENCLAW_SUPERLINK_RUNTIME"], "claude");
+  assert.equal(env["SUPERLINK_PEER_HUB_URL"], "https://shell");
+  assert.equal(env["SUPERLINK_RUNTIME"], "claude");
   assert.equal(loadEnvFileFromArgv(["run"], env), undefined);
 });
 
@@ -112,7 +112,7 @@ test("install writes a private env file, registers (not starts) and uninstall re
   for (const platform of ["linux", "darwin", "win32"] as const) {
     const ctx = ctxFor(platform);
     const f = fakeExec();
-    const msg = await installService(ctx, { OPENCLAW_SUPERLINK_A2A_BEARER: "s3cret", OPENCLAW_SUPERLINK_HUB_URL: "https://hub" }, { exec: f.exec });
+    const msg = await installService(ctx, { SUPERLINK_A2A_BEARER: "s3cret", SUPERLINK_PEER_HUB_URL: "https://hub" }, { exec: f.exec });
     assert.match(msg, /takes over at the next boot/);
     const envFile = join(ctx.configDir, "service.env");
     assert.match(readFileSync(envFile, "utf8"), /A2A_BEARER=s3cret/);
@@ -165,7 +165,7 @@ test("reconciler follows the Hub switch, is quiet when nothing changes, and resp
   let t = 0;
   const logs: string[] = [];
   const states: string[] = [];
-  const rec = createReconciler({ ctx: () => ctx, env: { OPENCLAW_SUPERLINK_HUB_URL: "https://hub" }, io: { exec }, log: (l) => logs.push(l), report: (s) => states.push(s), now: () => t });
+  const rec = createReconciler({ ctx: () => ctx, env: { SUPERLINK_PEER_HUB_URL: "https://hub" }, io: { exec }, log: (l) => logs.push(l), report: (s) => states.push(s), now: () => t });
 
   await rec(true);
   assert.equal(enabled, true);
@@ -181,7 +181,7 @@ test("reconciler follows the Hub switch, is quiet when nothing changes, and resp
   assert.deepEqual(states, ["installed", "removed"]);
 
   const off = fakeExec();
-  await createReconciler({ ctx: () => ctx, env: { OPENCLAW_SUPERLINK_AUTOSTART: "0" }, io: { exec: off.exec }, log: () => {} })(true);
+  await createReconciler({ ctx: () => ctx, env: { SUPERLINK_AUTOSTART: "0" }, io: { exec: off.exec }, log: () => {} })(true);
   assert.equal(off.calls.length, 0);
 
   const unavailable: string[] = [];

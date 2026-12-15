@@ -303,8 +303,8 @@ test("writes follow the Hub unless this machine overrides it", async () => {
 
 test("writeOverride reads the local veto and force flags", () => {
   assert.deepEqual(writeOverride({}), {});
-  assert.deepEqual(writeOverride({ OPENCLAW_SUPERLINK_SKILL_WRITE: "0" }), { readOnly: true });
-  assert.deepEqual(writeOverride({ OPENCLAW_SUPERLINK_SKILL_WRITE: "1" }), { readOnly: false });
+  assert.deepEqual(writeOverride({ SUPERLINK_SKILL_WRITE: "0" }), { readOnly: true });
+  assert.deepEqual(writeOverride({ SUPERLINK_SKILL_WRITE: "1" }), { readOnly: false });
 });
 
 test("settings reads run together with a change and every command is still answered once", async () => {

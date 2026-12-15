@@ -64,8 +64,8 @@ test("peer role registers the peer service + `superlink` command and never the o
   const f = fakeHost();
   const role = activate(f.host, {
     [ENV_ROLE]: "peer",
-    OPENCLAW_SUPERLINK_CONFIG_DIR: "/nonexistent/sl",
-    OPENCLAW_SUPERLINK_SKIP_AGENTS_MD: "1",
+    SUPERLINK_PEER_CONFIG_DIR: "/nonexistent/sl",
+    SUPERLINK_SKIP_AGENTS_MD: "1",
   });
   assert.equal(role, "peer");
   assert.equal(f.tools.length, 0);
@@ -79,9 +79,9 @@ test("peer role additionally registers superlink_attach once a workspace root is
   const f = fakeHost();
   const role = activate(f.host, {
     [ENV_ROLE]: "peer",
-    OPENCLAW_SUPERLINK_CONFIG_DIR: "/nonexistent/sl",
+    SUPERLINK_PEER_CONFIG_DIR: "/nonexistent/sl",
     [ENV_WORKSPACE_ROOT]: "/nonexistent/workspace",
-    OPENCLAW_SUPERLINK_SKIP_AGENTS_MD: "1",
+    SUPERLINK_SKIP_AGENTS_MD: "1",
   });
   assert.equal(role, "peer");
   assert.equal(f.tools.length, 1);
@@ -94,10 +94,10 @@ test("peer role still registers exactly superlink_attach when ENV_ATTACH_EXTRA_R
   const f = fakeHost();
   const role = activate(f.host, {
     [ENV_ROLE]: "peer",
-    OPENCLAW_SUPERLINK_CONFIG_DIR: "/nonexistent/sl",
+    SUPERLINK_PEER_CONFIG_DIR: "/nonexistent/sl",
     [ENV_WORKSPACE_ROOT]: "/nonexistent/workspace",
     [ENV_ATTACH_EXTRA_ROOTS]: "/nonexistent/extra-a,/nonexistent/extra-b",
-    OPENCLAW_SUPERLINK_SKIP_AGENTS_MD: "1",
+    SUPERLINK_SKIP_AGENTS_MD: "1",
   });
   assert.equal(role, "peer");
   assert.equal(f.tools.length, 1);
@@ -146,7 +146,7 @@ test("peer role appends the peer coaching section into AGENTS.md before Make It 
     const f = fakeHost();
     const role = activate(f.host, {
       [ENV_ROLE]: "peer",
-      OPENCLAW_SUPERLINK_CONFIG_DIR: "/nonexistent/sl",
+      SUPERLINK_PEER_CONFIG_DIR: "/nonexistent/sl",
       [ENV_AGENTS_MD_PATH]: path,
     });
     assert.equal(role, "peer");
@@ -163,7 +163,7 @@ test("re-activating twice never duplicates the coaching section", () => {
   try {
     const env = {
       [ENV_ROLE]: "peer",
-      OPENCLAW_SUPERLINK_CONFIG_DIR: "/nonexistent/sl",
+      SUPERLINK_PEER_CONFIG_DIR: "/nonexistent/sl",
       [ENV_AGENTS_MD_PATH]: path,
     };
     activate(fakeHost().host, env);
@@ -182,7 +182,7 @@ test("missing AGENTS.md file is left alone (no file created, activation still su
     const f = fakeHost();
     const role = activate(f.host, {
       [ENV_ROLE]: "peer",
-      OPENCLAW_SUPERLINK_CONFIG_DIR: "/nonexistent/sl",
+      SUPERLINK_PEER_CONFIG_DIR: "/nonexistent/sl",
       [ENV_AGENTS_MD_PATH]: path,
     });
     assert.equal(role, "peer");

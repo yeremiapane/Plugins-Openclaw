@@ -117,9 +117,9 @@ export async function applySkillCommand(cmd: SkillCommand, root: string, maxRead
   return { ok: false, message: "unknown operation" };
 }
 
-/** OPENCLAW_SUPERLINK_SKILL_WRITE: "0" always refuses writes here, "1" always allows them, anything else follows the Hub. */
+/** SUPERLINK_SKILL_WRITE: "0" always refuses writes here, "1" always allows them, anything else follows the Hub. */
 export function writeOverride(env: Record<string, string | undefined>): { readOnly?: boolean } {
-  const v = env["OPENCLAW_SUPERLINK_SKILL_WRITE"];
+  const v = env["SUPERLINK_SKILL_WRITE"];
   return v === "0" ? { readOnly: true } : v === "1" ? { readOnly: false } : {};
 }
 
@@ -198,7 +198,7 @@ export async function runSkillCommands(io: SkillCommandIO, targets: readonly Ski
             if (c.op === "config-get") r = await readAgentConfig(t.runtime, file, c.agentId);
             else if (c.op === "config-models") r = await listAgentModels(t.runtime, file, c.content ? (JSON.parse(c.content) as { provider?: string }).provider : undefined);
             else if (c.op === "secret-key") r = await secretKeyInfo(file);
-            else if (c.op === "agent-add" || c.op === "agent-update" || c.op === "agent-delete") r = t.agentAdmin === true ? await agentAdmin(c.op, c.agentId, installFile, c.content ?? "", t.runtime) : { ok: false, message: "this machine has profile and agent changes turned off (OPENCLAW_SUPERLINK_AGENT_ADMIN is not 1)" };
+            else if (c.op === "agent-add" || c.op === "agent-update" || c.op === "agent-delete") r = t.agentAdmin === true ? await agentAdmin(c.op, c.agentId, installFile, c.content ?? "", t.runtime) : { ok: false, message: "this machine has profile and agent changes turned off (SUPERLINK_AGENT_ADMIN is not 1)" };
             else if (c.op === "ext-get") r = await extGet(t.runtime, file, c.content ?? "");
             else if (c.op === "ext-act") r = await extAct(t.runtime, file, c.content ?? "");
             else if (c.op === "model-login") r = await modelLogin(t.runtime, file, c.content ?? "");

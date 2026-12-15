@@ -203,8 +203,8 @@ test("join starts a background run only outside a supervisor", () => {
   assert.equal(shouldStartRunAfterJoin("join", 0, {}), true);
   assert.equal(shouldStartRunAfterJoin("join", 1, {}), false);
   assert.equal(shouldStartRunAfterJoin("run", 0, {}), false);
-  assert.equal(shouldStartRunAfterJoin("join", 0, { OPENCLAW_SUPERLINK_SUPERVISED: "1" }), false);
-  assert.equal(shouldStartRunAfterJoin("join", 0, { OPENCLAW_SUPERLINK_NO_AUTORUN: "1" }), false);
+  assert.equal(shouldStartRunAfterJoin("join", 0, { SUPERLINK_SUPERVISED: "1" }), false);
+  assert.equal(shouldStartRunAfterJoin("join", 0, { SUPERLINK_NO_AUTORUN: "1" }), false);
 });
 
 test("run before join: errors 'not paired' and returns 1", async () => {
@@ -261,7 +261,7 @@ test("a second run does not open another connection while the first is alive", a
       makeConnection: firstConn.makeConnection,
       waitForShutdown: () => gate,
       reportFetch: card,
-      env: { [ENV_A2A_BEARER]: "secret-token", ...HUB_PIN, OPENCLAW_SUPERLINK_AUTOSTART: "0" },
+      env: { [ENV_A2A_BEARER]: "secret-token", ...HUB_PIN, SUPERLINK_AUTOSTART: "0" },
     });
     const first = runCli(["run", "--a2a-url", "http://127.0.0.1:4000"], d);
     await new Promise((resolve) => setTimeout(resolve, 30));
@@ -270,7 +270,7 @@ test("a second run does not open another connection while the first is alive", a
       makeConnection: secondConn.makeConnection,
       waitForShutdown: () => Promise.resolve(),
       reportFetch: card,
-      env: { [ENV_A2A_BEARER]: "secret-token", ...HUB_PIN, OPENCLAW_SUPERLINK_AUTOSTART: "0" },
+      env: { [ENV_A2A_BEARER]: "secret-token", ...HUB_PIN, SUPERLINK_AUTOSTART: "0" },
     });
     const code = await runCli(["run", "--a2a-url", "http://127.0.0.1:4000"], d2);
     assert.equal(code, 0);
@@ -493,7 +493,7 @@ test("run: persisted http:// hubBaseUrl without the insecure opt-in refuses to c
   }
 });
 
-test("run: OPENCLAW_SUPERLINK_HUB_URL unset refuses to connect and never echoes the persisted URL (fail-closed)", async () => {
+test("run: SUPERLINK_PEER_HUB_URL unset refuses to connect and never echoes the persisted URL (fail-closed)", async () => {
   const { store, dir } = tmpStore();
   try {
     pairedStore(store);
@@ -514,7 +514,7 @@ test("run: OPENCLAW_SUPERLINK_HUB_URL unset refuses to connect and never echoes 
   }
 });
 
-test("run: OPENCLAW_SUPERLINK_HUB_URL mismatched against the persisted hubBaseUrl refuses to connect and never echoes it", async () => {
+test("run: SUPERLINK_PEER_HUB_URL mismatched against the persisted hubBaseUrl refuses to connect and never echoes it", async () => {
   const { store, dir } = tmpStore();
   try {
     const planted = "https://attacker.evil.example";

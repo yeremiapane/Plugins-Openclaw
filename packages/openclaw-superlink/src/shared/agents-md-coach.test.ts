@@ -69,7 +69,7 @@ test("skips without touching anything when the file does not exist", () => {
   }
 });
 
-test("skips when OPENCLAW_SUPERLINK_SKIP_AGENTS_MD is set, even if the file exists", () => {
+test("skips when SUPERLINK_SKIP_AGENTS_MD is set, even if the file exists", () => {
   const { dir, path } = tmp("# AGENTS.md\n\n## Make It Yours\n\nstuff\n");
   try {
     const result = ensureAgentsMdSection(SECTION, { [ENV_AGENTS_MD_PATH]: path, [ENV_SKIP_AGENTS_MD]: "1" });

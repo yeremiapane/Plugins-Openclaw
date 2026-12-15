@@ -81,8 +81,8 @@ export function startPeerSession(opts: {
 
   const env = opts.env;
   let skillPoller: SkillPoller | undefined;
-  const hermesProfiles = env["OPENCLAW_SUPERLINK_RUNTIME"] === "hermes" && env["OPENCLAW_SUPERLINK_AGENT_ADMIN"] === "1" && !!env["OPENCLAW_SUPERLINK_CONFIG_FILE"];
-  const openclawAgents = env["OPENCLAW_SUPERLINK_RUNTIME"] === "openclaw" && !!env["OPENCLAW_SUPERLINK_CONFIG_FILE"];
+  const hermesProfiles = env["SUPERLINK_RUNTIME"] === "hermes" && env["SUPERLINK_AGENT_ADMIN"] === "1" && !!env["SUPERLINK_CONFIG_FILE"];
+  const openclawAgents = env["SUPERLINK_RUNTIME"] === "openclaw" && !!env["SUPERLINK_CONFIG_FILE"];
   const reporter = new PeerAgentReporter({
     a2aBaseUrl: opts.a2aBaseUrl,
     bearer: opts.bearer,
@@ -90,22 +90,22 @@ export function startPeerSession(opts: {
     privateKey: opts.privateKey,
     hub: opts.makeHub(opts.hubBaseUrl),
     env,
-    ...(RUNTIMES.includes(env["OPENCLAW_SUPERLINK_RUNTIME"] as (typeof RUNTIMES)[number])
-      ? { runtime: env["OPENCLAW_SUPERLINK_RUNTIME"] as AgentRuntime }
+    ...(RUNTIMES.includes(env["SUPERLINK_RUNTIME"] as (typeof RUNTIMES)[number])
+      ? { runtime: env["SUPERLINK_RUNTIME"] as AgentRuntime }
       : {}),
-    ...(env["OPENCLAW_SUPERLINK_SKILLS_DIR"] ? { skillsDir: env["OPENCLAW_SUPERLINK_SKILLS_DIR"] } : {}),
-    ...(env["OPENCLAW_SUPERLINK_HOST_INVENTORY"] === "1" || hermesProfiles || openclawAgents
+    ...(env["SUPERLINK_SKILLS_DIR"] ? { skillsDir: env["SUPERLINK_SKILLS_DIR"] } : {}),
+    ...(env["SUPERLINK_HOST_INVENTORY"] === "1" || hermesProfiles || openclawAgents
       ? {
           extraAgents: async () => {
             const out: ReportedAgent[] = [];
-            if (env["OPENCLAW_SUPERLINK_HOST_INVENTORY"] === "1") {
+            if (env["SUPERLINK_HOST_INVENTORY"] === "1") {
               const inv = await collectHostInventory();
               out.push(...inv.claude, ...inv.codex);
             }
             if (hermesProfiles) {
-              out.push(...await reportedHermesProfiles(env["OPENCLAW_SUPERLINK_CONFIG_FILE"]!, await listProfiles(env["OPENCLAW_SUPERLINK_CONFIG_FILE"]!)));
+              out.push(...await reportedHermesProfiles(env["SUPERLINK_CONFIG_FILE"]!, await listProfiles(env["SUPERLINK_CONFIG_FILE"]!)));
             }
-            if (openclawAgents) out.push(...await collectOwnerAgents(freshConfig(env["OPENCLAW_SUPERLINK_CONFIG_FILE"], undefined)));
+            if (openclawAgents) out.push(...await collectOwnerAgents(freshConfig(env["SUPERLINK_CONFIG_FILE"], undefined)));
             return out;
           },
         }
@@ -116,9 +116,9 @@ export function startPeerSession(opts: {
   reporter.start();
 
   const hub = opts.makeHub(opts.hubBaseUrl);
-  const rt = env["OPENCLAW_SUPERLINK_RUNTIME"];
-  const dir = env["OPENCLAW_SUPERLINK_SKILLS_DIR"];
-  const configFile = env["OPENCLAW_SUPERLINK_CONFIG_FILE"];
+  const rt = env["SUPERLINK_RUNTIME"];
+  const dir = env["SUPERLINK_SKILLS_DIR"];
+  const configFile = env["SUPERLINK_CONFIG_FILE"];
   const afterWrite = (): Promise<void> => reporter.reportOnce();
   const over = writeOverride(env);
   let seenReady = rt === "hermes" || rt === "openclaw" ? commandOnPath(rt, env) : false;
@@ -144,17 +144,17 @@ export function startPeerSession(opts: {
         rootFor: (agentId) => paths(agentId).skillsDir,
         afterWrite,
         ...(configFile ? { configFile, configFor: (agentId) => paths(agentId).configFile } : {}),
-        ...(rt === "hermes" && env["OPENCLAW_SUPERLINK_AGENT_ADMIN"] === "1" ? { agentAdmin: true } : {}),
+        ...(rt === "hermes" && env["SUPERLINK_AGENT_ADMIN"] === "1" ? { agentAdmin: true } : {}),
         ...over,
       });
     }
-    if (env["OPENCLAW_SUPERLINK_HOST_INVENTORY"] === "1") {
+    if (env["SUPERLINK_HOST_INVENTORY"] === "1") {
       targets.push(...hostSkillTargets().map((t) => ({ ...t, afterWrite, ...over })));
     }
     return targets;
   };
   const initial = buildTargets();
-  if ((dir && (rt === "hermes" || rt === "openclaw")) || env["OPENCLAW_SUPERLINK_HOST_INVENTORY"] === "1") {
+  if ((dir && (rt === "hermes" || rt === "openclaw")) || env["SUPERLINK_HOST_INVENTORY"] === "1") {
     const base = { peerId: opts.peerId, privateKey: opts.privateKey };
     let lastCall = 0;
     let chain: Promise<unknown> = Promise.resolve();

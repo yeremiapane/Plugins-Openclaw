@@ -107,7 +107,7 @@ services:
       HOME: /home/agent
       SUPERLINK_CONFIG_DIR: /home/agent/superlink
       SUPERLINK_HUB_URL: http://hub:8080
-      OPENCLAW_SUPERLINK_SKILL_WRITE: "1"
+      SUPERLINK_SKILL_WRITE: "1"
     volumes:
       - ./agent-home:/home/agent
     depends_on:
@@ -126,18 +126,18 @@ services:
       PATH: /home/hermes/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
       START_A2A_STUB: "1"
       AGENT_CARD_NAME: Hermes
-      OPENCLAW_SUPERLINK_ALLOW_INSECURE_HUB: "1"
-      OPENCLAW_SUPERLINK_HUB_URL: http://hub:8080
-      OPENCLAW_SUPERLINK_CONFIG_DIR: /home/hermes/.superlink
-      OPENCLAW_SUPERLINK_A2A_URL: http://127.0.0.1:9900
-      OPENCLAW_SUPERLINK_A2A_BEARER: hermes-local
-      OPENCLAW_SUPERLINK_RUNTIME: hermes
-      OPENCLAW_SUPERLINK_CONFIG_FILE: /home/hermes/.hermes/config.yaml
-      OPENCLAW_SUPERLINK_SKILLS_DIR: /home/hermes/.hermes/skills
-      OPENCLAW_SUPERLINK_SKILL_WRITE: "1"
-      OPENCLAW_SUPERLINK_AGENT_ADMIN: "1"
-      OPENCLAW_SUPERLINK_AUTOSTART: "0"
-      OPENCLAW_SUPERLINK_SUPERVISED: "1"
+      SUPERLINK_ALLOW_INSECURE_HUB: "1"
+      SUPERLINK_PEER_HUB_URL: http://hub:8080
+      SUPERLINK_PEER_CONFIG_DIR: /home/hermes/.superlink
+      SUPERLINK_A2A_URL: http://127.0.0.1:9900
+      SUPERLINK_A2A_BEARER: hermes-local
+      SUPERLINK_RUNTIME: hermes
+      SUPERLINK_CONFIG_FILE: /home/hermes/.hermes/config.yaml
+      SUPERLINK_SKILLS_DIR: /home/hermes/.hermes/skills
+      SUPERLINK_SKILL_WRITE: "1"
+      SUPERLINK_AGENT_ADMIN: "1"
+      SUPERLINK_AUTOSTART: "0"
+      SUPERLINK_SUPERVISED: "1"
     volumes:
       - hermes-home:/home/hermes
     depends_on:
@@ -163,17 +163,17 @@ services:
       SUPERLINK_ROLE: peer
       START_A2A_STUB: "1"
       AGENT_CARD_NAME: OpenClaw
-      OPENCLAW_SUPERLINK_ALLOW_INSECURE_HUB: "1"
-      OPENCLAW_SUPERLINK_HUB_URL: http://hub:8080
-      OPENCLAW_SUPERLINK_CONFIG_DIR: /home/openclaw/.openclaw/superlink
-      OPENCLAW_SUPERLINK_A2A_URL: http://127.0.0.1:9900
-      OPENCLAW_SUPERLINK_A2A_BEARER: openclaw-local
-      OPENCLAW_SUPERLINK_RUNTIME: openclaw
-      OPENCLAW_SUPERLINK_CONFIG_FILE: /home/openclaw/.openclaw/superlink-settings.json
-      OPENCLAW_SUPERLINK_SKILLS_DIR: /home/openclaw/.openclaw/skills
-      OPENCLAW_SUPERLINK_SKILL_WRITE: "1"
-      OPENCLAW_SUPERLINK_AUTOSTART: "0"
-      OPENCLAW_SUPERLINK_SUPERVISED: "1"
+      SUPERLINK_ALLOW_INSECURE_HUB: "1"
+      SUPERLINK_PEER_HUB_URL: http://hub:8080
+      SUPERLINK_PEER_CONFIG_DIR: /home/openclaw/.openclaw/superlink
+      SUPERLINK_A2A_URL: http://127.0.0.1:9900
+      SUPERLINK_A2A_BEARER: openclaw-local
+      SUPERLINK_RUNTIME: openclaw
+      SUPERLINK_CONFIG_FILE: /home/openclaw/.openclaw/superlink-settings.json
+      SUPERLINK_SKILLS_DIR: /home/openclaw/.openclaw/skills
+      SUPERLINK_SKILL_WRITE: "1"
+      SUPERLINK_AUTOSTART: "0"
+      SUPERLINK_SUPERVISED: "1"
     volumes:
       - openclaw-home:/home/openclaw
     depends_on:

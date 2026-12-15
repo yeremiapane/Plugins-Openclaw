@@ -28,7 +28,7 @@ EOF
   chmod 755 "$bin"
 }
 
-runtime="${OPENCLAW_SUPERLINK_RUNTIME:-}"
+runtime="${SUPERLINK_RUNTIME:-}"
 
 if [ "$runtime" = "openclaw" ]; then
   if ! command -v openclaw >/dev/null 2>&1; then

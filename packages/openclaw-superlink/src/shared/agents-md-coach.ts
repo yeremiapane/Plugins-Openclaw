@@ -5,8 +5,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-export const ENV_AGENTS_MD_PATH = "OPENCLAW_SUPERLINK_AGENTS_MD_PATH";
-export const ENV_SKIP_AGENTS_MD = "OPENCLAW_SUPERLINK_SKIP_AGENTS_MD";
+export const ENV_AGENTS_MD_PATH = "SUPERLINK_AGENTS_MD_PATH";
+export const ENV_SKIP_AGENTS_MD = "SUPERLINK_SKIP_AGENTS_MD";
 
 const INSERT_BEFORE_HEADING = "## Make It Yours";
 

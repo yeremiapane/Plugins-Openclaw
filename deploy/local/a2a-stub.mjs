@@ -2,7 +2,7 @@
 // It lets superlink-peer run report a name. It is not a model.
 import http from "node:http";
 
-const bearer = process.env.OPENCLAW_SUPERLINK_A2A_BEARER || "";
+const bearer = process.env.SUPERLINK_A2A_BEARER || "";
 const name = process.env.AGENT_CARD_NAME || "Agent";
 const host = "127.0.0.1";
 const port = 9900;

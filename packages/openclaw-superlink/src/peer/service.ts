@@ -276,7 +276,7 @@ export class PeerRuntime implements BackgroundService {
     this.#connKey = key;
     this.#lastIdleReason = null;
     conn.start();
-    const rt = this.#env["OPENCLAW_SUPERLINK_RUNTIME"];
+    const rt = this.#env["SUPERLINK_RUNTIME"];
     if ((rt === "hermes" || rt === "openclaw") && a2aBaseUrl && bearer) {
       this.#session = startPeerSession({
         env: this.#env,

@@ -47,6 +47,7 @@ import {
   resolveBackoffConfig,
   ENV_A2A_BEARER,
 } from "./run-config.js";
+import { adoptLegacyEnv } from "../shared/env-compat.js";
 
 export interface CliDeps {
   store: PeerIdentityStore;
@@ -365,7 +366,7 @@ export function stdinConfirm(): ConfirmFn {
 
 /** A container supervisor owns `run`. A normal install starts it right after join. */
 export function shouldStartRunAfterJoin(command: string | undefined, code: number, env: NodeJS.ProcessEnv = process.env): boolean {
-  return command === "join" && code === 0 && env["OPENCLAW_SUPERLINK_SUPERVISED"] !== "1" && env["OPENCLAW_SUPERLINK_NO_AUTORUN"] !== "1";
+  return command === "join" && code === 0 && env["SUPERLINK_SUPERVISED"] !== "1" && env["SUPERLINK_NO_AUTORUN"] !== "1";
 }
 
 const RUN_LOCK = "peer.run.pid";
@@ -430,6 +431,7 @@ function startRunInBackground(out: (line: string) => void, err: (line: string) =
 export async function main(argv: readonly string[], loc: ConfigLocationOptions = {}): Promise<number> {
   // `--env-file` (used by the autostart service) must be applied before the config dir and Hub URL are resolved.
   try {
+    adoptLegacyEnv(process.env);
     loadEnvFileFromArgv(argv, process.env);
   } catch (e) {
     process.stderr.write(`cannot read --env-file: ${e instanceof Error ? e.message : "error"}\n`);
