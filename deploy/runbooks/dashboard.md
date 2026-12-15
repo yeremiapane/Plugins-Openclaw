@@ -1,10 +1,11 @@
 # Admin dashboard (BFF + UI)
 
 `apps/dashboard` is a small Go service (stdlib only) that serves a static UI
-and relays a **fixed set of GET requests** to the Hub's private admin
-listener (see `admin-listener.md`). Step 3 is read-only: peers, invites,
-conversations, deliveries, audit events and the Hub config view. No write
-action exists yet.
+and relays a **fixed set of requests** to the Hub's private admin
+listener (see `admin-listener.md`). Reads: peers, pairings, invites,
+conversations, deliveries, audit events, the Hub config view and agent
+inventories. Writes are opt-in and need a signing key (see "Write actions"),
+role checks and, for risky ones, the acting user's password again.
 
 ```
 browser --(session cookie)--> dashboard BFF --(mTLS 1.3 + owner bearer)--> hub:9443
@@ -20,7 +21,7 @@ the dashboard password.
 2. Config is fail-closed: non-loopback bind needs TLS and `DASH_ALLOWED_HOSTS`; the Hub URL must be https (http only for loopback dev); owner token and password hash are mandatory.
 3. Host allowlist (DNS-rebinding defence), same-origin check on login, CSRF token on every non-GET, lockout after 5 failed logins per source for 15 min.
 4. Sessions: 256-bit random, stored hashed, 8 h absolute and 30 min idle expiry.
-5. Proxy table: read-only `GET` to `peers`, `peers/{id}`, `invites`, `conversations`, `deliveries`, `audit-events`, `config`; only allow-listed query keys; client headers are never relayed; Hub 401/403 becomes 502 (not a dashboard logout).
+5. Proxy table: reads are `GET` to a fixed list of Hub resources (`peers`, `peers/{id}`, `pairings`, `invites`, `conversations`, `deliveries`, `audit-events`, `config`, ...); writes are a fixed route table, each with its own minimum role; only allow-listed query keys; client headers are never relayed; Hub 401/403 becomes 502 (not a dashboard logout).
 6. UI uses `textContent` only (no `innerHTML`); CSP is `default-src 'none'; script-src 'self'` with no inline script.
 
 ## Enable
@@ -92,9 +93,9 @@ docker compose --profile dashboard up -d hub dashboard
 
 ## Not yet done
 
-Editable peer config beyond display name, tags and description. Per-user
-lockout (login lockout is still per source address). A scoped Hub token for the
-BFF instead of the full owner token.
+Editable peer config beyond what the sections below list. A scoped Hub token for
+the BFF instead of the full owner token. A password prompt for the risky skill
+operations (they are admin-only, but do not ask for the password again).
 
 ## Peer profile (step 5)
 
@@ -123,8 +124,8 @@ username means the bootstrap admin, so old clients keep working.
 | admin | operator + approve pairing + manage users |
 
 - The Users tab (admin) adds users (username `a-z 0-9 . _ -`, 3-32 chars; password 12-256 chars), changes roles, resets passwords, disables, enables and deletes. Roles are read from the user file on every request, so a demotion, disable or delete takes effect on the live session at once; disable, delete and password reset also end that user's sessions.
-- Adding a user, resetting a password and changing a role ask for the acting admin's own password again (step-up, with its own 5-failure lockout), so a stolen session alone cannot mint or take over an admin. Disable and delete do not (they only reduce access).
-- Login lockout is now per account as well as per source address: a successful login as one user does not reset guesses against another. The flip side: someone who knows a username can lock that account out for 15 minutes.
+- Adding a user, resetting a password and changing a role ask for the acting admin's own password again (step-up, with its own 5-failure lockout), so a stolen session alone cannot mint or take over an admin. Disabling and deleting a user also ask for it, so a stolen session cannot lock the real admins out.
+- Login lockout is keyed on account **and** source address: a successful login as one user does not reset guesses against another, and a stranger at another address cannot lock the real admin out (they only lock their own address for that account).
 - Restoring `users.json` from an old backup resurrects deleted/disabled users and old password hashes; keep backups encrypted.
 - You cannot change your own role, disable or delete yourself, and the last enabled admin can never be removed (the change is refused and rolled back). Everyone can change their own password (`Ubah password`, current password required; their other sessions end).
 - Unknown and disabled users cost the same PBKDF2 time as a wrong password, and the login error is identical.
@@ -137,3 +138,21 @@ username means the bootstrap admin, so old clients keep working.
 - **Trade-off:** the dashboard key can now activate peers. Anyone with an admin login (or the BFF host) can approve a pairing that is pending and whose fingerprint they know. Keep admin accounts few and rotate the dashboard key if the BFF host is suspect.
 
 **Per-peer logs.** The peer side panel shows audit events (peer as actor or target), conversations and deliveries for that peer, newest 20 each. Hub migration `0009_audit_target_index.sql` adds the audit indexes; `GET /v1/audit-events?peer_id=` is the new filter. The Hub's audit rows do **not** carry the dashboard user or a dashboard identity: mint and profile edits are recorded under the owner id, revoke/reject as `OWNER_A`, approve under the pairing's owner id, and the approval's stored key fingerprint is still the owner key's, not the dashboard key that signed it. The dashboard username exists only in the BFF log line (`dashboard write ... user=`), so keep those logs.
+
+## Skills, agents, policy and settings
+
+Added after step 6. All routes need a session, CSRF and the role shown.
+
+| Area | Route | Minimum role |
+|------|-------|--------------|
+| Skill and agent commands (queue, per-command events) | `GET /api/hub/skill-commands`, `GET /api/hub/skills/{id}/events`, `POST /api/hub/skills` | operator |
+| Risky skill ops: `install`, `config-raw-put`, `agent-delete`, `ext-act` | `POST /api/hub/skills` | **admin** (others get 403) |
+| Hub policy and public edge | `POST /api/hub/policy`, `POST /api/hub/edge` | admin |
+| Dashboard settings, hide agents | `/api/settings/dashboard`, `/api/settings/agents` | admin (hiding), read for everyone |
+| Conversation content | `GET /api/hub/conversations/{id}/content` | admin |
+| Own layout | `/api/me/layout` | any user |
+
+- A skill `install` source must be an `https://` link or `npm:<package>`. Plain `http://` is refused by the BFF and the Hub.
+- Secrets typed into the dashboard (for example an ngrok token or API key) are sealed in the BFF with X25519 + AES-GCM before they reach the Hub, and are never returned to the browser.
+- Peers execute queued skill commands themselves; the plugin must be a build that supports them (see `INSTALL.md`, plugin section).
+

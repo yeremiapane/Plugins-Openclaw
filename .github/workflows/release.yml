@@ -1,0 +1,61 @@
+name: Release
+
+# Push a tag such as v1.27.0 to publish the plugin package and the Go binaries.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            packages/openclaw-superlink/package-lock.json
+            apps/dashboard/ui/package-lock.json
+
+      - name: Plugin package (.tgz)
+        run: |
+          mkdir -p out
+          cd packages/openclaw-superlink
+          npm ci
+          npm pack --pack-destination ../../out
+
+      - name: Dashboard UI (embedded into the binary)
+        run: |
+          cd apps/dashboard/ui
+          npm ci
+          npm run build
+
+      - name: Go binaries
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+            os=${t%/*}; arch=${t#*/}; ext=""; [ "$os" = windows ] && ext=".exe"
+            d="out/superlink-${GITHUB_REF_NAME}-${os}-${arch}"
+            mkdir -p "$d"
+            (cd apps/hub && GOOS=$os GOARCH=$arch go build -trimpath -ldflags="-s -w" -o "../../$d/superlink-hub$ext" ./cmd/superlink-hub)
+            (cd apps/dashboard && GOOS=$os GOARCH=$arch go build -trimpath -ldflags="-s -w" -o "../../$d/superlink-dashboard$ext" .)
+            cp LICENSE INSTALL.md "$d/"
+            if [ "$os" = windows ]; then (cd out && zip -qr "$(basename "$d").zip" "$(basename "$d")"); else tar -C out -czf "$d.tar.gz" "$(basename "$d")"; fi
+            rm -rf "$d"
+          done
+
+      - name: Checksums
+        run: cd out && sha256sum * > SHA256SUMS
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" out/* --title "$GITHUB_REF_NAME" --generate-notes

@@ -59,3 +59,9 @@ Thumbs.db
 node_modules/
 
 openclaw-hosts/
+# Build output and packaged plugin (rebuild with npm run build / npm pack; ship via Releases)
+packages/openclaw-superlink/dist/
+*.tgz
+
+# Personal requirement notes
+Penambahan fitur.txt
