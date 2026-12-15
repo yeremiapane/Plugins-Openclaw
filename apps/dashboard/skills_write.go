@@ -43,7 +43,7 @@ func validSkillSource(s string) bool {
 	if len(s) < 8 || len(s) > 2048 {
 		return false
 	}
-	if !strings.HasPrefix(s, "https://") && !strings.HasPrefix(s, "http://") && !strings.HasPrefix(s, "npm:") {
+	if !strings.HasPrefix(s, "https://") && !strings.HasPrefix(s, "npm:") {
 		return false
 	}
 	for _, r := range s {
@@ -86,6 +86,14 @@ func (s *server) handleSkillWrite(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, "invalid op or skill name")
 		return
 	}
+	// These ops run code or delete data on a machine, so they are admin-only, not operator.
+	switch req.Op {
+	case "install", "config-raw-put", "agent-delete", "ext-act":
+		if roleRank(currentUser(r).Role) < roleRank(roleAdmin) {
+			problem(w, http.StatusForbidden, "your role ("+currentUser(r).Role+") may not do this; it needs admin")
+			return
+		}
+	}
 	if req.PeerID != "" && !idRe.MatchString(req.PeerID) {
 		problem(w, http.StatusBadRequest, "invalid peerId")
 		return
@@ -100,7 +108,7 @@ func (s *server) handleSkillWrite(w http.ResponseWriter, r *http.Request) {
 	if req.Op == "install" || req.Op == "inspect" {
 		// The machine downloads the source itself; only the link travels (and is signed).
 		if !validSkillSource(req.Content) {
-			problem(w, http.StatusBadRequest, "invalid source: use an http(s) link or npm:<package>")
+			problem(w, http.StatusBadRequest, "invalid source: use an https link or npm:<package>")
 			return
 		}
 	} else if req.Op == "agent-add" || req.Op == "agent-update" || req.Op == "agent-delete" {

@@ -263,13 +263,17 @@ func (s *server) handleUserDisabled(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var b struct {
-		Disabled bool `json:"disabled"`
+		Disabled bool   `json:"disabled"`
+		Current  string `json:"current"`
 	}
 	if !readBody(w, r, &b) {
 		return
 	}
 	if name == currentUser(r).Name {
 		problem(w, http.StatusConflict, "you cannot disable yourself")
+		return
+	}
+	if !s.confirm(w, r, b.Current) {
 		return
 	}
 	if err := s.users.update(name, func(u *user) { u.Disabled = b.Disabled }); err != nil {
@@ -291,6 +295,15 @@ func (s *server) handleUserDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	if name == currentUser(r).Name {
 		problem(w, http.StatusConflict, "you cannot delete yourself")
+		return
+	}
+	var b struct {
+		Current string `json:"current"`
+	}
+	if !readBody(w, r, &b) {
+		return
+	}
+	if !s.confirm(w, r, b.Current) {
 		return
 	}
 	if err := s.users.remove(name); err != nil {

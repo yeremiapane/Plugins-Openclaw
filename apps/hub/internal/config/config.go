@@ -84,7 +84,7 @@ type Config struct {
 	// for this timer.
 	SkillPollFallback time.Duration `env:"HUB_SKILL_POLL_FALLBACK" envDefault:"15s"`
 	// SkillWrite lets executors add, edit, delete and install skills. A machine
-	// can still refuse locally (OPENCLAW_SUPERLINK_SKILL_WRITE=0).
+	// can still refuse locally (SUPERLINK_SKILL_WRITE=0).
 	SkillWrite bool `env:"HUB_SKILL_WRITE" envDefault:"true"`
 	// PeerMaxConcurrentTurns caps in-flight turns per peer.
 	PeerMaxConcurrentTurns int `env:"HUB_PEER_MAX_CONCURRENT_TURNS" envDefault:"3"`

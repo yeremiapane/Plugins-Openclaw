@@ -146,6 +146,18 @@ func TestAdminManagesUsersAndRolesAreEnforced(t *testing.T) {
 		t.Fatalf("operator invite revoke = %d %s", w.Code, w.Body)
 	}
 
+	// code-running skill ops are admin-only; an operator is refused before anything is queued
+	for _, body := range []string{
+		`{"op":"install","skill":"x","agentId":"a","content":"https://example.com/s"}`,
+		`{"op":"config-raw-put","skill":"config","agentId":"a","content":"{}"}`,
+		`{"op":"agent-delete","skill":"agent","agentId":"a","content":"{}"}`,
+		`{"op":"ext-act","skill":"ext","agentId":"a","content":"{}"}`,
+	} {
+		if w := op.post(s, "/api/hub/skills", body); w.Code != 403 {
+			t.Fatalf("operator %s = %d", body, w.Code)
+		}
+	}
+
 	// demotion bites on the SAME live session
 	if w := adm.post(s, "/api/users/sari/role", `{"role":"viewer","current":"`+adminPW+`"}`); w.Code != 200 {
 		t.Fatalf("demote = %d %s", w.Code, w.Body)
@@ -155,7 +167,7 @@ func TestAdminManagesUsersAndRolesAreEnforced(t *testing.T) {
 	}
 
 	// disable ends the session at once and blocks new logins
-	if w := adm.post(s, "/api/users/budi/disabled", `{"disabled":true}`); w.Code != 200 {
+	if w := adm.post(s, "/api/users/budi/disabled", `{"disabled":true,"current":"`+adminPW+`"}`); w.Code != 200 {
 		t.Fatalf("disable = %d", w.Code)
 	}
 	if w := do(s, "GET", "/api/hub/peers", "", nil, vw.ck); w.Code != 401 {
@@ -165,8 +177,16 @@ func TestAdminManagesUsersAndRolesAreEnforced(t *testing.T) {
 		t.Fatalf("disabled login = %d", code)
 	}
 
+	// disable and delete need the admin's password again
+	if w := adm.post(s, "/api/users/sari/disabled", `{"disabled":true}`); w.Code != 400 {
+		t.Fatalf("disable without password = %d", w.Code)
+	}
+	if w := adm.req(s, "DELETE", "/api/users/sari", `{}`); w.Code != 400 {
+		t.Fatalf("delete without password = %d", w.Code)
+	}
+
 	// delete
-	if w := adm.req(s, "DELETE", "/api/users/sari", ""); w.Code != 200 {
+	if w := adm.req(s, "DELETE", "/api/users/sari", `{"current":"`+adminPW+`"}`); w.Code != 200 {
 		t.Fatalf("delete = %d", w.Code)
 	}
 	if w := do(s, "GET", "/api/session", "", nil, op.ck); w.Code != 401 {

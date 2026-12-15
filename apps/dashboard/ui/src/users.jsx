@@ -167,11 +167,7 @@ function UserDialog({ dialog, onClose, onDone, onKind }) {
           <div className="actions">
             <button type="button" className="primary" onClick={() => onKind('password')}>Reset password</button>
             <button type="button" className="ghost" onClick={() => onKind('role')}>Change role</button>
-            <button type="button" className="ghost" onClick={() => {
-              client.post('users/' + encodeURIComponent(user.name) + '/disabled', { disabled: !user.disabled })
-                .then(() => onDone(user.disabled ? 'User enabled.' : 'User disabled.'))
-                .catch((error) => showError(error.message))
-            }}>{user.disabled ? 'Enable' : 'Disable'}</button>
+            <button type="button" className="ghost" onClick={() => onKind('disabled')}>{user.disabled ? 'Enable' : 'Disable'}</button>
             <button type="button" className="danger" onClick={() => onKind('delete')}>Delete</button>
           </div>
         )}
@@ -218,17 +214,27 @@ function UserDialog({ dialog, onClose, onDone, onKind }) {
       </form>
     )
   } else {
-    title = 'Delete ' + user.name + '?'
+    const deleting = dialog.kind === 'delete'
+    title = (deleting ? 'Delete ' : user.disabled ? 'Enable ' : 'Disable ') + user.name + '?'
     body = (
-      <div className="stack">
-        <p className="note">This user will be deleted and can no longer sign in.</p>
+      <form className="stack" onSubmit={(event) => {
+        event.preventDefault()
+        const path = 'users/' + encodeURIComponent(user.name)
+        run(() => (deleting
+          ? client.del(path, { current }).then(() => 'User deleted')
+          : client.post(path + '/disabled', { disabled: !user.disabled, current }).then(() => (user.disabled ? 'User enabled.' : 'User disabled.'))))
+      }}>
+        {deleting ? <p className="note">This user will be deleted and can no longer sign in.</p> : null}
+        <Field label="Your password">
+          <input type="password" value={current} maxLength={256} autoComplete="current-password" onChange={(event) => setCurrent(event.target.value)} required />
+        </Field>
         <div className="actions">
           <button type="button" className="ghost" onClick={onClose} disabled={busy}>Cancel</button>
-          <button type="button" className="danger" disabled={busy} onClick={() => run(() => client.del('users/' + encodeURIComponent(user.name)).then(() => 'User deleted'))}>
-            {busy ? 'Deleting…' : 'Yes, delete'}
+          <button type="submit" className={deleting ? 'danger' : 'primary'} disabled={busy}>
+            {busy ? 'Working…' : deleting ? 'Yes, delete' : user.disabled ? 'Enable' : 'Disable'}
           </button>
         </div>
-      </div>
+      </form>
     )
   }
 

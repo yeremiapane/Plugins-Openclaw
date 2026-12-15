@@ -162,13 +162,13 @@ func ValidModelInstall(s string) bool {
 // MaxSkillSource bounds the source URL of an install.
 const MaxSkillSource = 2048
 
-// ValidSkillSource accepts an http(s) URL or "npm:<package>[@version]". The
+// ValidSkillSource accepts an https URL or "npm:<package>[@version]". The
 // source can be anywhere on purpose; the dashboard warns the operator.
 func ValidSkillSource(s string) bool {
 	if len(s) < 8 || len(s) > MaxSkillSource {
 		return false
 	}
-	if !strings.HasPrefix(s, "https://") && !strings.HasPrefix(s, "http://") && !strings.HasPrefix(s, "npm:") {
+	if !strings.HasPrefix(s, "https://") && !strings.HasPrefix(s, "npm:") {
 		return false
 	}
 	for _, r := range s {

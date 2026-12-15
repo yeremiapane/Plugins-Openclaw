@@ -60,11 +60,12 @@ export function createClient(onUnauthorized) {
         body: JSON.stringify(body),
       }).then((res) => parse(res, true))
     },
-    del(path) {
+    del(path, body) {
       return fetch('/api/' + path, {
         method: 'DELETE',
         credentials: 'same-origin',
-        headers: { Accept: 'application/json', 'X-CSRF-Token': csrf },
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-Token': csrf },
+        body: JSON.stringify(body || {}),
       }).then((res) => parse(res, true))
     },
     async login(username, password) {

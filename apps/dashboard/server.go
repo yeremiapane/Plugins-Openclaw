@@ -322,9 +322,11 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// Per-account lockout, so one valid login cannot reset guesses against another account.
-	ukey := "user:" + name
+	// Keyed by account AND source: a stranger's failures lock only their own address out of the account,
+	// never the real owner of the account.
+	ukey := "user:" + name + "@" + src
 	if !userNameRe.MatchString(name) {
-		ukey = "user:invalid"
+		ukey = "user:invalid@" + src
 	}
 	if !s.sess.tryAcquire(ukey) {
 		w.Header().Set("Retry-After", "900")

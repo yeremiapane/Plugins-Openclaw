@@ -286,12 +286,12 @@ func TestSkillInstallCarriesTheSourceURL(t *testing.T) {
 		b.LiveGuard = h.liveGuardProof("skill.manage", SkillGuardResource("", "claude-code", "install", "pdf", src))
 		return h.do(http.MethodPost, "/v1/skill-commands", testOwnerToken, b).Code
 	}
-	for _, bad := range []string{"", "ftp://x/y", "file:///etc/passwd", "https://a b", "javascript:alert(1)", "https://" + strings.Repeat("a", 3000)} {
+	for _, bad := range []string{"", "ftp://x/y", "file:///etc/passwd", "http://intranet.local/skill.tgz", "https://a b", "javascript:alert(1)", "https://" + strings.Repeat("a", 3000)} {
 		if c := post(bad); c != http.StatusBadRequest {
 			t.Fatalf("source %.20q: %d", bad, c)
 		}
 	}
-	for _, ok := range []string{"https://github.com/anthropics/skills/tree/main/skills/pdf", "npm:some-skill@1.2.3", "https://github.com/o/r#path=skills/pdf", "http://intranet.local/skill.tgz"} {
+	for _, ok := range []string{"https://github.com/anthropics/skills/tree/main/skills/pdf", "npm:some-skill@1.2.3", "https://github.com/o/r#path=skills/pdf"} {
 		if c := post(ok); c != http.StatusOK {
 			t.Fatalf("source %q: %d", ok, c)
 		}
