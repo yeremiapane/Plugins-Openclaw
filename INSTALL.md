@@ -77,6 +77,24 @@ docker compose --profile dashboard up -d hub dashboard
 ```
 Catatan: jika `up -d` mengatakan "Running" padahal kode berubah, jalankan `up -d --force-recreate hub`. Cadangkan database dulu (`runbooks/restore.md`) sebelum update besar. Cara mundur ada di `runbooks/rollback.md`.
 
+### 1.5 Hub tanpa Docker (native, Windows/Linux/macOS)
+Hub adalah satu binary Go; satu-satunya dependensi eksternal adalah PostgreSQL 14+ (migrasi berjalan otomatis saat start). Jalur ini sudah dicoba di Windows dengan PostgreSQL 18 native: `/readyz` 200 dan 19 tabel terbentuk. Belum dicoba di macOS/Linux dan belum ada service otomatis.
+```sh
+# 1. Buat database (sekali)
+createdb -h 127.0.0.1 -U <pguser> superlink
+
+# 2. Build binary (Go 1.22+)
+cd apps/hub && go build -o superlink-hub ./cmd/superlink-hub
+#    atau unduh dari halaman Releases: superlink-hub-<os>-<arch>
+
+# 3. Jalankan. Nilai HUB_OWNER_* sama dengan yang dijelaskan di deploy/.env.example
+export DATABASE_URL='postgres://<pguser>:<password>@127.0.0.1:5432/superlink?sslmode=disable'
+export HUB_BIND_ADDR=127.0.0.1:8080
+export HUB_OWNER_ID=... HUB_OWNER_API_TOKEN_SHA256=... HUB_OWNER_GRANT_SECRET=... HUB_OWNER_PUBLIC_KEY=...
+./superlink-hub
+```
+Di PowerShell pakai `$env:NAMA = "nilai"`. Untuk produksi taruh Hub di belakang reverse proxy HTTPS (Hub menolak `HUB_PUBLIC_URL` non-https di luar loopback), dan jangan simpan nilai rahasia di riwayat shell. Dashboard dibangun dengan `cd apps/dashboard && go build -o superlink-dashboard .` dan dikonfigurasi dengan variabel yang sama seperti di profile `dashboard`.
+
 ## 2. Plugin `openclaw-superlink` di mesin agent
 
 Plugin belum dipublikasikan ke registry, jadi dipasang dari file `.tgz`.
