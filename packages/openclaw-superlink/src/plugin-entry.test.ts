@@ -9,7 +9,7 @@ import type {
   OpenClawHost,
   ToolDefinition,
 } from "./sdk/adapter.js";
-import { ENV_ROLE, activate, resolveSuperlinkRole } from "./plugin-entry.js";
+import { ENV_ROLE, activate, resolvePluginEnvironment, resolveSuperlinkMode, resolveSuperlinkRole } from "./plugin-entry.js";
 import { ENV_ATTACH_EXTRA_ROOTS, ENV_WORKSPACE_ROOT } from "./peer/run-config.js";
 import { ATTACH_TOOL_NAME } from "./peer/attach-tool.js";
 import { ENV_AGENTS_MD_PATH } from "./shared/agents-md-coach.js";
@@ -54,10 +54,57 @@ test("resolveSuperlinkRole fails closed on any other value without echoing it", 
   }
 });
 
-test("unset role registers NOTHING (no tool, command, or service)", () => {
-  const f = fakeHost();
-  assert.throws(() => activate(f.host, {}), /SUPERLINK_ROLE/);
-  assert.equal(f.tools.length + f.commands.length + f.services.length, 0);
+test("unset role enters unconfigured mode with only the local peer command and idle service", () => {
+  const dir = mkdtempSync(join(tmpdir(), "superlink-plugin-entry-unconfigured-"));
+  try {
+    const f = fakeHost();
+    assert.equal(activate(f.host, { SUPERLINK_PEER_CONFIG_DIR: dir }), "unconfigured");
+    assert.equal(f.tools.length, 0);
+    assert.equal(f.commands.length, 1);
+    assert.equal(f.commands[0]!.name, "superlink");
+    assert.equal(f.services.length, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("an unset role is inferred as peer only when persisted peer identity exists", () => {
+  const store = {
+    hasKey: () => true,
+    loadMetadata: () => ({
+      hubBaseUrl: "https://hub.example",
+      peerId: "peer-1",
+      pairingId: "pair-1",
+      ownerAFingerprint: "FP",
+    }),
+  };
+  assert.equal(resolveSuperlinkMode({}, store), "peer");
+  assert.equal(resolveSuperlinkMode({}, { hasKey: () => false, loadMetadata: () => null }), "unconfigured");
+});
+
+test("plugin config maps non-secret settings but never imports an A2A bearer", () => {
+  const env = resolvePluginEnvironment({
+    role: "peer",
+    hubUrl: "https://hub.example",
+    a2aUrl: "http://127.0.0.1:9900",
+    runtime: "openclaw",
+    configDir: "/peer/config",
+    workspaceRoot: "/workspace",
+    skillWrite: true,
+    agentAdmin: false,
+    a2aBearer: "must-not-be-used",
+  }, {});
+  assert.equal(env[ENV_ROLE], "peer");
+  assert.equal(env["SUPERLINK_PEER_HUB_URL"], "https://hub.example");
+  assert.equal(env["SUPERLINK_A2A_URL"], "http://127.0.0.1:9900");
+  assert.equal(env["SUPERLINK_RUNTIME"], "openclaw");
+  assert.equal(env["SUPERLINK_PEER_CONFIG_DIR"], "/peer/config");
+  assert.equal(env[ENV_WORKSPACE_ROOT], "/workspace");
+  assert.equal(env["SUPERLINK_SKILL_WRITE"], "1");
+  assert.equal(env["SUPERLINK_AGENT_ADMIN"], "0");
+  assert.equal(env["SUPERLINK_A2A_BEARER"], undefined);
+  assert.equal(resolvePluginEnvironment({ role: "peer", hubUrl: "https://config" }, { [ENV_ROLE]: "owner" })[ENV_ROLE], "owner");
+  assert.equal(resolvePluginEnvironment({ role: "peer" }, { OPENCLAW_SUPERLINK_ROLE: "owner" })[ENV_ROLE], "owner");
 });
 
 test("peer role registers the peer service + `superlink` command and never the owner-only superlink_ask tool", () => {

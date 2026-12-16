@@ -1,0 +1,16 @@
+changelog:
+  exclude:
+    labels: [skip-changelog]
+  categories:
+    - title: Perubahan yang memutus
+      labels: [breaking]
+    - title: Fitur
+      labels: [enhancement]
+    - title: Perbaikan
+      labels: [bug]
+    - title: Keamanan
+      labels: [security]
+    - title: Dokumentasi
+      labels: [documentation]
+    - title: Lainnya
+      labels: ["*"]

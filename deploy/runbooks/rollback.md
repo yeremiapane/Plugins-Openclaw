@@ -9,7 +9,7 @@ volume `superlink_pgdata`), and `ngrok` (public tunnel to `hub` only).
 **Known gap: there is no pinned/pulled image tag today.** `hub.build:` always
 builds from whatever source is on disk at `docker compose build` time — there
 is no `image:`/digest reference to swap and no container registry wired up.
-`docs/06-DEPLOYMENTS.md`'s production checklist calls for "Image diganti
+`docs/design/06-DEPLOYMENTS.md`'s production checklist calls for "Image diganti
 pinned version/digest," but `deploy/compose.yaml` does not implement that yet.
 So a "rollback" here means **reverting the source tree and rebuilding**, not
 swapping an image tag. If you want true tag-based rollback, that is a

@@ -9,6 +9,7 @@ import {
   ENV_HUB_URL,
   ENV_ALLOW_INSECURE_HUB,
   PeerIdentityStore,
+  hubUrlPinned,
   isPinnedHubUrl,
   isSecureHubUrl,
   resolveConfigDir,
@@ -63,10 +64,13 @@ test("keypair and metadata round-trip through the store, and clear removes both"
     assert.ok(loaded);
     assert.deepEqual(exportRawPublicKey(loaded!.privateKey), pair.publicKey);
     assert.equal(store.loadMetadata()?.peerId, "peer-1");
+    store.saveHubPin("https://hub.example");
+    assert.equal(store.loadHubPin(), "https://hub.example");
 
     store.clear();
     assert.equal(store.hasKey(), false);
     assert.equal(store.loadMetadata(), null);
+    assert.equal(store.loadHubPin(), undefined);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -107,4 +111,18 @@ test("isPinnedHubUrl: exact match against the pin; fail-closed when unset", () =
 test("isPinnedHubUrl: an explicitly empty pin is treated as unset (fail-closed), not an accidental match", () => {
   assert.equal(isPinnedHubUrl("", { env: { [ENV_HUB_URL]: "" } }), false);
   assert.equal(isPinnedHubUrl("https://hub", { env: { [ENV_HUB_URL]: "" } }), false);
+});
+
+test("hubUrlPinned falls back to local hub.pin, but a configured environment pin always wins", () => {
+  const dir = tmp();
+  try {
+    const store = new PeerIdentityStore(dir);
+    store.saveHubPin("https://hub.example");
+    assert.equal(hubUrlPinned(store, "https://hub.example", {}), true);
+    assert.equal(hubUrlPinned(store, "https://other.example", {}), false);
+    assert.equal(hubUrlPinned(store, "https://hub.example", { [ENV_HUB_URL]: "https://other.example" }), false);
+    assert.equal(hubUrlPinned(store, "https://other.example", { [ENV_HUB_URL]: "https://other.example" }), true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

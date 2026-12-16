@@ -1,9 +1,9 @@
-// Hub-only black-box coverage extending docs/05-TESTING.md AUT-06 to the
+// Hub-only black-box coverage extending docs/design/05-TESTING.md AUT-06 to the
 // owner-REST LiveGuard mechanism (internal/auth/liveguard.go), driven against
 // a real Go Hub binary, real ephemeral Postgres, and the real
 // @openclaw/superlink wire code (no mocks).
 //
-// INJ-BA-01 and INJ-BA-02 (docs/05-TESTING.md lines 189-190) are explicitly
+// INJ-BA-01 and INJ-BA-02 (docs/design/05-TESTING.md lines 189-190) are explicitly
 // OUT of this harness's reach -- see tests/e2e/README.md. Both describe the
 // OWNER's native agent/LLM reasoning layer: whether A's agent treats a peer's
 // answer text as data rather than executable instructions (INJ-BA-01), and

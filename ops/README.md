@@ -4,3 +4,6 @@
 - `cron/apply.sh` — terapkan ulang keduanya ke container. Jalankan `openclaw` di container SELALU sebagai `-u openclaw`.
 - `host-b-skill/` — salinan skill `management-report-team` dari host-b (`/home/support/.openclaw/workspace/skills`), tanpa folder reports, + `management_report_history.json` (histori tren 2 bulan; snapshot terbaru berasal dari run nyata).
 - State cron hidup di volume Docker `openclaw_state` (sqlite); jangan `docker compose down -v`.
+- `install/install-hub.*` dan `install/install-peer.*`: pemasang native (Hub; peer + plugin). Lihat [docs/installation.md](../docs/installation.md).
+- `peer/`: unit systemd dan contoh env peer (`superlink-peer.env.example`).
+- `admin/AGENTS.md`: instruksi agent admin.

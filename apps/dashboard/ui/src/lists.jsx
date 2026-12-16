@@ -470,41 +470,96 @@ function inviteFrom(body, label) {
   }
 }
 
+function isHubInviteUrl(value) {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 2048 || value.trim() !== value) return false
+  if (!value.startsWith('https://') && !value.startsWith('http://')) return false
+  if (/[\u0000-\u001f\u007f]/.test(value)) return false
+  try {
+    const url = new URL(value)
+    const loopback = url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]'
+    return (url.protocol === 'https:' || (url.protocol === 'http:' && loopback))
+      && !value.includes('?') && !value.includes('#')
+      && url.hostname !== '' && !url.username && !url.password && !url.search && !url.hash
+  } catch {
+    return false
+  }
+}
+
+function makeInviteCode(hub, token) {
+  if (typeof token !== 'string' || token.length === 0 || token.length > 4096 || /[\u0000-\u001f\u007f]/.test(token)) {
+    throw new Error('The Hub returned an invalid invite token.')
+  }
+  const bytes = new TextEncoder().encode(JSON.stringify({ v: 1, hub, token }))
+  let binary = ''
+  bytes.forEach((byte) => { binary += String.fromCharCode(byte) })
+  const code = 'sl1.' + btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '')
+  if (code.length > 8192) throw new Error('The Hub returned an oversized invite token.')
+  return code
+}
+
 export function InviteModal({ onClose, onCreated }) {
   const { client, showError, showOk } = useDash()
   const [label, setLabel] = useState('')
   const [busy, setBusy] = useState(false)
-  const [token, setToken] = useState(null)
+  const [hubUrl, setHubUrl] = useState('')
+  const [joinCode, setJoinCode] = useState(null)
+  const [commands, setCommands] = useState(null)
   const [made, setMade] = useState(null)
 
-  function submit(event) {
+  useEffect(() => {
+    let alive = true
+    client.api('hub/config').then((body) => {
+      if (alive && body.edge && body.edge.publicUrl) setHubUrl(body.edge.publicUrl)
+    }).catch(() => {})
+    return () => { alive = false }
+  }, [client])
+
+  async function submit(event) {
     event.preventDefault()
     if (!label.trim()) {
       showError('A label is required.')
       return
     }
+    if (!isHubInviteUrl(hubUrl)) {
+      showError('Enter a valid Hub URL without credentials, query, or fragment.')
+      return
+    }
     setBusy(true)
-    client.post('hub/invites', { label: label.trim() }).then((body) => {
+    try {
+      const body = await client.post('hub/invites', { label: label.trim() })
       const created = inviteFrom(body, label.trim())
-      setToken(created.token)
+      const code = created.token ? makeInviteCode(hubUrl.trim(), created.token) : ''
+      setJoinCode(code)
+      setCommands(code ? [
+        { label: 'OpenClaw plugin', value: 'openclaw superlink join ' + code },
+        { label: 'Standalone peer CLI', value: 'npx --yes --package @openclaw/superlink superlink-peer join ' + code },
+      ] : null)
       setMade(created.row)
       onCreated(created)
-    }).catch((error) => showError(error.message)).finally(() => setBusy(false))
+    } catch (error) {
+      showError(error.message)
+    } finally {
+      setBusy(false)
+    }
   }
 
-  async function copy() {
+  async function copy(value, message) {
     try {
-      await navigator.clipboard.writeText(token || '')
-      showOk('Invite code copied.')
+      await navigator.clipboard.writeText(value || '')
+      showOk(message)
     } catch {
       showError('The browser refused to copy. Select the code in the box and copy it manually.')
     }
   }
 
   return (
-    <Modal title={token === null ? 'Create invite' : 'Invite code'} onClose={onClose} busy={busy}>
-      {token === null ? (
+    <Modal title={joinCode === null ? 'Create invite' : 'Invite code'} onClose={onClose} busy={busy}>
+      {joinCode === null ? (
         <form className="stack" onSubmit={submit}>
+          <Field label="Hub URL">
+            <input type="url" value={hubUrl} onChange={(event) => setHubUrl(event.target.value)} placeholder="https://hub.example.com" required />
+          </Field>
+          <p className="note">Use the public HTTPS Hub URL peers will connect to. It is prefilled from edge configuration when available.</p>
           <Field label="Label">
             <input value={label} maxLength={128} onChange={(event) => setLabel(event.target.value)} required />
           </Field>
@@ -517,11 +572,21 @@ export function InviteModal({ onClose, onCreated }) {
         </form>
       ) : (
         <div className="stack">
-          <p className="lede">{token ? 'Copy this code now. The Hub shows it only once.' : 'The invite is in the list, but the Hub did not send its code.'}</p>
+          <p className="lede">{joinCode ? 'This invite code contains a one-time secret. Share it only with the peer owner.' : 'The invite is in the list, but the Hub did not send its code.'}</p>
           {made ? <p className="note">{made.label} · {made.id}</p> : null}
-          {token ? <p className="secret">{token}</p> : null}
+          {joinCode ? <p className="secret">{joinCode}</p> : null}
+          {commands ? commands.map((command) => (
+            <div className="stack" key={command.label}>
+              <Field label={command.label}>
+                <input value={command.value} readOnly onFocus={(event) => event.target.select()} />
+              </Field>
+              <div className="actions">
+                <button type="button" className="ghost" onClick={() => copy(command.value, command.label + ' command copied.')}>Copy command</button>
+              </div>
+            </div>
+          )) : null}
           <div className="actions">
-            {token ? <button type="button" className="ghost" onClick={copy}>Copy code</button> : null}
+            {joinCode ? <button type="button" className="ghost" onClick={() => copy(joinCode, 'Invite code copied.')}>Copy code</button> : null}
             <button type="button" className="primary" onClick={onClose}>Close</button>
           </div>
         </div>

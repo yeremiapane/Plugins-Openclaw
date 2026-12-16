@@ -83,6 +83,7 @@ export interface OpenClawPluginService {
 
 /** Plugin API subset; optional hooks keep partial hosts fail-closed. */
 export interface OpenClawPluginApi {
+  readonly pluginConfig?: unknown;
   registerTool(factory: OpenClawToolFactory, opts?: OpenClawRegisterToolOptions): void;
   registerCli?: (registrar: OpenClawCliRegistrar, opts: OpenClawRegisterCliOptions) => void;
   registerService?: (service: OpenClawPluginService) => void;

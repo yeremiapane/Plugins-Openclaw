@@ -28,7 +28,7 @@ func getenvFile() string { return os.Getenv("ENV_FILE") }
 // Config holds every runtime tunable for the Hub.
 type Config struct {
 	// BindAddr is the HTTP listen address.
-	BindAddr string `env:"HUB_BIND_ADDR" envDefault:"0.0.0.0:8080"`
+	BindAddr string `env:"HUB_BIND_ADDR" envDefault:"127.0.0.1:8080"`
 	// PublicURL is the external origin used for invite and WSS URLs.
 	PublicURL string `env:"HUB_PUBLIC_URL" envDefault:"http://localhost:8080"`
 

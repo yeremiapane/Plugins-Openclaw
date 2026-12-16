@@ -1,0 +1,46 @@
+name: Laporan bug
+description: Sesuatu tidak berjalan sebagaimana mestinya
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Jangan sertakan token, bearer, kode undangan, kata sandi, atau nomor telepon. Kerentanan keamanan: lihat SECURITY.md, jangan buat issue publik.
+  - type: input
+    id: version
+    attributes:
+      label: Versi
+      description: Isi file VERSION atau versi plugin
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Komponen
+      options: [Hub, Dashboard, Konsol peer, Plugin, Pemasang/setup, Dokumentasi]
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Lingkungan
+      description: OS, jalur instalasi (Docker/native), versi Node/Go/PostgreSQL
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Langkah mereproduksi
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Hasil yang diharapkan dan yang terjadi
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log (sudah dibersihkan dari rahasia)
+      render: text

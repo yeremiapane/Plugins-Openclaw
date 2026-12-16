@@ -1,0 +1,25 @@
+name: Permintaan fitur
+description: Usulkan fitur atau perbaikan
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Masalah yang ingin diselesaikan
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Usulan
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatif yang dipertimbangkan
+  - type: dropdown
+    id: compat
+    attributes:
+      label: Berpotensi memutus kompatibilitas?
+      options: ["Tidak", "Ya", "Tidak tahu"]

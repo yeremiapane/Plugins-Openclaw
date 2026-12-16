@@ -1,9 +1,9 @@
-// Hub-only black-box coverage for docs/05-TESTING.md's clarification and
+// Hub-only black-box coverage for docs/design/05-TESTING.md's clarification and
 // delivery-reliability P0 cases (CLR-01/02/03, DEL-01/02/03/04), driven
 // against a real Go Hub binary, real ephemeral Postgres, and the real
 // @openclaw/superlink wire code (no mocks).
 //
-// REC-02 (docs/05-TESTING.md's receiver-side duplicate-question dedup/
+// REC-02 (docs/design/05-TESTING.md's receiver-side duplicate-question dedup/
 // inference) is explicitly OUT of this harness's reach -- see
 // tests/e2e/README.md. It describes the PEER's own agent-side dedup/
 // inference layer deciding that a second, differently-worded question is

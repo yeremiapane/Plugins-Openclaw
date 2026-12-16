@@ -6,7 +6,7 @@ import type { BackgroundService } from "../sdk/adapter.js";
 import type { ConfirmFn, DisplayFn } from "./join.js";
 import {
   isSecureHubUrl,
-  isPinnedHubUrl,
+  hubUrlPinned,
   ENV_ALLOW_INSECURE_HUB,
   ENV_HUB_URL,
   type PeerIdentityStore,
@@ -72,7 +72,7 @@ const defaultIntervals: IntervalApi = {
   clearInterval: (h) => clearInterval(h as ReturnType<typeof setInterval>),
 };
 
-const USAGE = `usage: openclaw ${PEER_COMMAND_NAME} <join|status|leave>`;
+const USAGE = `usage: openclaw ${PEER_COMMAND_NAME} join <KODE> | status | leave`;
 
 /** Downloads referenced attachments using fresh persisted peer identity. */
 class HubAttachmentDownloader implements AttachmentDownloader {
@@ -180,7 +180,7 @@ export class PeerRuntime implements BackgroundService {
         this.#out("superlink peer: persisted identity cleared; connection stopped");
       }
       this.#idle("unpaired", () =>
-        this.#out(`superlink peer: not paired; waiting for \`openclaw ${PEER_COMMAND_NAME} join\``),
+        this.#out(`superlink peer: not paired; waiting for \`openclaw ${PEER_COMMAND_NAME} join <KODE>\``),
       );
       return;
     }
@@ -192,7 +192,7 @@ export class PeerRuntime implements BackgroundService {
     if (keyPair === null) {
       this.#teardown();
       this.#idle("unpaired", () =>
-        this.#out(`superlink peer: not paired; waiting for \`openclaw ${PEER_COMMAND_NAME} join\``),
+        this.#out(`superlink peer: not paired; waiting for \`openclaw ${PEER_COMMAND_NAME} join <KODE>\``),
       );
       return;
     }
@@ -208,11 +208,11 @@ export class PeerRuntime implements BackgroundService {
       );
       return;
     }
-    if (!isPinnedHubUrl(meta.hubBaseUrl, { env: this.#env })) {
+    if (!hubUrlPinned(this.#store, meta.hubBaseUrl, this.#env)) {
       this.#teardown();
       this.#idle("hub-not-pinned", () =>
         this.#err(
-          `superlink peer: ${ENV_HUB_URL} is required and must exactly match the persisted Hub URL ` +
+          `superlink peer: local hub.pin or ${ENV_HUB_URL} must exactly match the persisted Hub URL ` +
             `(unset or mismatched); staying offline`,
         ),
       );

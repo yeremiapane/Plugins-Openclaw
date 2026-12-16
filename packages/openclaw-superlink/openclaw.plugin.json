@@ -1,12 +1,49 @@
 {
   "id": "openclaw-superlink",
   "name": "OpenClaw SuperLink",
-  "version": "0.1.0",
+  "version": "1.27.0",
   "description": "SuperLink: owner-mediated, cryptographically-paired peer messaging over the SuperLink Hub.",
   "configSchema": {
     "type": "object",
     "additionalProperties": false,
-    "properties": {}
+    "properties": {
+      "role": {
+        "type": "string",
+        "enum": ["owner", "peer"],
+        "description": "Explicitly select the owner or peer surface. Leave unset to configure this machine locally."
+      },
+      "hubUrl": {
+        "type": "string",
+        "format": "uri",
+        "description": "Hub URL for this role; an invite code supplies the Hub URL for peers."
+      },
+      "a2aUrl": {
+        "type": "string",
+        "format": "uri",
+        "description": "Local agent A2A endpoint used by a paired peer."
+      },
+      "runtime": {
+        "type": "string",
+        "enum": ["openclaw", "hermes"],
+        "description": "Agent runtime exposed through this peer."
+      },
+      "configDir": {
+        "type": "string",
+        "description": "Directory for this role's local SuperLink state."
+      },
+      "workspaceRoot": {
+        "type": "string",
+        "description": "Workspace path used for local attachments."
+      },
+      "skillWrite": {
+        "type": "boolean",
+        "description": "Local opt-in for skill writes; disabled unless explicitly enabled."
+      },
+      "agentAdmin": {
+        "type": "boolean",
+        "description": "Local opt-in for agent administration; disabled unless explicitly enabled."
+      }
+    }
   },
   "contracts": {
     "tools": ["superlink_ask", "superlink_attach", "superlink_peers", "superlink_check", "superlink_describe", "superlink_followup"]

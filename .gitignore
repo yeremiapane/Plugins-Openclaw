@@ -65,3 +65,4 @@ packages/openclaw-superlink/dist/
 
 # Personal requirement notes
 Penambahan fitur.txt
+tests/e2e/dist/

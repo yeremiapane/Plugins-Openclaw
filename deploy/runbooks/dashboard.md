@@ -154,5 +154,5 @@ Added after step 6. All routes need a session, CSRF and the role shown.
 
 - A skill `install` source must be an `https://` link or `npm:<package>`. Plain `http://` is refused by the BFF and the Hub.
 - Secrets typed into the dashboard (for example an ngrok token or API key) are sealed in the BFF with X25519 + AES-GCM before they reach the Hub, and are never returned to the browser.
-- Peers execute queued skill commands themselves; the plugin must be a build that supports them (see `INSTALL.md`, plugin section).
+- Peers execute queued skill commands themselves; the plugin must be a build that supports them (see `docs/installation.md`, plugin section).
 

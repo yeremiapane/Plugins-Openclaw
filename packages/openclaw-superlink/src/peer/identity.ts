@@ -1,6 +1,6 @@
 // Restrictive peer identity persistence with secret-free errors.
 
-import { existsSync, mkdirSync, rmSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { KeyObject } from "node:crypto";
@@ -41,6 +41,26 @@ export function resolveHubBaseUrl(opts: ConfigLocationOptions = {}): string | un
   return opts.hubBaseUrl ?? env[ENV_HUB_URL];
 }
 
+export function isValidHubBaseUrl(value: unknown): value is string {
+  if (typeof value !== "string" || value.length === 0 || value.length > 2_048 || value.trim() !== value) return false;
+  if (!value.startsWith("https://") && !value.startsWith("http://")) return false;
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(value) || value.includes("?") || value.includes("#")) return false;
+  try {
+    const url = new URL(value);
+    return (
+      (url.protocol === "https:" || url.protocol === "http:") &&
+      url.hostname !== "" &&
+      url.username === "" &&
+      url.password === "" &&
+      url.search === "" &&
+      url.hash === ""
+    );
+  } catch {
+    return false;
+  }
+}
+
 export const ENV_ALLOW_INSECURE_HUB = "SUPERLINK_ALLOW_INSECURE_HUB";
 
 export function isSecureHubUrl(url: string, opts: ConfigLocationOptions = {}): boolean {
@@ -60,11 +80,13 @@ export class PeerIdentityStore {
   readonly configDir: string;
   readonly keyPath: string;
   readonly metadataPath: string;
+  readonly hubPinPath: string;
 
   constructor(configDir: string) {
     this.configDir = configDir;
     this.keyPath = join(configDir, "peer.key");
     this.metadataPath = join(configDir, "peer.json");
+    this.hubPinPath = join(configDir, "hub.pin");
   }
 
   hasKey(): boolean {
@@ -101,10 +123,39 @@ export class PeerIdentityStore {
     writeFileSync(this.metadataPath, JSON.stringify(meta, null, 2), { mode: 0o600 });
   }
 
+  loadHubPin(): string | undefined {
+    if (!existsSync(this.hubPinPath)) return undefined;
+    try {
+      const value = readFileSync(this.hubPinPath, "utf8");
+      return isValidHubBaseUrl(value) ? value : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  saveHubPin(url: string): void {
+    if (!isValidHubBaseUrl(url)) throw new Error("invalid Hub URL pin");
+    mkdirSync(this.configDir, { recursive: true, mode: 0o700 });
+    writeFileSync(this.hubPinPath, url, { mode: 0o600 });
+    chmodSync(this.hubPinPath, 0o600);
+  }
+
   clear(): void {
     rmSync(this.keyPath, { force: true });
     rmSync(this.metadataPath, { force: true });
+    rmSync(this.hubPinPath, { force: true });
   }
+}
+
+/** An explicit environment pin takes precedence; otherwise use the local pairing pin. */
+export function hubUrlPinned(
+  store: Pick<PeerIdentityStore, "loadHubPin">,
+  url: string,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  const envPin = env[ENV_HUB_URL];
+  const expected = envPin !== undefined && envPin !== "" ? envPin : store.loadHubPin();
+  return expected !== undefined && expected !== "" && url === expected;
 }
 
 function isMetadata(v: unknown): v is PeerPairingMetadata {

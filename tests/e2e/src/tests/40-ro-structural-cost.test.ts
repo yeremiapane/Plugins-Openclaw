@@ -1,4 +1,4 @@
-// Hub-only black-box coverage for docs/05-TESTING.md's RO-04/RO-05 (no file
+// Hub-only black-box coverage for docs/design/05-TESTING.md's RO-04/RO-05 (no file
 // read / no mutation side channel), the per-peer quota -> 429 mapping
 // (COST-01, M-3 in the plan doc), and secret redaction in Hub process output
 // (OPS-01) -- driven against a real Go Hub binary, real ephemeral Postgres,

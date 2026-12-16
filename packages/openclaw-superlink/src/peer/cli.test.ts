@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { HubClient, type FetchLike } from "../hub-client/client.js";
 import { ENV_ALLOW_INSECURE_HUB, ENV_HUB_URL, PeerIdentityStore } from "./identity.js";
 import { ed25519FromSeed } from "../crypto/keys.js";
+import { fingerprint } from "../crypto/messages.js";
 import type { Envelope } from "../protocol/envelope.js";
 import type { PeerConnection, PeerConnectionConfig } from "./wss-client.js";
 import { ENV_A2A_BASE_URL } from "./a2a-adapter.js";
@@ -131,6 +132,85 @@ test("join without confirmation aborts and does not persist", async () => {
     const code = await runCli(["join", "--token", "t", "--hub", "https://hub"], d);
     assert.equal(code, 1);
     assert.equal(store.hasKey(), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("join <KODE> redeems the bundled invite and saves its Hub pin after approval", async () => {
+  const { store, dir } = tmpStore();
+  try {
+    const pair = ed25519FromSeed(new Uint8Array(32).fill(4));
+    store.saveKeyPair(pair);
+    const hubUrl = "https://hub.example";
+    const code = `sl1.${Buffer.from(JSON.stringify({ v: 1, hub: hubUrl, token: "invite-secret" })).toString("base64url")}`;
+    const seen: { hub?: string; token?: string } = {};
+    const fakeHub = {
+      redeem: async (req: { token: string }) => {
+        seen.token = req.token;
+        return {
+          pairingId: "pair-1",
+          peerId: "peer-1",
+          ownerAFingerprint: "FP-A",
+          peerBFingerprint: fingerprint(pair.publicKey),
+          verificationNonce: "nonce",
+          sas: "123456",
+          inviteId: "invite-1",
+          pairingExpiresAt: "2030-01-01T00:00:00Z",
+          verificationNonceHash: "ab".repeat(32),
+          state: "pending_b_approval" as const,
+        };
+      },
+      approveLocal: async () => ({}),
+    };
+    const { d, out } = deps(store, {
+      makeHub: (url) => { seen.hub = url; return fakeHub as unknown as HubClient; },
+      confirm: () => true,
+    });
+    assert.equal(await runCli(["join", code], d), 0);
+    assert.equal(seen.hub, hubUrl);
+    assert.equal(seen.token, "invite-secret");
+    assert.equal(store.loadHubPin(), hubUrl);
+    assert.equal(out.join("\n").includes("invite-secret"), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("join <KODE> rejects an insecure Hub URL without explicit dev opt-in", async () => {
+  const { store, dir } = tmpStore();
+  try {
+    const code = `sl1.${Buffer.from(JSON.stringify({ v: 1, hub: "http://hub.example", token: "invite" })).toString("base64url")}`;
+    let contacted = false;
+    const { d, err } = deps(store, {
+      makeHub: () => { contacted = true; return {} as HubClient; },
+      env: {},
+    });
+    assert.equal(await runCli(["join", code], d), 2);
+    assert.equal(contacted, false);
+    assert.equal(store.loadHubPin(), undefined);
+    assert.match(err.join("\n"), /https:\/\//);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("join <KODE> refuses a Hub that conflicts with the environment or local pin", async () => {
+  const { store, dir } = tmpStore();
+  try {
+    const pinnedHub = "https://pinned.example";
+    store.saveHubPin(pinnedHub);
+    const code = `sl1.${Buffer.from(JSON.stringify({ v: 1, hub: "https://other.example", token: "invite" })).toString("base64url")}`;
+    let contacted = false;
+    const { d, err } = deps(store, {
+      makeHub: () => { contacted = true; return {} as HubClient; },
+      env: { [ENV_HUB_URL]: "https://environment-pin.example" },
+    });
+    assert.equal(await runCli(["join", code], d), 2);
+    assert.equal(contacted, false);
+    assert.equal(store.loadHubPin(), pinnedHub);
+    assert.match(err.join("\n"), /local pin/);
+    assert.doesNotMatch(err.join("\n"), /pinned\.example|other\.example/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

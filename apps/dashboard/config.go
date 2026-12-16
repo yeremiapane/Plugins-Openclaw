@@ -71,6 +71,14 @@ func loadConfig() (config, error) {
 		Lockout:      15 * time.Minute,
 	}
 	var errs []string
+	if f := getenv("DASH_HUB_TOKEN_FILE", ""); f != "" && c.HubToken == "" {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			errs = append(errs, "DASH_HUB_TOKEN_FILE unreadable")
+		} else {
+			c.HubToken = strings.TrimSpace(string(b))
+		}
+	}
 	dur := func(key string, dst *time.Duration) {
 		if v := getenv(key, ""); v != "" {
 			d, err := time.ParseDuration(v)
@@ -131,6 +139,9 @@ func loadConfig() (config, error) {
 	}
 	if (c.HubCertFile == "") != (c.HubKeyFile == "") {
 		errs = append(errs, "DASH_HUB_CLIENT_CERT_FILE and DASH_HUB_CLIENT_KEY_FILE must be set together")
+	}
+	if c.HubURL != nil && c.HubURL.Scheme == "https" && c.HubCertFile == "" {
+		errs = append(errs, "an https DASH_HUB_URL requires the mTLS client certificate (DASH_HUB_CLIENT_CERT_FILE/KEY_FILE); the bearer alone is not enough")
 	}
 	if len(c.HubToken) < 16 {
 		errs = append(errs, "DASH_HUB_TOKEN (owner bearer) is required")

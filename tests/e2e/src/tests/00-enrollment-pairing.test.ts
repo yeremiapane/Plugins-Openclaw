@@ -1,4 +1,4 @@
-// Hub-only black-box coverage for docs/05-TESTING.md ENR-01..06 and
+// Hub-only black-box coverage for docs/design/05-TESTING.md ENR-01..06 and
 // PAIR-01..08, driven against a real Go Hub binary, real ephemeral Postgres,
 // and the real @openclaw/superlink wire code (no mocks). See tests/e2e/README.md
 // for which parts of each ID require a real native OpenClaw agent or

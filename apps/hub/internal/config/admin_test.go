@@ -11,6 +11,7 @@ func adminCfg(t *testing.T, mut func(*Config)) Config {
 	c.AdminBindAddr = "127.0.0.1:9443"
 	c.AdminTLSCertFile = "cert.pem"
 	c.AdminTLSKeyFile = "key.pem"
+	c.AdminTLSClientCAFile = "ca.pem" // mutual TLS is mandatory
 	c.AdminAllowedCIDRs = []string{"127.0.0.0/8"}
 	c.PublicOwnerRoutes = true // the production default
 	if mut != nil {
@@ -27,20 +28,21 @@ func TestValidateAdmin(t *testing.T) {
 	}{
 		{"disabled is fine", func(c *Config) { c.AdminBindAddr = "" }, ""},
 		{"tls ok", nil, ""},
+		{"tls without client ca refused", func(c *Config) { c.AdminTLSClientCAFile = "" }, "requires mutual TLS"},
 		{"same as public", func(c *Config) { c.AdminBindAddr = c.BindAddr }, "must differ"},
 		{"bad addr", func(c *Config) { c.AdminBindAddr = "nope" }, "host:port"},
 		{"cert without key", func(c *Config) { c.AdminTLSKeyFile = "" }, "set together"},
 		{"plain refused by default", func(c *Config) { c.AdminTLSCertFile, c.AdminTLSKeyFile = "", "" }, "requires TLS"},
-		{"plain loopback dev ok", func(c *Config) { c.AdminTLSCertFile, c.AdminTLSKeyFile, c.AdminAllowPlaintext = "", "", true }, ""},
+		{"plain loopback dev ok", func(c *Config) { c.AdminTLSCertFile, c.AdminTLSKeyFile, c.AdminTLSClientCAFile, c.AdminAllowPlaintext = "", "", "", true }, ""},
 		{"plain non-loopback refused", func(c *Config) {
-			c.AdminTLSCertFile, c.AdminTLSKeyFile, c.AdminAllowPlaintext = "", "", true
+			c.AdminTLSCertFile, c.AdminTLSKeyFile, c.AdminTLSClientCAFile, c.AdminAllowPlaintext = "", "", "", true
 			c.AdminBindAddr = "0.0.0.0:9443"
 		}, "loopback"},
 		{"client ca needs tls", func(c *Config) {
 			c.AdminTLSCertFile, c.AdminTLSKeyFile, c.AdminAllowPlaintext = "", "", true
 			c.AdminTLSClientCAFile = "ca.pem"
 		}, "CLIENT_CA_FILE requires"},
-		{"non-loopback needs mtls", func(c *Config) { c.AdminBindAddr = "0.0.0.0:9443" }, "mutual TLS"},
+		{"non-loopback needs mtls", func(c *Config) { c.AdminBindAddr = "0.0.0.0:9443"; c.AdminTLSClientCAFile = "" }, "mutual TLS"},
 		{"non-loopback with mtls ok", func(c *Config) { c.AdminBindAddr = "0.0.0.0:9443"; c.AdminTLSClientCAFile = "ca.pem" }, ""},
 		{"allow-all cidr refused", func(c *Config) { c.AdminAllowedCIDRs = []string{"0.0.0.0/0"} }, "every address"},
 		{"empty cidrs", func(c *Config) { c.AdminAllowedCIDRs = nil }, "at least one CIDR"},

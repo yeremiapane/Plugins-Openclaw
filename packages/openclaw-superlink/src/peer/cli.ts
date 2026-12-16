@@ -14,13 +14,15 @@ import {
   resolveConfigDir,
   resolveHubBaseUrl,
   isSecureHubUrl,
-  isPinnedHubUrl,
+  isValidHubBaseUrl,
+  hubUrlPinned,
   ENV_ALLOW_INSECURE_HUB,
   ENV_HUB_URL,
   type ConfigLocationOptions,
 } from "./identity.js";
 import { PeerConnection, type PeerConnectionConfig } from "./wss-client.js";
 import { createNativeAdapterDispatcher } from "./dispatch.js";
+import { appendAudit, applyLocalPolicy } from "./local-policy.js";
 import {
   A2aNativeAdapter,
   resolveA2aBaseUrl,
@@ -48,6 +50,7 @@ import {
   ENV_A2A_BEARER,
 } from "./run-config.js";
 import { adoptLegacyEnv } from "../shared/env-compat.js";
+import { decodeInviteCode } from "./invite-code.js";
 
 export interface CliDeps {
   store: PeerIdentityStore;
@@ -88,6 +91,22 @@ export function parseFlags(argv: readonly string[]): Record<string, string> {
   return flags;
 }
 
+function positionalArgs(argv: readonly string[]): string[] {
+  const positional: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === undefined) continue;
+    if (!arg.startsWith("--")) {
+      positional.push(arg);
+      continue;
+    }
+    if (arg.includes("=")) continue;
+    const next = argv[i + 1];
+    if (next !== undefined && !next.startsWith("--")) i++;
+  }
+  return positional;
+}
+
 /** Dispatch a parsed command. Returns a process-style exit code (0 ok). */
 export async function runCli(argv: readonly string[], deps: CliDeps): Promise<number> {
   const [command, ...rest] = argv;
@@ -95,7 +114,7 @@ export async function runCli(argv: readonly string[], deps: CliDeps): Promise<nu
 
   switch (command) {
     case "join":
-      return cmdJoin(flags, deps);
+      return cmdJoin(flags, positionalArgs(rest), deps);
     case "status":
       return cmdStatus(deps);
     case "leave":
@@ -110,16 +129,39 @@ export async function runCli(argv: readonly string[], deps: CliDeps): Promise<nu
   }
 }
 
-async function cmdJoin(flags: Record<string, string>, deps: CliDeps): Promise<number> {
-  const token = flags["token"];
-  const hubBaseUrl = flags["hub"];
+async function cmdJoin(flags: Record<string, string>, positional: string[], deps: CliDeps): Promise<number> {
+  const env = deps.env ?? process.env;
+  const code = flags["code"] || positional[0];
+  let token = flags["token"];
+  let hubBaseUrl = flags["hub"];
+  if (code !== undefined) {
+    if ((flags["code"] !== undefined ? positional.length > 0 : positional.length > 1) || flags["token"] !== undefined || flags["hub"] !== undefined) {
+      deps.err("join accepts either <KODE> / --code <KODE> or --token <token> --hub <url>");
+      return 2;
+    }
+    try {
+      const invite = decodeInviteCode(code);
+      token = invite.token;
+      hubBaseUrl = invite.hub;
+    } catch {
+      deps.err("join requires a valid SuperLink invite code");
+      return 2;
+    }
+  }
   if (!token || !hubBaseUrl) {
-    deps.err("join requires --token <token> --hub <url>");
+    deps.err("join requires <KODE> or --token <token> --hub <url>");
     return 2;
   }
-  const env = deps.env ?? process.env;
+  if (!isValidHubBaseUrl(hubBaseUrl)) {
+    deps.err("join requires a valid Hub URL");
+    return 2;
+  }
   if (!isSecureHubUrl(hubBaseUrl, { env })) {
-    deps.err(`join requires an https:// --hub URL (set ${ENV_ALLOW_INSECURE_HUB}=1 for insecure dev mode)`);
+    deps.err(`join requires an https:// Hub URL (set ${ENV_ALLOW_INSECURE_HUB}=1 for insecure dev mode)`);
+    return 2;
+  }
+  if (((env[ENV_HUB_URL] ?? "") !== "" || deps.store.loadHubPin() !== undefined) && !hubUrlPinned(deps.store, hubBaseUrl, env)) {
+    deps.err("join Hub URL does not match this peer's local pin");
     return 2;
   }
   try {
@@ -131,7 +173,11 @@ async function cmdJoin(flags: Record<string, string>, deps: CliDeps): Promise<nu
       deps.out("join aborted: verification not confirmed");
       return 1;
     }
+    deps.store.saveHubPin(hubBaseUrl);
     deps.out(`joined: peerId=${res.peerId} pairingId=${res.pairingId} state=${res.state}`);
+    if (!resolveA2aBaseUrl({ env }) || !resolveA2aBearer({ env })) {
+      deps.out(`next: configure ${ENV_A2A_BASE_URL} and ${ENV_A2A_BEARER} locally to enable the agent connector`);
+    }
     return 0;
   } catch (e) {
     deps.err(`join failed: ${e instanceof Error ? e.message : "unknown error"}`);
@@ -271,8 +317,11 @@ async function cmdRun(flags: Record<string, string>, deps: CliDeps): Promise<num
   const onInbound = createNativeAdapterDispatcher({
     adapter,
     envelope: { now: Date.now, newMessageId: randomUUID },
-    onDispatchError: (err) =>
-      deps.err(`dispatch error: ${err instanceof Error ? err.message : "unknown error"}`),
+    onDispatchError: (err, inbound) => {
+      appendAudit(deps.store.configDir, { event: String(inbound.type), ok: false, ...(inbound.conversationId ? { conversationId: inbound.conversationId } : {}) });
+      deps.err(`dispatch error: ${err instanceof Error ? err.message : "unknown error"}`);
+    },
+    onDispatched: (_out, inbound) => appendAudit(deps.store.configDir, { event: String(inbound.type), ok: true, ...(inbound.conversationId ? { conversationId: inbound.conversationId } : {}) }),
   });
 
   // Persisted URLs require HTTPS and an operator pin.
@@ -283,9 +332,9 @@ async function cmdRun(flags: Record<string, string>, deps: CliDeps): Promise<num
     );
     return 1;
   }
-  if (!isPinnedHubUrl(meta.hubBaseUrl, { env })) {
+  if (!hubUrlPinned(deps.store, meta.hubBaseUrl, env)) {
     deps.err(
-      `run: ${ENV_HUB_URL} is required and must exactly match the persisted Hub URL ` +
+      `run: local hub.pin or ${ENV_HUB_URL} must exactly match the persisted Hub URL ` +
         `(unset or mismatched); refusing to connect`,
     );
     return 1;
@@ -438,6 +487,7 @@ export async function main(argv: readonly string[], loc: ConfigLocationOptions =
     return 2;
   }
   const store = new PeerIdentityStore(resolveConfigDir(loc));
+  applyLocalPolicy(process.env, store.configDir); // the machine owner's local switches (see local-policy.ts)
   const out = (line: string): void => {
     process.stdout.write(`${line}\n`);
   };

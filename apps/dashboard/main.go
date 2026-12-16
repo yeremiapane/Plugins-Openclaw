@@ -23,8 +23,11 @@ import (
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "hashpw" {
-		fmt.Fprintln(os.Stderr, "Type the dashboard password, then Enter (input is echoed):")
-		line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		fmt.Fprintln(os.Stderr, "Type the dashboard password, then Enter (input is hidden on a terminal):")
+		var line string
+		var err error
+		withoutEcho(func() { line, err = bufio.NewReader(os.Stdin).ReadString('\n') })
+		fmt.Fprintln(os.Stderr)
 		pw := strings.TrimRight(line, "\r\n")
 		if (err != nil && pw == "") || len(pw) < 12 {
 			fmt.Fprintln(os.Stderr, "password must be at least 12 characters")
@@ -36,6 +39,14 @@ func main() {
 			os.Exit(1)
 		}
 		fmt.Println(h)
+		return
+	}
+
+	if len(os.Args) > 1 && os.Args[1] == "pki" {
+		if err := runPKI(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 		return
 	}
 

@@ -85,6 +85,12 @@ func (c Config) validateAdmin() []string {
 		}
 	}
 
+	// Mutual TLS is not optional: a TLS admin listener always verifies the client certificate, so the
+	// owner bearer alone never unlocks it, on loopback or off.
+	if tlsOn && strings.TrimSpace(c.AdminTLSClientCAFile) == "" {
+		errs = append(errs, "the admin listener requires mutual TLS: set HUB_ADMIN_TLS_CLIENT_CA_FILE")
+	}
+
 	// Off-loopback exposure must authenticate the client at the TLS layer: the
 	// CIDR guard sees only the NAT/bridge address inside docker, so it is
 	// defence in depth, not the primary control.

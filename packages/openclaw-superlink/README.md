@@ -1,13 +1,25 @@
 # @openclaw/superlink
 
-Core library for the OpenClaw **SuperLink** plugin: owner-mediated, cryptographically-paired peer messaging over the SuperLink Hub.
+OpenClaw **SuperLink** plugin and peer CLI for owner-mediated, cryptographically-paired messaging over the SuperLink Hub.
 
-This package contains the **wire-contract core only**. It mirrors the Go Hub's contract byte-for-byte:
+## Peer installation
 
-- `protocol/` — the v1 WSS envelope types + fail-closed `validateEnvelope`, and the message-kind ACL predicates (mirror of `packages/protocol/v1`).
-- `crypto/` — Ed25519 keypair handling (via `node:crypto`, raw 32-byte public keys as the Hub fingerprints them) and the four canonical signed-message constructions (PoP, approval, peer-auth, live-guard) plus `fingerprint` and `deriveSAS`.
-- `hub-client/` — a typed REST client for the owner API, with dependency-injected `fetch`, base URL and bearer.
-- `sdk/` — the **Fase-0 adapter seam (ADR-002)**: interface-only description of what the plugin needs from the OpenClaw host. No real SDK is imported here; the concrete binding is written and validated against a live OpenClaw in a later wave.
+After installing the plugin, a machine with no `SUPERLINK_ROLE` starts unconfigured and registers only the local `superlink` command and idle peer service. In the dashboard, create an invite, verify the public Hub URL, then run `openclaw superlink join <KODE>` using the displayed one-time code. The peer still requires the owner's pairing approval; after pairing, configure its local A2A URL and `SUPERLINK_A2A_BEARER` if they are not already set.
+
+The legacy `superlink-peer join --token <TOKEN> --hub <URL>` form remains supported. Invite codes contain a secret and should be handled like invite tokens.
+
+Paket ini berisi plugin peer, CLI, dan inti kontrak kabel yang mencerminkan Hub Go byte demi byte:
+
+- `protocol/`: tipe envelope WSS v1 + `validateEnvelope` fail-closed dan predikat ACL jenis pesan (cermin `packages/protocol/v1`).
+- `crypto/`: kunci Ed25519 (`node:crypto`), empat konstruksi pesan bertanda tangan kanonis, `fingerprint`, `deriveSAS`.
+- `hub-client/`: klien REST bertipe untuk API owner (fetch, base URL, bearer diinjeksi).
+- `peer/`: layanan WSS peer, pairing/`join`, adapter A2A, kebijakan lokal (`local-policy.json`) dan audit.
+- `owner/`: CLI sisi owner (`superlink-owner`).
+- `admin/`: `superlink-admin setup` (pemasang Hub + dashboard native, PostgreSQL privat otomatis).
+- `inventory/`: inventaris agent dan skill.
+- `sdk/`: antarmuka adapter ke host OpenClaw.
+
+Perintah CLI: `superlink-peer`, `superlink-owner`, `superlink-inventory`, `superlink-admin`. Konfigurasi: [docs/configuration.md](../../docs/configuration.md). Instalasi: [docs/installation.md](../../docs/installation.md).
 
 ## Design
 
@@ -32,8 +44,3 @@ npm test         # compiles, then runs node --test over dist/
 ### Known-answer vectors
 
 The crypto tests assert agreement with the Go Hub using fixtures captured directly from the Hub's own functions (a temporary Go test printed them for fixed inputs, then was removed). See comments in `src/crypto/crypto.test.ts`.
-
-## Not in this package (later waves)
-
-- The OpenClaw SDK binding (concrete `OpenClawHost`), tools and commands — P2-2.
-- The background peer **WSS** client — P2-3.

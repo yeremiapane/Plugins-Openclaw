@@ -39,6 +39,7 @@ export const PLUGIN_ID = "openclaw-superlink";
 export const ENV_ROLE = "SUPERLINK_ROLE";
 
 export type SuperlinkRole = "owner" | "peer";
+export type SuperlinkMode = SuperlinkRole | "unconfigured";
 
 type Env = Record<string, string | undefined>;
 
@@ -51,6 +52,40 @@ export function resolveSuperlinkRole(env: Env = process.env): SuperlinkRole {
     throw new Error(`superlink: invalid ${ENV_ROLE} value (expected exactly "owner" or "peer")`);
   }
   return raw;
+}
+
+export function resolveSuperlinkMode(
+  env: Env,
+  store: Pick<PeerIdentityStore, "hasKey" | "loadMetadata">,
+): SuperlinkMode {
+  const raw = env[ENV_ROLE];
+  if (raw === "owner" || raw === "peer") return raw;
+  if (raw !== undefined && raw !== "") {
+    throw new Error(`superlink: invalid ${ENV_ROLE} value (expected exactly "owner" or "peer")`);
+  }
+  return store.hasKey() && store.loadMetadata() !== null ? "peer" : "unconfigured";
+}
+
+/** Map the public, non-secret plugin settings to the existing runtime environment contract. */
+export function resolvePluginEnvironment(pluginConfig: unknown, sourceEnv: Env = process.env): Env {
+  const env = adoptLegacyEnv({ ...sourceEnv });
+  if (typeof pluginConfig !== "object" || pluginConfig === null || Array.isArray(pluginConfig)) return env;
+  const config = pluginConfig as Record<string, unknown>;
+  const role = env[ENV_ROLE] || (config["role"] === "owner" || config["role"] === "peer" ? config["role"] : undefined);
+  const set = (key: string, value: unknown): void => {
+    if (env[key] !== undefined && env[key] !== "") return;
+    if (typeof value === "string" && value !== "") env[key] = value;
+    if (typeof value === "boolean") env[key] = value ? "1" : "0";
+  };
+  set(ENV_ROLE, config["role"]);
+  set("SUPERLINK_A2A_URL", config["a2aUrl"]);
+  set("SUPERLINK_RUNTIME", config["runtime"]);
+  set("SUPERLINK_WORKSPACE_ROOT", config["workspaceRoot"]);
+  set("SUPERLINK_SKILL_WRITE", config["skillWrite"]);
+  set("SUPERLINK_AGENT_ADMIN", config["agentAdmin"]);
+  set(role === "owner" ? "SUPERLINK_HUB_URL" : "SUPERLINK_PEER_HUB_URL", config["hubUrl"]);
+  set(role === "owner" ? "SUPERLINK_CONFIG_DIR" : "SUPERLINK_PEER_CONFIG_DIR", config["configDir"]);
+  return env;
 }
 
 function defaultConfigDir(): string {
@@ -94,7 +129,7 @@ class HostHubAttachmentUploader implements PeerAttachmentUploader {
   }
 }
 
-export function wirePeer(host: OpenClawHost, env: Env, runtime?: PeerRuntime): PeerRuntime {
+export function wirePeer(host: OpenClawHost, env: Env, runtime?: PeerRuntime, registerAttachment = true): PeerRuntime {
   const configDir = resolveConfigDir({ env });
   // Inside OpenClaw the peer runtime is this gateway. A copy keeps the caller's env unchanged.
   const peerEnv: Env = adoptLegacyEnv({ ...env });
@@ -105,7 +140,7 @@ export function wirePeer(host: OpenClawHost, env: Env, runtime?: PeerRuntime): P
   host.services.registerService(peer);
   host.commands.registerCommand({
     name: PEER_COMMAND_NAME,
-    description: "SuperLink peer: join a pairing, show status, or leave (join|status|leave)",
+    description: "SuperLink peer: join a pairing with an invite code, show status, or leave",
     handler: async (argv) => {
       const code = await peer.runCommand(argv);
       if (code !== 0) process.exitCode = code;
@@ -113,7 +148,7 @@ export function wirePeer(host: OpenClawHost, env: Env, runtime?: PeerRuntime): P
   });
 
   const workspaceRoot = resolveWorkspaceRoot({ env });
-  if (workspaceRoot !== undefined) {
+  if (registerAttachment && workspaceRoot !== undefined) {
     const identityStore = new PeerIdentityStore(configDir);
     const workspaceRoots = [workspaceRoot, ...resolveAttachExtraRoots({ env })];
     registerAttachTool(host, {
@@ -143,10 +178,11 @@ function coachAgentsMd(section: Parameters<typeof ensureAgentsMdSection>[0], env
   }
 }
 
-export function activate(host: OpenClawHost, env: Env = process.env): SuperlinkRole {
+export function activate(host: OpenClawHost, env: Env = process.env): SuperlinkMode {
   adoptLegacyEnv(env);
-  const role = resolveSuperlinkRole(env);
-  if (role === "owner") {
+  const store = new PeerIdentityStore(resolveConfigDir({ env }));
+  const mode = resolveSuperlinkMode(env, store);
+  if (mode === "owner") {
     const { conversations, commands, wssConfig, skillHub } = wireOwner(env);
     const ownerReporter = new OwnerAgentReporter({ hub: ownerHub(env), ...((env["SUPERLINK_CONFIG_FILE"] ?? env["OPENCLAW_CONFIG_PATH"]) ? { configFile: (env["SUPERLINK_CONFIG_FILE"] ?? env["OPENCLAW_CONFIG_PATH"])! } : {}), log: (l) => console.warn(`superlink: ${l}`) });
     host.services.registerService(ownerReporter);
@@ -170,16 +206,16 @@ export function activate(host: OpenClawHost, env: Env = process.env): SuperlinkR
     coachAgentsMd(OWNER_AGENTS_MD_SECTION, env);
     coachAgentsMd(OWNER_ASK_AGENTS_MD_SECTION, env);
   } else {
-    wirePeer(host, env);
-    coachAgentsMd(PEER_AGENTS_MD_SECTION, env);
+    wirePeer(host, env, undefined, mode === "peer");
+    if (mode === "peer") coachAgentsMd(PEER_AGENTS_MD_SECTION, env);
   }
-  return role;
+  return mode;
 }
 
 const pluginEntry: OpenClawPluginEntry = {
   id: PLUGIN_ID,
   register(api: OpenClawPluginApi): void {
-    activate(createOpenClawHost(api));
+    activate(createOpenClawHost(api), resolvePluginEnvironment(api.pluginConfig));
   },
 };
 

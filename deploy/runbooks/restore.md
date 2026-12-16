@@ -7,7 +7,7 @@ backup, and recovering deliveries that are stuck `in_flight` or quarantined.
 
 **Known gap: no backup automation exists in this repo.** There is no backup
 script, no cron, no encryption step anywhere under `deploy/` or `apps/hub/`.
-`docs/06-DEPLOYMENTS.md` §11 calls for "encrypted dump/physical PostgreSQL
+`docs/design/06-DEPLOYMENTS.md` §11 calls for "encrypted dump/physical PostgreSQL
 backup + tested restore," but that is a planning document, not something
 implemented yet. The procedure below is the plain `pg_dump`/`pg_restore`
 baseline against the compose Postgres volume — treat it as the floor, not a

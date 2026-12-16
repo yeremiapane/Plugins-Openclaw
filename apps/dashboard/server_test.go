@@ -240,6 +240,7 @@ func TestConfigValidation(t *testing.T) {
 	hash, _ := hashPassword("correct-horse-battery")
 	base := map[string]string{
 		"DASH_HUB_URL": "https://hub:9443", "DASH_HUB_TOKEN": testToken, "DASH_PASSWORD_HASH": hash,
+		"DASH_HUB_CLIENT_CERT_FILE": "c.pem", "DASH_HUB_CLIENT_KEY_FILE": "c.key",
 	}
 	cases := []struct {
 		name string
@@ -247,6 +248,7 @@ func TestConfigValidation(t *testing.T) {
 		want string
 	}{
 		{"ok", nil, ""},
+		{"https hub without client cert", map[string]string{"DASH_HUB_CLIENT_CERT_FILE": "", "DASH_HUB_CLIENT_KEY_FILE": ""}, "mTLS client certificate"},
 		{"plain hub non-loopback", map[string]string{"DASH_HUB_URL": "http://hub:9443"}, "https"},
 		{"plain hub loopback ok", map[string]string{"DASH_HUB_URL": "http://127.0.0.1:9443"}, ""},
 		{"no token", map[string]string{"DASH_HUB_TOKEN": "short"}, "DASH_HUB_TOKEN"},
@@ -257,7 +259,7 @@ func TestConfigValidation(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, k := range []string{"DASH_HUB_URL", "DASH_HUB_TOKEN", "DASH_PASSWORD_HASH", "DASH_BIND_ADDR", "DASH_ALLOWED_HOSTS", "DASH_TLS_CERT_FILE", "DASH_TLS_KEY_FILE"} {
+			for _, k := range []string{"DASH_HUB_URL", "DASH_HUB_TOKEN", "DASH_PASSWORD_HASH", "DASH_BIND_ADDR", "DASH_ALLOWED_HOSTS", "DASH_TLS_CERT_FILE", "DASH_TLS_KEY_FILE", "DASH_HUB_CLIENT_CERT_FILE", "DASH_HUB_CLIENT_KEY_FILE"} {
 				t.Setenv(k, "")
 			}
 			for k, v := range base {

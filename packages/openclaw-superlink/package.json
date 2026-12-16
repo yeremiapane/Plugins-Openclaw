@@ -12,7 +12,8 @@
   "bin": {
     "superlink-peer": "dist/peer/cli.js",
     "superlink-owner": "dist/owner/cli.js",
-    "superlink-inventory": "dist/inventory/cli.js"
+    "superlink-inventory": "dist/inventory/cli.js",
+    "superlink-admin": "dist/admin/cli.js"
   },
   "files": [
     "dist",
@@ -23,7 +24,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "tsc",
+    "build": "node scripts/sync-manifest-version.mjs && tsc",
     "typecheck": "tsc --noEmit",
     "prepack": "npm run build",
     "test": "tsc && node --test \"dist/**/*.test.js\""

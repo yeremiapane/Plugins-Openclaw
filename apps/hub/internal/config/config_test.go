@@ -75,7 +75,7 @@ func TestLoadDegradedModeAppliesDefaultsAndSkipsOwnerChecks(t *testing.T) {
 	if !c.DegradedMode() {
 		t.Fatalf("expected degraded mode with no DATABASE_URL")
 	}
-	if c.BindAddr != "0.0.0.0:8080" {
+	if c.BindAddr != "127.0.0.1:8080" {
 		t.Fatalf("BindAddr default = %q", c.BindAddr)
 	}
 	if c.PublicURL != "http://localhost:8080" {

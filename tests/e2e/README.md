@@ -1,6 +1,6 @@
 # SuperLink E2E harness
 
-Hub-only black-box coverage of `docs/05-TESTING.md`'s P0 (and v0.2 P0) test
+Hub-only black-box coverage of `docs/design/05-TESTING.md`'s P0 (and v0.2 P0) test
 matrix. Every test here runs against:
 
 - a **real** `apps/hub/cmd/superlink-hub` Go binary (built fresh by
@@ -183,5 +183,5 @@ backs the same real-world concern up from underneath. Treat these as
 genuinely useful coverage of the Hub's own fail-closed design, not as a
 substitute for testing the actual agent behavior the P0 matrix describes —
 that still requires `Local E2E` / `Staging ngrok` runs against real native
-OpenClaw instances (see `docs/05-TESTING.md` §1), which this package does not
+OpenClaw instances (see `docs/design/05-TESTING.md` §1), which this package does not
 attempt to automate.

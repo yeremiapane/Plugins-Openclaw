@@ -13,6 +13,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Version consistency
+        run: bash scripts/check-version.sh "$GITHUB_REF_NAME"
+      - name: Release notes from CHANGELOG
+        run: bash scripts/release-notes.sh "${GITHUB_REF_NAME#v}" > release-notes.md
       - uses: actions/setup-go@v5
         with:
           go-version: "1.26"
@@ -47,7 +51,8 @@ jobs:
             mkdir -p "$d"
             (cd apps/hub && GOOS=$os GOARCH=$arch go build -trimpath -ldflags="-s -w" -o "../../$d/superlink-hub$ext" ./cmd/superlink-hub)
             (cd apps/dashboard && GOOS=$os GOARCH=$arch go build -trimpath -ldflags="-s -w" -o "../../$d/superlink-dashboard$ext" .)
-            cp LICENSE INSTALL.md "$d/"
+            (cd apps/peerconsole && GOOS=$os GOARCH=$arch go build -trimpath -ldflags="-s -w" -o "../../$d/superlink-peerconsole$ext" .)
+            cp LICENSE CHANGELOG.md "$d/" && cp docs/installation.md "$d/INSTALL.md"
             if [ "$os" = windows ]; then (cd out && zip -qr "$(basename "$d").zip" "$(basename "$d")"); else tar -C out -czf "$d.tar.gz" "$(basename "$d")"; fi
             rm -rf "$d"
           done
@@ -58,4 +63,4 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" out/* --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" out/* --title "$GITHUB_REF_NAME" --notes-file release-notes.md

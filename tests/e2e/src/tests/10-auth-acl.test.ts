@@ -1,4 +1,4 @@
-// Hub-only black-box coverage for docs/05-TESTING.md AUT-02..06, driven
+// Hub-only black-box coverage for docs/design/05-TESTING.md AUT-02..06, driven
 // against a real Go Hub binary, real ephemeral Postgres, and the real
 // @openclaw/superlink wire code (no mocks). AUT-01, AUT-07, and the "closed"
 // sub-case of AUT-05 are out of this harness's reach -- see tests/e2e/README.md

@@ -83,7 +83,7 @@ type Peer struct {
 	CreatedAt    time.Time  `json:"createdAt"`
 }
 
-// Pairing is the mutual two-party enrollment record (docs/02 section 12).
+// Pairing is the mutual two-party enrollment record (docs/design/02 section 12).
 // It binds a specific invite, owner and proposed peer so approvals cannot be
 // replayed onto a different owner/peer (confused-deputy protection).
 type Pairing struct {
@@ -105,7 +105,7 @@ type Pairing struct {
 }
 
 // PairingApproval is an immutable, signed consent from one operator. It is
-// keyed to the pairing (not just the invite) per docs/02 section 12.
+// keyed to the pairing (not just the invite) per docs/design/02 section 12.
 type PairingApproval struct {
 	ID                   string    `json:"id"`
 	PairingID            string    `json:"pairingId"`

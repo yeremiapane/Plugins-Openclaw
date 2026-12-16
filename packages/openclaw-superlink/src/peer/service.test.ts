@@ -32,6 +32,7 @@ class FakeStore {
   readonly configDir: string;
   meta: PeerPairingMetadata | null = null;
   keyPair: Ed25519KeyPair | null = null;
+  hubPin: string | undefined;
   loadThrows = false;
   constructor(configDir = "/nonexistent/superlink-test") {
     this.configDir = configDir;
@@ -45,6 +46,9 @@ class FakeStore {
   }
   loadMetadata(): PeerPairingMetadata | null {
     return this.meta;
+  }
+  loadHubPin(): string | undefined {
+    return this.hubPin;
   }
   clear(): void {
     this.meta = null;
@@ -364,7 +368,7 @@ test("runCommand rejects `run` and unknown/missing subcommands with usage (no bl
     const { runtime, err } = setup();
     const code = await runtime.runCommand(argv);
     assert.equal(code, 2);
-    assert.match(err.join("\n"), /usage: openclaw superlink <join\|status\|leave>/);
+    assert.match(err.join("\n"), /usage: openclaw superlink join <KODE> \| status \| leave/);
   }
 });
 
@@ -381,6 +385,30 @@ test("paired + A2A env fine but SUPERLINK_PEER_HUB_URL unset: refuses to connect
   assert.match(err[0]!, new RegExp(ENV_HUB_URL));
   assert.doesNotMatch(err[0]!, /not paired/);
   assert.doesNotMatch(allLogs(out, err), new RegExp(META.hubBaseUrl.replace(/\./g, "\.")));
+});
+
+test("paired peer connects using hub.pin when the Hub environment pin is unset", async () => {
+  const { runtime, store, conns, err } = setup({ env: A2A_ONLY });
+  store.pair();
+  store.hubPin = HUB_URL;
+  await runtime.start();
+  assert.equal(conns.length, 1);
+  assert.equal(conns[0]!.cfg.hubBaseUrl, HUB_URL);
+  assert.equal(runtime.connected, true);
+  assert.equal(err.length, 0);
+});
+
+test("a mismatched environment pin rejects even when hub.pin matches persisted pairing", async () => {
+  const planted = "https://attacker.example";
+  const { runtime, store, conns, err } = setup({ env: { ...A2A_ONLY, [ENV_HUB_URL]: planted } });
+  store.pair();
+  store.hubPin = HUB_URL;
+  await runtime.start();
+  assert.equal(conns.length, 0);
+  assert.equal(runtime.connected, false);
+  assert.equal(err.length, 1);
+  assert.match(err[0]!, new RegExp(ENV_HUB_URL));
+  assert.doesNotMatch(err.join("\n"), /attacker\.example/);
 });
 
 test("pinned SUPERLINK_PEER_HUB_URL differs from persisted hubBaseUrl: refuses, never echoes the persisted URL", async () => {

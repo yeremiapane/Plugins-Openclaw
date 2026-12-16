@@ -72,11 +72,11 @@ export function verify(
 }
 
 // NTFS ignores POSIX modes, so restrict ACLs with best-effort icacls.
-function hardenWindowsAcl(path: string, rights: "F" | "RW"): void {
+function hardenWindowsAcl(path: string, rights: "F" | "RW", container = false): void {
   if (process.platform !== "win32") return;
   try {
     const user = userInfo().username;
-    execFileSync("icacls", [path, "/inheritance:r", "/grant:r", `${user}:(${rights})`], {
+    execFileSync("icacls", [path, "/inheritance:r", "/grant:r", `${user}:${container ? "(OI)(CI)" : ""}(${rights})`], {
       stdio: "ignore",
     });
   } catch {
@@ -87,7 +87,7 @@ export function savePrivateKey(path: string, privateKey: KeyObject): void {
   const der = privateKey.export({ type: "pkcs8", format: "der" });
   const dir = dirname(path);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  hardenWindowsAcl(dir, "F");
+  hardenWindowsAcl(dir, "F", true); // inheritable, or files created later in the dir would have no access
   writeFileSync(path, der, { mode: 0o600 });
   hardenWindowsAcl(path, "RW");
 }

@@ -13,6 +13,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  version:
+    name: Version & docs consistency
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/check-version.sh
+      - name: Relative links in Markdown
+        run: bash scripts/check-links.sh
+
   go:
     name: Go (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -33,19 +42,19 @@ jobs:
       - name: vet
         shell: bash
         run: |
-          for m in apps/hub apps/dashboard packages/protocol; do
+          for m in apps/hub apps/dashboard apps/peerconsole packages/protocol; do
             (cd "$m" && go vet ./...)
           done
       - name: build
         shell: bash
         run: |
-          for m in apps/hub apps/dashboard packages/protocol; do
+          for m in apps/hub apps/dashboard apps/peerconsole packages/protocol; do
             (cd "$m" && go build ./...)
           done
       - name: test
         shell: bash
         run: |
-          for m in apps/hub apps/dashboard packages/protocol; do
+          for m in apps/hub apps/dashboard apps/peerconsole packages/protocol; do
             (cd "$m" && go test -count=1 ./...)
           done
 
@@ -83,7 +92,7 @@ jobs:
         with:
           go-version: "1.26"
       - run: |
-          for m in apps/hub apps/dashboard packages/protocol; do
+          for m in apps/hub apps/dashboard apps/peerconsole packages/protocol; do
             (cd "$m" && go test -race -count=1 ./...)
           done
 
