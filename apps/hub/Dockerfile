@@ -2,7 +2,7 @@
 # Static, non-root Hub image built with the sibling protocol module.
 
 # --- build stage ---
-FROM golang:1.26.12-alpine AS build
+FROM golang:1.27.5-alpine AS build
 WORKDIR /src
 
 # Preserve the relative replace path between modules.
