@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Static, non-root dashboard BFF. The React UI is compiled first, then embedded.
 
-FROM node:22-alpine AS ui
+FROM node:26-alpine AS ui
 WORKDIR /ui
 COPY apps/dashboard/ui/package.json apps/dashboard/ui/package-lock.json ./
 RUN npm ci
