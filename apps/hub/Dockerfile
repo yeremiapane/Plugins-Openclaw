@@ -16,7 +16,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" \
     -o /out/superlink-hub ./cmd/superlink-hub
 
 # --- runtime stage ---
-FROM alpine:3.23
+FROM alpine:3.25
 RUN apk add --no-cache ca-certificates su-exec \
     && addgroup -S superlink && adduser -S -G superlink superlink
 # Writable attachment mount for the unprivileged runtime user.
