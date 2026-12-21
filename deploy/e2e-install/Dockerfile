@@ -12,7 +12,7 @@ COPY apps/dashboard/ui/index.html apps/dashboard/ui/vite.config.js ./
 COPY apps/dashboard/ui/src ./src
 RUN npm run build
 
-FROM golang:1.26.12-alpine AS go
+FROM golang:1.27.5-alpine AS go
 WORKDIR /src
 COPY apps/hub/ ./apps/hub/
 COPY apps/dashboard/ ./apps/dashboard/
