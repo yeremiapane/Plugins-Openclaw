@@ -9,7 +9,7 @@ COPY apps/dashboard/ui/index.html apps/dashboard/ui/vite.config.js ./
 COPY apps/dashboard/ui/src ./src
 RUN npm run build
 
-FROM golang:1.26.12-alpine AS build
+FROM golang:1.27.5-alpine AS build
 WORKDIR /src
 COPY apps/dashboard/ ./apps/dashboard/
 # go.mod replaces the protocol module with this folder (shared skill-source rules).
