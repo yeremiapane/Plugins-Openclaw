@@ -29,6 +29,11 @@ const minGuardNonceLen = 16
 // stamped slightly in the future is not spuriously rejected.
 const maxGuardClockSkew = 30 * time.Second
 
+// maxLiveGuardNonceTTL is the longest freshness window the admin policy allows.
+// A spent nonce is kept at least this long, even when the current window is
+// shorter, so raising the TTL later cannot make that proof usable again.
+const maxLiveGuardNonceTTL = 10 * time.Minute
+
 // GuardProof carries raw-base64url nonce/signature and a Unix timestamp.
 type GuardProof struct {
 	Nonce     string `json:"nonce"`
@@ -166,9 +171,14 @@ func (g *LiveGuard) VerifyLiveGuard(ctx context.Context, ownerID, guardToken str
 		return false
 	}
 
-	// Spend only valid proofs, scoped by owner and action.
+	// Spend only valid proofs, scoped by owner and action. The record outlives
+	// the current window so a later increase cannot revive this nonce.
 	key := ownerID + "|" + binding.Action + "|" + hex.EncodeToString(nonce)
-	consumed, err := g.nonces.ConsumeGuardNonce(ctx, key, now, issued.Add(g.freshness()))
+	hold := g.freshness()
+	if hold < maxLiveGuardNonceTTL {
+		hold = maxLiveGuardNonceTTL
+	}
+	consumed, err := g.nonces.ConsumeGuardNonce(ctx, key, now, issued.Add(hold))
 	if err != nil || !consumed {
 		metrics.AuthLiveGuardFailuresTotal.WithLabelValues(metrics.ReasonGuardReplayedNonce).Inc()
 		return false

@@ -4,22 +4,22 @@ OpenClaw **SuperLink** plugin and peer CLI for owner-mediated, cryptographically
 
 ## Peer installation
 
-After installing the plugin, a machine with no `SUPERLINK_ROLE` starts unconfigured and registers only the local `superlink` command and idle peer service. In the dashboard, create an invite, verify the public Hub URL, then run `openclaw superlink join <KODE>` using the displayed one-time code. The peer still requires the owner's pairing approval; after pairing, configure its local A2A URL and `SUPERLINK_A2A_BEARER` if they are not already set.
+After installing the plugin, a machine with no `SUPERLINK_ROLE` starts unconfigured and registers only the local `superlink` command and idle peer service. In the dashboard, create an invite, verify the public Hub URL, then run `openclaw superlink join <CODE>` using the displayed one-time code. The peer still requires the owner's pairing approval; after pairing, configure its local A2A URL and `SUPERLINK_A2A_BEARER` if they are not already set.
 
 The legacy `superlink-peer join --token <TOKEN> --hub <URL>` form remains supported. Invite codes contain a secret and should be handled like invite tokens.
 
-Paket ini berisi plugin peer, CLI, dan inti kontrak kabel yang mencerminkan Hub Go byte demi byte:
+This package contains the peer plugin, the CLIs, and the wire-contract core that mirrors the Go Hub byte for byte:
 
-- `protocol/`: tipe envelope WSS v1 + `validateEnvelope` fail-closed dan predikat ACL jenis pesan (cermin `packages/protocol/v1`).
-- `crypto/`: kunci Ed25519 (`node:crypto`), empat konstruksi pesan bertanda tangan kanonis, `fingerprint`, `deriveSAS`.
-- `hub-client/`: klien REST bertipe untuk API owner (fetch, base URL, bearer diinjeksi).
-- `peer/`: layanan WSS peer, pairing/`join`, adapter A2A, kebijakan lokal (`local-policy.json`) dan audit.
-- `owner/`: CLI sisi owner (`superlink-owner`).
-- `admin/`: `superlink-admin setup` (pemasang Hub + dashboard native, PostgreSQL privat otomatis).
-- `inventory/`: inventaris agent dan skill.
-- `sdk/`: antarmuka adapter ke host OpenClaw.
+- `protocol/`: WSS v1 envelope types + a fail-closed `validateEnvelope` and the message-kind ACL predicates (mirrors `packages/protocol/v1`).
+- `crypto/`: Ed25519 keys (`node:crypto`), the four canonical signed-message constructions, `fingerprint`, `deriveSAS`.
+- `hub-client/`: a typed REST client for the owner API (fetch, base URL, and bearer are injected).
+- `peer/`: the peer WSS service, pairing/`join`, the A2A adapter, the local policy (`local-policy.json`) and audit.
+- `owner/`: the owner-side CLI (`superlink-owner`).
+- `admin/`: `superlink-admin setup` (native Hub + dashboard installer, automatic private PostgreSQL).
+- `inventory/`: the agent and skill inventory.
+- `sdk/`: the adapter interface to the OpenClaw host.
 
-Perintah CLI: `superlink-peer`, `superlink-owner`, `superlink-inventory`, `superlink-admin`. Konfigurasi: [docs/configuration.md](../../docs/configuration.md). Instalasi: [docs/installation.md](../../docs/installation.md).
+CLIs: `superlink-peer`, `superlink-owner`, `superlink-inventory`, `superlink-admin` (all commands: [docs/commands.md](../../docs/commands.md)). Configuration: [docs/configuration.md](../../docs/configuration.md). Installation: [docs/installation.md](../../docs/installation.md).
 
 ## Design
 

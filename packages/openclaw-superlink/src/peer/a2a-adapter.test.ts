@@ -758,3 +758,56 @@ test("an RPC error returned by a GetTask poll surfaces as a secret-free A2aAdapt
     (err: unknown) => err instanceof A2aAdapterError && /-32001/.test(err.message),
   );
 });
+
+function namedQuestion(agent: unknown): Envelope {
+  const q = inboundQuestion("conv-1", "hello");
+  return { ...q, payload: { text: "hello", toAgent: agent } };
+}
+
+test("a question that names an agent goes to the origin the router gives, polls it, and keeps the same origin", async () => {
+  const working = { jsonrpc: "2.0", id: "r", result: { task: { id: "t-1", contextId: "ctx", status: { state: "TASK_STATE_WORKING" } } } };
+  const { fetch, seen } = scriptedFetch([
+    { status: 200, body: working },
+    { status: 200, body: { jsonrpc: "2.0", id: "r", result: completedTask({ contextId: "ctx", answer: "from reader" }).result.task } },
+  ]);
+  const asked: string[] = [];
+  const adapter = new A2aNativeAdapter({
+    baseUrl: BASE,
+    bearer: staticBearer(BEARER),
+    contextStore: new InMemoryA2aContextStore(),
+    fetch,
+    newId: counterNewId("id"),
+    pollIntervalMs: 1,
+    routeAgent: async (agent) => {
+      asked.push(agent);
+      return `${BASE}/reader`;
+    },
+  });
+  const out = await adapter.handle(namedQuestion("reader"));
+  assert.deepEqual(out.payload, { text: "from reader" });
+  assert.deepEqual(asked, ["reader"]);
+  assert.deepEqual(seen.map((c) => c.url), [`${BASE}/reader/a2a/v1`, `${BASE}/reader/a2a/v1`]);
+});
+
+test("a named agent this peer cannot route to is refused, never answered by the default agent", async () => {
+  const { fetch, seen } = scriptedFetch([{ status: 200, body: completedTask({ contextId: "c", answer: "x" }) }]);
+  const base = { baseUrl: BASE, bearer: staticBearer(BEARER), contextStore: new InMemoryA2aContextStore(), fetch, newId: counterNewId("id") };
+  const noRoute = new A2aNativeAdapter({ ...base, routeAgent: async () => null });
+  const noRouter = new A2aNativeAdapter(base);
+  for (const adapter of [noRoute, noRouter]) {
+    await assert.rejects(() => adapter.handle(namedQuestion("reader")), (e: unknown) => e instanceof A2aAdapterError && /no agent "reader"/.test(e.message));
+  }
+  await assert.rejects(() => noRoute.handle(namedQuestion(42)), (e: unknown) => e instanceof A2aAdapterError && /not text/.test(e.message));
+  assert.equal(seen.length, 0);
+});
+
+test("a question that names no agent still goes to the default origin", async () => {
+  const { fetch, seen } = scriptedFetch([{ status: 200, body: completedTask({ contextId: "c", answer: "x" }) }]);
+  const adapter = new A2aNativeAdapter({
+    baseUrl: BASE, bearer: staticBearer(BEARER), contextStore: new InMemoryA2aContextStore(), fetch, newId: counterNewId("id"),
+    routeAgent: async () => { throw new Error("must not be asked"); },
+  });
+  await adapter.handle(namedQuestion(""));
+  await adapter.handle(inboundQuestion("conv-1", "plain"));
+  assert.deepEqual(seen.map((c) => c.url), [`${BASE}/a2a/v1`, `${BASE}/a2a/v1`]);
+});

@@ -3,7 +3,9 @@ package main
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"log/slog"
 	"os"
@@ -16,6 +18,12 @@ import (
 // guardTag domain-separates live-guard signatures; it must equal the Hub's
 // auth.liveGuardTag. Changing either side breaks every write.
 const guardTag = "openclaw-superlink:live-guard:v1"
+
+// contentResource matches the Hub's api.ContentResource.
+func contentResource(parts ...string) string {
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\n")))
+	return hex.EncodeToString(sum[:])
+}
 
 // guardProof is the Hub's wire shape for a live-guard proof.
 type guardProof struct {

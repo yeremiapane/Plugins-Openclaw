@@ -1,21 +1,21 @@
-# Migrasi Konfigurasi dan Database
+# Configuration and Database Migration
 
-Ringkasan kebijakan. Langkah rinci per versi ada di [docs/upgrading.md](../upgrading.md).
+A summary of the policy. Detailed per-version steps are in [docs/upgrading.md](../upgrading.md).
 
 ## Database
 
-- Migrasi SQL berurutan di `apps/hub/migrations` (`0001` … `0025`), tertanam di binary Hub dan berjalan
-  **otomatis saat Hub start** (log `migrations applied`). Tidak ada langkah manual.
-- Migrasi bersifat **maju dan aditif** dalam satu MINOR; tidak ada migrasi turun otomatis.
-  Mundur ke versi lama berarti memulihkan dari cadangan ([restore runbook](../../deploy/runbooks/restore.md)).
-- **Selalu cadangkan sebelum upgrade.** Jangan pernah `docker compose down -v` pada upgrade.
-- Hub baru dengan skema lebih tinggi tidak boleh dijalankan lagi memakai Hub lama pada database yang sama
-  tanpa memulihkan cadangan.
+- Ordered SQL migrations in `apps/hub/migrations` (`0001` … `0025`) are embedded in the Hub binary and run
+  **automatically when the Hub starts** (log `migrations applied`). There is no manual step.
+- Migrations are **forward-only and additive** within one MINOR; there is no automatic down-migration.
+  Going back to an older version means restoring from a backup ([restore runbook](../../deploy/runbooks/restore.md)).
+- **Always back up before upgrading.** Never run `docker compose down -v` during an upgrade.
+- A new Hub with a higher schema must not be run again with an old Hub against the same database
+  without restoring a backup.
 
-## Konfigurasi
+## Configuration
 
-- Setiap perubahan nama/format variabel dicatat di CHANGELOG (*Changed*/*Deprecated*) dan
-  [upgrading.md](../upgrading.md). Nama lama dipertahankan sebagai cadangan sesuai [DEPRECATION](DEPRECATION.md).
-- File `hub.env`/`dashboard.env`/`service.env` yang dibuat pemasang **tidak pernah ditimpa**; pemasang berhenti bila
-  sudah ada. Migrasi file ini dilakukan manual mengikuti upgrading.md.
-- File konfigurasi peer (`peer.json`, `local-policy.json`) dibaca dengan toleransi terhadap field baru.
+- Every change to a variable's name/format is recorded in the CHANGELOG (*Changed*/*Deprecated*) and
+  [upgrading.md](../upgrading.md). Old names are kept as a fallback according to [DEPRECATION](DEPRECATION.md).
+- `hub.env`/`dashboard.env`/`service.env` files created by an installer are **never overwritten**; the installer stops if
+  they already exist. Migrate these files manually following upgrading.md.
+- Peer configuration files (`peer.json`, `local-policy.json`) are read tolerantly of new fields.

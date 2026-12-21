@@ -221,6 +221,34 @@ func (s *Store) AddOwnerKey(ctx context.Context, k domain.OwnerKey) (domain.Owne
 	return k, nil
 }
 
+// ActivateOwnerKey retires every other active key, then marks the stored
+// fingerprint active. Both writes commit together, so a unique-fingerprint
+// conflict on insert cannot leave the previous key in place.
+func (s *Store) ActivateOwnerKey(ctx context.Context, ownerID, fingerprint string, at time.Time) (domain.OwnerKey, error) {
+	var out domain.OwnerKey
+	err := s.runInTx(ctx, func(tx *Store) error {
+		if _, err := tx.q.Exec(ctx,
+			`UPDATE owner_keys SET active=FALSE, retired_at=$3
+			 WHERE owner_id=$1 AND active=TRUE AND key_fingerprint<>$2`,
+			ownerID, fingerprint, at); err != nil {
+			return mapErr(err)
+		}
+		k, err := scanOwnerKey(tx.q.QueryRow(ctx,
+			`UPDATE owner_keys SET active=TRUE, retired_at=NULL
+			 WHERE owner_id=$1 AND key_fingerprint=$2
+			 RETURNING `+ownerKeyCols, ownerID, fingerprint))
+		if err != nil {
+			return mapErr(err)
+		}
+		out = k
+		return nil
+	})
+	if err != nil {
+		return domain.OwnerKey{}, err
+	}
+	return out, nil
+}
+
 func (s *Store) GetActiveOwnerKey(ctx context.Context, ownerID string) (domain.OwnerKey, error) {
 	k, err := scanOwnerKey(s.q.QueryRow(ctx,
 		`SELECT `+ownerKeyCols+` FROM owner_keys WHERE owner_id=$1 AND active=TRUE`, ownerID))
@@ -378,7 +406,17 @@ func (s *Store) ListPeersByOwner(ctx context.Context, ownerID string, statuses .
 }
 
 func (s *Store) UpdatePeerStatus(ctx context.Context, id string, status domain.PeerStatus) error {
-	return s.execAffect(ctx, id, `UPDATE peers SET status=$2 WHERE id=$1`, id, status)
+	tag, err := s.q.Exec(ctx, `UPDATE peers SET status=$2 WHERE id=$1 AND status <> 'revoked'`, id, status)
+	if err != nil {
+		return mapErr(err)
+	}
+	if tag.RowsAffected() == 1 {
+		return nil
+	}
+	if _, err := s.GetPeer(ctx, id); err != nil {
+		return err
+	}
+	return fmt.Errorf("peer %s: %w", id, domain.ErrInvalidState)
 }
 
 func (s *Store) SetLastSeen(ctx context.Context, id string, at time.Time) error {
@@ -408,6 +446,17 @@ func (s *Store) RevokePeer(ctx context.Context, id string, at time.Time) error {
 			 WHERE target_peer_id=$1 AND state IN ('pending', 'in_flight')`, id); err != nil {
 			return mapErr(err)
 		}
+		if _, err := tx.q.Exec(ctx,
+			`UPDATE pairings SET state='revoked', revoked_at=$2
+			 WHERE proposed_peer_id=$1 AND state IN ('invited','join_requested','pending_b_approval','pending_a_approval','mutually_verified')`,
+			id, at); err != nil {
+			return mapErr(err)
+		}
+		if _, err := tx.q.Exec(ctx,
+			`UPDATE skill_commands SET status='expired', content='', updated_at=$2
+			 WHERE peer_id=$1 AND status IN ('pending','claimed')`, id, at); err != nil {
+			return mapErr(err)
+		}
 		return nil
 	})
 }
@@ -433,6 +482,8 @@ func (s *Store) deleteRevokedPeer(ctx context.Context, id string) error {
 		return fmt.Errorf("peer %s: %w", id, domain.ErrInvalidState)
 	}
 	steps := []string{
+		`DELETE FROM skill_commands WHERE peer_id=$1`,
+		`DELETE FROM health_issues WHERE peer_id=$1`,
 		`DELETE FROM deliveries WHERE target_peer_id=$1 OR message_id IN (
 			SELECT m.id FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.peer_id=$1)`,
 		`DELETE FROM attachments WHERE peer_id=$1 OR conversation_id IN (SELECT id FROM conversations WHERE peer_id=$1)`,
@@ -1147,6 +1198,24 @@ func (s *Store) ListExpiredAttachments(ctx context.Context, now time.Time, limit
 
 func (s *Store) DeleteAttachment(ctx context.Context, id string) error {
 	return s.execAffect(ctx, id, `DELETE FROM attachments WHERE id=$1`, id)
+}
+
+func (s *Store) ListPeerBlobKeys(ctx context.Context, peerID string) ([]string, error) {
+	rows, err := s.q.Query(ctx, `SELECT blob_key FROM attachments
+ WHERE blob_key <> '' AND (peer_id=$1 OR conversation_id IN (SELECT id FROM conversations WHERE peer_id=$1))`, peerID)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	defer rows.Close()
+	var keys []string
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, mapErr(err)
+		}
+		keys = append(keys, key)
+	}
+	return keys, mapErr(rows.Err())
 }
 
 // execAffect runs an UPDATE and returns ErrNotFound when no row matched.

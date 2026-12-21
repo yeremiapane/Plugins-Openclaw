@@ -319,6 +319,10 @@ func (w *statusWriter) Flush() {
 // connection): the upgrade library's hijack type-assertion fails and it
 // responds 501 Not Implemented, even though the real underlying
 // ResponseWriter supports hijacking.
+// Unwrap lets http.NewResponseController reach the real writer, so a read
+// deadline set on the controller applies to the connection under this wrapper.
+func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
 func (w *statusWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	hj, ok := w.ResponseWriter.(http.Hijacker)
 	if !ok {

@@ -186,9 +186,50 @@ export interface ReportedAgent {
   id: string;
   name: string;
   description?: string;
+  /** Model the agent runs on, as its own settings name it. Lets the admin flag drift from an approved list. */
+  model?: string;
   skills?: ReportedSkill[];
   /** Per-agent runtime; lets one peer report agents from several runtimes in one call. */
   runtime?: AgentRuntime;
+}
+
+/** A peer this machine may talk to, as the admin set it up. Flow control only. */
+export interface PeerLinkView {
+  peerId: string;
+  name: string;
+  description?: string;
+  /** This machine may start conversations with that peer. */
+  canStart: boolean;
+  /** That peer may start conversations with this machine. */
+  canReceive: boolean;
+  /**
+   * The agent pairs this machine may use towards that peer ("*" = any agent). Absent when the admin did not narrow
+   * the link to agents, which means every agent of both peers may talk.
+   */
+  mayAsk?: LinkAgentPair[];
+  /** The pairs that peer may use towards this machine. */
+  mayReceive?: LinkAgentPair[];
+}
+
+export interface LinkAgentPair {
+  from: string;
+  to: string;
+}
+
+export interface LinkAskResponse {
+  conversationId: string;
+  turnId: string;
+  status?: string;
+}
+
+/** One failure seen on a machine (a dropped channel, an expired model login). Informational only. */
+export interface HealthIssueReport {
+  key: string;
+  kind: "channel" | "auth" | "service";
+  severity: "error" | "warn";
+  subject: string;
+  code: string;
+  message: string;
 }
 
 /** Name and one-line description of a skill. Never its body. */

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { can, fmt } from './api.js'
+import { fmt } from './api.js'
 import { TABS } from './catalog.js'
 import { Field, LoadGate, Modal, Pending, Pill, Skeleton, useDash } from './ui.jsx'
 import { ColumnPicker, FactList, HELP, HelpTip, ResizableTh, cellText, defaultColWidth, readable, useColumnWidths, useNames } from './widgets.jsx'
@@ -93,7 +93,7 @@ export function ListPanel({ tab, onOpen }) {
   const selectedIds = ids.filter((id) => picked[id])
   const revocableIds = shown.filter((row) => row.id && picked[row.id] && row.status !== 'revoked').map((row) => row.id)
   const selectable = tab === 'peers' || tab === 'invites'
-  const canWrite = me.writes && can(me.role, 'operator')
+  const canWrite = me.writes
 
   function toggleAll(checked) {
     const next = { ...picked }

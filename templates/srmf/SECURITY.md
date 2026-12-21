@@ -1,11 +1,11 @@
-# Kebijakan Keamanan
+# Security Policy
 
-Laporkan kerentanan secara privat lewat **GitHub → Security → Report a vulnerability** pada repositori ini.
-Jangan membuat issue publik. Target respons: konfirmasi ≤ 3 hari kerja, penilaian ≤ 10 hari kerja.
+Report vulnerabilities privately through **GitHub → Security → Report a vulnerability** on this repository.
+Do not open a public issue. Response targets: acknowledgement ≤ 3 business days, assessment ≤ 10 business days.
 
-## Versi yang didukung
+## Supported versions
 
-| Versi | Didukung |
+| Version | Supported |
 |---|---|
-| rilis MINOR terbaru | ya (perbaikan keamanan) |
-| sebelumnya | tidak |
+| latest MINOR release | yes (security fixes) |
+| earlier | no |

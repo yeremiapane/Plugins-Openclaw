@@ -99,6 +99,38 @@ func TestAddOwnerKeyDuplicateFingerprintConflict(t *testing.T) {
 	}
 }
 
+func TestActivateOwnerKeyRestoresRetiredFingerprint(t *testing.T) {
+	st := New()
+	ctx := context.Background()
+	ownerID := "own_1"
+	t1 := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	t2 := t1.Add(time.Hour)
+	t3 := t2.Add(time.Hour)
+	k1 := domain.OwnerKey{ID: "ownk_1", OwnerID: ownerID, KeyFingerprint: "fp1", Active: true, CreatedAt: t1}
+	k2 := domain.OwnerKey{ID: "ownk_2", OwnerID: ownerID, KeyFingerprint: "fp2", Active: true, CreatedAt: t2}
+	if _, err := st.Owners().AddOwnerKey(ctx, k1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Owners().AddOwnerKey(ctx, k2); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.Owners().ActivateOwnerKey(ctx, ownerID, "fp1", t3)
+	if err != nil || got.ID != "ownk_1" || !got.Active || got.RetiredAt != nil {
+		t.Fatalf("activated = %+v err=%v", got, err)
+	}
+	active, err := st.Owners().GetActiveOwnerKey(ctx, ownerID)
+	if err != nil || active.ID != "ownk_1" {
+		t.Fatalf("active = %+v err=%v", active, err)
+	}
+	retired, err := st.Owners().ResolveOwnerKey(ctx, ownerID, "fp2")
+	if err != nil || retired.Active || retired.RetiredAt == nil || !retired.RetiredAt.Equal(t3) {
+		t.Fatalf("previous key = %+v err=%v", retired, err)
+	}
+	if _, err := st.Owners().ActivateOwnerKey(ctx, ownerID, "missing", t3); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("missing fingerprint err = %v", err)
+	}
+}
+
 func TestGetActiveOwnerKeyNotFound(t *testing.T) {
 	st := New()
 	if _, err := st.Owners().GetActiveOwnerKey(context.Background(), "own_missing"); !errors.Is(err, domain.ErrNotFound) {

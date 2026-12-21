@@ -1,4 +1,4 @@
-import { readdir, readFile, stat } from "node:fs/promises";
+import { open, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { ReportedSkill } from "../hub-client/types.js";
 
@@ -32,7 +32,16 @@ export const nodeFs: FsLike = {
     }
     return out;
   },
-  readHead: async (p) => (await readFile(p, "utf8")).slice(0, HEAD_BYTES),
+  readHead: async (p) => {
+    const fh = await open(p, "r");
+    try {
+      const buf = Buffer.alloc(HEAD_BYTES);
+      const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
+      return buf.subarray(0, bytesRead).toString("utf8");
+    } finally {
+      await fh.close();
+    }
+  },
 };
 
 /**

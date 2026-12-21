@@ -2,7 +2,7 @@
 # Static, non-root Hub image built with the sibling protocol module.
 
 # --- build stage ---
-FROM golang:1.26-alpine AS build
+FROM golang:1.26.12-alpine AS build
 WORKDIR /src
 
 # Preserve the relative replace path between modules.
@@ -16,7 +16,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" \
     -o /out/superlink-hub ./cmd/superlink-hub
 
 # --- runtime stage ---
-FROM alpine:3.20
+FROM alpine:3.23
 RUN apk add --no-cache ca-certificates su-exec \
     && addgroup -S superlink && adduser -S -G superlink superlink
 # Writable attachment mount for the unprivileged runtime user.

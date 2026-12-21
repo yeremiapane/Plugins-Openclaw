@@ -42,6 +42,11 @@ export interface A2aNativeAdapterConfig {
   newId?: () => string;
   timeoutMs?: number;
   pollIntervalMs?: number;
+  /**
+   * Finds the A2A origin of the agent a question names (peer links). Without it
+   * only a question that names no agent can be answered.
+   */
+  routeAgent?: (agent: string) => Promise<string | null>;
 }
 
 /** Secret-free error for any A2A request/response failure. Never carries the bearer. */
@@ -121,6 +126,7 @@ export class A2aNativeAdapter implements NativeAdapter {
   private readonly newId: () => string;
   private readonly timeoutMs: number;
   private readonly pollIntervalMs: number;
+  private readonly routeAgent: ((agent: string) => Promise<string | null>) | undefined;
 
   constructor(cfg: A2aNativeAdapterConfig) {
     if (!cfg.baseUrl) throw new Error("A2aNativeAdapter: baseUrl is required");
@@ -133,6 +139,19 @@ export class A2aNativeAdapter implements NativeAdapter {
     this.newId = cfg.newId ?? randomUUID;
     this.timeoutMs = cfg.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.pollIntervalMs = cfg.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
+    this.routeAgent = cfg.routeAgent;
+  }
+
+  /** The origin that answers this message: the default one, or the agent the Hub named. */
+  private async originFor(inbound: Envelope): Promise<string> {
+    const named = inbound.payload?.["toAgent"];
+    if (named === undefined || named === "") return this.baseUrl;
+    if (typeof named !== "string") throw new A2aAdapterError("A2A request refused: the agent name is not text");
+    const origin = this.routeAgent === undefined ? null : await this.routeAgent(named);
+    if (origin === null) {
+      throw new A2aAdapterError(`this peer has no agent "${named.slice(0, 80)}" it can route to`);
+    }
+    return origin;
   }
 
   async handle(inbound: Envelope): Promise<NativeOutput> {
@@ -140,6 +159,7 @@ export class A2aNativeAdapter implements NativeAdapter {
     if (typeof conversationId !== "string" || conversationId.length === 0) {
       throw new Error("A2aNativeAdapter: inbound has no conversationId to answer on");
     }
+    const origin = await this.originFor(inbound);
     const question = typeof inbound.payload?.["text"] === "string"
       ? (inbound.payload["text"] as string)
       : "";
@@ -169,24 +189,24 @@ export class A2aNativeAdapter implements NativeAdapter {
 
     const deadline = Date.now() + this.timeoutMs;
     const priorContextId = this.contextStore.get(conversationId);
-    const attempt1 = await this.sendMessage(text, priorContextId, deadline);
+    const attempt1 = await this.sendMessage(origin, text, priorContextId, deadline);
 
     let submitted: A2aTask;
     if (isSendError(attempt1)) {
       if (priorContextId === null) throw toAdapterError(attempt1);
       // Retry without context rather than merge an invalid session.
-      const attempt2 = await this.sendMessage(text, null, deadline);
+      const attempt2 = await this.sendMessage(origin, text, null, deadline);
       if (isSendError(attempt2)) throw toAdapterError(attempt2);
       submitted = attempt2.task;
     } else {
       submitted = attempt1.task;
     }
 
-    const finalTask = await this.awaitCompletion(submitted, deadline);
+    const finalTask = await this.awaitCompletion(origin, submitted, deadline);
     return this.toOutput(inbound, finalTask, conversationId);
   }
 
-  private async awaitCompletion(task: A2aTask, deadline: number): Promise<A2aTask> {
+  private async awaitCompletion(origin: string, task: A2aTask, deadline: number): Promise<A2aTask> {
     let current = task;
     while (NON_TERMINAL_STATES.has(current.status.state)) {
       if (Date.now() >= deadline) {
@@ -198,7 +218,7 @@ export class A2aNativeAdapter implements NativeAdapter {
         throw new A2aAdapterError("A2A gateway returned a task without an id to poll");
       }
       await sleep(this.pollIntervalMs);
-      const polled = await this.getTask(current.id, deadline);
+      const polled = await this.getTask(origin, current.id, deadline);
       if (isSendError(polled)) throw toAdapterError(polled);
       current = polled.task;
     }
@@ -221,7 +241,7 @@ export class A2aNativeAdapter implements NativeAdapter {
     }
   }
 
-  private async sendMessage(text: string, contextId: string | null, deadline: number): Promise<SendResult> {
+  private async sendMessage(origin: string, text: string, contextId: string | null, deadline: number): Promise<SendResult> {
     const message: Record<string, unknown> = {
       messageId: this.newId(),
       role: "ROLE_USER",
@@ -238,7 +258,7 @@ export class A2aNativeAdapter implements NativeAdapter {
     const bearer = await this.bearer.getBearer();
     let res: Response;
     try {
-      res = await this.fetchImpl(`${this.baseUrl}/a2a/v1`, {
+      res = await this.fetchImpl(`${origin}/a2a/v1`, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${bearer}` },
         body,
@@ -262,7 +282,7 @@ export class A2aNativeAdapter implements NativeAdapter {
     return { ok: true, task: parsed.task };
   }
 
-  private async getTask(taskId: string, deadline: number): Promise<SendResult> {
+  private async getTask(origin: string, taskId: string, deadline: number): Promise<SendResult> {
     const body = JSON.stringify({
       jsonrpc: "2.0",
       id: this.newId(),
@@ -273,7 +293,7 @@ export class A2aNativeAdapter implements NativeAdapter {
     const bearer = await this.bearer.getBearer();
     let res: Response;
     try {
-      res = await this.fetchImpl(`${this.baseUrl}/a2a/v1`, {
+      res = await this.fetchImpl(`${origin}/a2a/v1`, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${bearer}` },
         body,

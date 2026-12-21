@@ -3,10 +3,27 @@ package api
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/openclaw/superlink/hub/internal/domain"
 )
+
+func postOwnerAgents(h *apiHarness, runtime string, agents any, ids []string) *httptest.ResponseRecorder {
+	h.t.Helper()
+	rt := runtime
+	if rt == "" {
+		rt = "openclaw"
+	}
+	body := map[string]any{
+		"agents":    agents,
+		"liveGuard": h.liveGuardProof("agents.report", AgentReportResource(rt, ids)),
+	}
+	if runtime != "" {
+		body["runtime"] = runtime
+	}
+	return h.do(http.MethodPost, "/v1/agents", testOwnerToken, body)
+}
 
 func TestAgentDirectoryReportAndList(t *testing.T) {
 	h := newAPIHarness(t)
@@ -24,9 +41,16 @@ func TestAgentDirectoryReportAndList(t *testing.T) {
 	}
 
 	// Owner report: ids are lower-cased and must be valid binding ids.
-	w := h.do(http.MethodPost, "/v1/agents", testOwnerToken, body{Agents: []agent{{ID: "Main", Name: "Utama"}, {ID: "superuser", Name: "Asisten"}}})
+	agents := []agent{{ID: "Main", Name: "Utama"}, {ID: "superuser", Name: "Asisten"}}
+	if w := h.do(http.MethodPost, "/v1/agents", testOwnerToken, body{Agents: agents}); w.Code != http.StatusForbidden {
+		t.Fatalf("unsigned owner report: %d", w.Code)
+	}
+	w := postOwnerAgents(h, "", agents, []string{"main", "superuser"})
 	if w.Code != http.StatusOK {
 		t.Fatalf("owner report: %d %s", w.Code, w.Body.String())
+	}
+	if w = postOwnerAgents(h, "", agents, []string{"other"}); w.Code != http.StatusForbidden {
+		t.Fatalf("proof for other ids: %d", w.Code)
 	}
 	if w = h.do(http.MethodPost, "/v1/agents", testOwnerToken, body{Agents: []agent{{ID: "bad id!"}}}); w.Code != http.StatusBadRequest {
 		t.Fatalf("bad owner id: %d", w.Code)
@@ -47,7 +71,7 @@ func TestAgentDirectoryReportAndList(t *testing.T) {
 	}
 
 	// A new report replaces the old list.
-	h.do(http.MethodPost, "/v1/agents", testOwnerToken, body{Agents: []agent{{ID: "main"}}})
+	postOwnerAgents(h, "", []agent{{ID: "main"}}, []string{"main"})
 	got = h.do(http.MethodGet, "/v1/agents", testOwnerToken, nil).Body.String()
 	if contains(got, `"superuser"`) {
 		t.Fatalf("stale owner agent kept: %s", got)
@@ -65,38 +89,43 @@ func TestAgentDirectoryReportAndList(t *testing.T) {
 
 func TestAgentDirectoryRuntimeScopedReplaceAndSkills(t *testing.T) {
 	h := newAPIHarness(t)
-	post := func(runtime, agents string) int {
-		b := `{"runtime":"` + runtime + `","agents":` + agents + `}`
-		if runtime == "" {
-			b = `{"agents":` + agents + `}`
-		}
-		return h.doRaw(http.MethodPost, "/v1/agents", testOwnerToken, []byte(b), map[string]string{"Content-Type": "application/json"}).Code
+	type skill struct {
+		Name        string `json:"name"`
+		Description string `json:"description,omitempty"`
 	}
-	if c := post("", `[{"id":"main","name":"Main","skills":[{"name":"web","description":"search"}]}]`); c != http.StatusOK {
+	type agent struct {
+		ID     string  `json:"id"`
+		Name   string  `json:"name,omitempty"`
+		Skills []skill `json:"skills,omitempty"`
+	}
+	post := func(runtime string, agents []agent, ids []string) int {
+		return postOwnerAgents(h, runtime, agents, ids).Code
+	}
+	if c := post("", []agent{{ID: "main", Name: "Main", Skills: []skill{{Name: "web", Description: "search"}}}}, []string{"main"}); c != http.StatusOK {
 		t.Fatalf("openclaw default: %d", c)
 	}
-	if c := post("claude", `[{"id":"claude-coder","name":"coder"}]`); c != http.StatusOK {
+	if c := post("claude", []agent{{ID: "claude-coder", Name: "coder"}}, []string{"claude-coder"}); c != http.StatusOK {
 		t.Fatalf("claude: %d", c)
 	}
 	// A second openclaw report must not erase the claude rows.
-	if c := post("openclaw", `[{"id":"main","name":"Main"}]`); c != http.StatusOK {
+	if c := post("openclaw", []agent{{ID: "main", Name: "Main"}}, []string{"main"}); c != http.StatusOK {
 		t.Fatalf("openclaw again: %d", c)
 	}
 	list, err := h.bindings.ListOwnerAgents(context.Background(), testOwnerID)
 	if err != nil || len(list) != 2 {
 		t.Fatalf("want 2 agents across runtimes, got %v %v", list, err)
 	}
-	// Re-reporting claude with nothing clears only claude.
-	if c := post("claude", `[]`); c != http.StatusOK {
+	// Re-reporting claude with nothing clears only claude. The proof covers the runtime alone.
+	if c := post("claude", []agent{}, nil); c != http.StatusOK {
 		t.Fatalf("claude clear: %d", c)
 	}
 	if list, _ = h.bindings.ListOwnerAgents(context.Background(), testOwnerID); len(list) != 1 || list[0].Runtime != "openclaw" {
 		t.Fatalf("after clearing claude: %v", list)
 	}
-	if c := post("bogus", `[]`); c != http.StatusBadRequest {
+	if c := post("bogus", []agent{}, nil); c != http.StatusBadRequest {
 		t.Fatalf("unknown runtime: %d", c)
 	}
-	if c := post("claude", `[{"id":"x","skills":[{"name":""}]}]`); c != http.StatusBadRequest {
+	if c := post("claude", []agent{{ID: "x", Skills: []skill{{Name: ""}}}}, []string{"x"}); c != http.StatusBadRequest {
 		t.Fatalf("empty skill name: %d", c)
 	}
 }

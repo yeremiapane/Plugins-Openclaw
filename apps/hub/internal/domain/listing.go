@@ -112,9 +112,12 @@ type AuditFilter struct {
 	// PeerID matches events where the peer is the actor OR the target.
 	PeerID string
 	Action string
-	Since  *time.Time
-	Until  *time.Time
-	Page   Page
+	// Decision is "allow" or "deny"; Target matches the target id exactly.
+	Decision string
+	Target   string
+	Since    *time.Time
+	Until    *time.Time
+	Page     Page
 }
 
 // ConversationCounts is a per-status conversation tally for one peer.

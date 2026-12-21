@@ -1,6 +1,8 @@
 # 02 — Rencana Awal & Technical Design
 
-**Status:** Draft untuk review arsitektur | **Target awal:** 1 owner Gateway + 2 peer Gateway; mutual pairing kedua operator sebagai prerequisite; scale > 5 pada MVP
+**Status (desain asli):** Draft untuk review arsitektur | **Target awal:** 1 owner Gateway + 2 peer Gateway; mutual pairing kedua operator sebagai prerequisite; scale > 5 pada MVP
+
+> **Status implementasi (diperbarui 2026-12-16):** dokumen ini adalah **desain asli** dan dipertahankan sebagai catatan keputusan. Sistemnya sudah dibangun (Hub Go, dashboard, konsol peer, plugin TypeScript, migrasi 0001–0025). Untuk keadaan terkini baca [installation](../installation.md), [configuration](../configuration.md), [architecture](../architecture.md), [upgrading](../upgrading.md) dan [CHANGELOG](../../CHANGELOG.md). Perbedaan: nama package, perintah, dan endpoint di sini adalah rencana; yang berlaku ada di kode dan [configuration](../configuration.md). Package diinstal dari `.tgz` rilis, bukan `@your-org/...` di npm.
 
 ## 1. Pernyataan kebutuhan
 

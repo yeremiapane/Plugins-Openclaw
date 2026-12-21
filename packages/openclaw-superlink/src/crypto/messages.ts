@@ -26,7 +26,8 @@ export type GuardAction =
   | "clarification.answer"
   | "attachment.upload"
   | "peer.describe"
-  | "skill.exec";
+  | "skill.exec"
+  | "agents.report";
 const GUARD_ACTIONS = new Set<string>([
   "peer.invite",
   "pairing.approve",
@@ -38,6 +39,7 @@ const GUARD_ACTIONS = new Set<string>([
   "attachment.upload",
   "peer.describe",
   "skill.exec",
+  "agents.report",
 ]);
 
 // Reject delimiter injection without echoing input.

@@ -1,6 +1,8 @@
 import { createDecipheriv, createHash, createPrivateKey, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, type KeyObject } from "node:crypto";
-import { chmod, chown, readFile, stat, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, open, readFile, stat, type FileHandle } from "node:fs/promises";
 import { spawn, type ChildProcess } from "node:child_process";
+import { fastStartEnv } from "./cliEnv.js";
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import type { AgentRuntime } from "../hub-client/types.js";
@@ -18,6 +20,40 @@ export const SEAL_INFO = "superlink-model-key-v1";
 const SPKI_X25519 = Buffer.from("302a300506032b656e032100", "hex");
 const KEY_FILE = ".superlink-secret-key.pem";
 
+const noFollow = constants.O_NOFOLLOW ?? 0;
+
+async function lockDown(fh: FileHandle, dir: string): Promise<void> {
+  await fh.chmod(0o600);
+  if (process.getuid?.() === 0) {
+    const st = await stat(dir);
+    await fh.chown(st.uid, st.gid);
+  }
+}
+
+// writeKeyExclusive creates the key on this file descriptor. An existing symlink
+// is refused. chmod and chown run on the descriptor, so they cannot follow a link.
+async function writeKeyExclusive(file: string, pem: string, dir: string): Promise<void> {
+  try {
+    const fh = await open(file, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | noFollow, 0o600);
+    try {
+      await fh.writeFile(pem);
+      await lockDown(fh, dir);
+    } finally {
+      await fh.close();
+    }
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+    const st = await lstat(file);
+    if (!st.isFile()) throw new Error("secret key path is not a regular file");
+    const fh = await open(file, constants.O_RDONLY | noFollow);
+    try {
+      await lockDown(fh, dir);
+    } finally {
+      await fh.close();
+    }
+  }
+}
+
 async function loadKey(dir: string): Promise<KeyObject> {
   const file = join(dir, KEY_FILE);
   try {
@@ -26,14 +62,8 @@ async function loadKey(dir: string): Promise<KeyObject> {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
   }
   const { privateKey } = generateKeyPairSync("x25519");
-  await writeFile(file, privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600, flag: "wx" }).catch(async (err: NodeJS.ErrnoException) => {
-    if (err.code !== "EEXIST") throw err;
-  });
-  await chmod(file, 0o600).catch(() => undefined);
-  if (process.getuid?.() === 0) {
-    const st = await stat(dir);
-    await chown(file, st.uid, st.gid).catch(() => undefined);
-  }
+  const pem = privateKey.export({ type: "pkcs8", format: "pem" });
+  await writeKeyExclusive(file, typeof pem === "string" ? pem : pem.toString(), dir);
   return createPrivateKey(await readFile(file)); // re-read so two racing writers agree
 }
 
@@ -95,18 +125,34 @@ export const clean = (out: string, secret?: string): string => (secret ? out.spl
 export const tidy = (out: string, secret?: string): string => clean(out, secret).split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("⚠")).slice(-2).join(" | ").slice(0, 140);
 
 /** Runs a CLI to completion. `stdin` (when given) is written then closed, so a secret never appears in argv. */
-export function run(cmd: string, args: string[], opts: { timeoutMs: number; stdin?: string; as?: Owner | undefined; cwd?: string; maxOut?: number }): Promise<{ code: number; out: string }> {
+export function run(cmd: string, args: string[], opts: { timeoutMs: number; stdin?: string; as?: Owner | undefined; cwd?: string; maxOut?: number; exitGraceMs?: number }): Promise<{ code: number; out: string }> {
   return new Promise((resolve) => {
     let out = "";
     let done = false;
+    let timedOut = false;
+    const timers: NodeJS.Timeout[] = [];
     const finish = (code: number): void => {
       if (!done) {
         done = true;
+        for (const t of timers) clearTimeout(t);
         resolve({ code, out });
       }
     };
-    const child = spawn(cmd, args, { stdio: [opts.stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"], windowsHide: true, ...(opts.cwd ? { cwd: opts.cwd } : {}), ...(opts.as ? { uid: opts.as.uid, gid: opts.as.gid, env: { ...process.env, HOME: opts.as.home } } : {}) });
-    const timer = setTimeout(() => child.kill("SIGTERM"), opts.timeoutMs);
+    const grace = opts.exitGraceMs ?? 3_000;
+    const child = spawn(cmd, args, { stdio: [opts.stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"], windowsHide: true, ...(opts.cwd ? { cwd: opts.cwd } : {}), env: fastStartEnv(opts.as ? { ...process.env, HOME: opts.as.home } : process.env, opts.as), ...(opts.as ? { uid: opts.as.uid, gid: opts.as.gid } : {}) });
+    // The time limit must end the call even when a helper the CLI started keeps the output pipes open (an installer
+    // stuck on disk does this): "close" would then never fire and the command would stay claimed for ever.
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGTERM");
+      timers.push(setTimeout(() => child.kill("SIGKILL"), grace));
+      timers.push(setTimeout(() => finish(124), grace * 2));
+    }, opts.timeoutMs);
+    timers.push(timer);
+    // The CLI itself has ended; give its output a moment to drain, then stop waiting for helpers that outlived it.
+    child.on("exit", (code) => {
+      timers.push(setTimeout(() => finish(timedOut ? 124 : (code ?? 1)), grace));
+    });
     const take = (b: Buffer): void => {
       out = (out + b.toString("utf8")).slice(-(opts.maxOut ?? 20_000));
     };
@@ -119,7 +165,7 @@ export function run(cmd: string, args: string[], opts: { timeoutMs: number; stdi
     });
     child.on("close", (code) => {
       clearTimeout(timer);
-      finish(code ?? 1);
+      finish(timedOut ? 124 : (code ?? 1));
     });
     if (opts.stdin !== undefined) child.stdin?.end(opts.stdin);
   });

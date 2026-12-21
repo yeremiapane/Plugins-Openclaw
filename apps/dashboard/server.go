@@ -36,6 +36,7 @@ var idRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 var allowedQuery = map[string]bool{
 	"limit": true, "cursor": true, "status": true, "state": true, "peer_id": true,
 	"quarantined": true, "since": true, "until": true, "action": true, "actor_id": true,
+	"decision": true, "target": true,
 }
 
 // hubRoutes maps the BFF's read-only API onto the Hub's admin routes. This
@@ -47,6 +48,10 @@ var hubRoutes = map[string]string{
 	"invites":       "/v1/invites",
 	"bindings":      "/v1/bindings",
 	"agents":        "/v1/agents",
+	"health":        "/v1/health",
+	"links":         "/v1/links",
+	"governance":    "/v1/governance",
+	"drift":         "/v1/governance/drift",
 	"conversations": "/v1/conversations",
 	"deliveries":    "/v1/deliveries",
 	"audit-events":  "/v1/audit-events",
@@ -159,7 +164,7 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /api/hub/peers/{id}", s.requireSession(s.handlePeer))
 	mux.HandleFunc("GET /api/hub/pairings/{id}", s.requireSession(s.handlePairing))
 	mux.HandleFunc("GET /api/hub/conversations/{id}", s.requireSession(s.handleConversation(false)))
-	mux.HandleFunc("GET /api/hub/conversations/{id}/content", s.requireSession(s.requireRole(roleAdmin, s.handleConversation(true))))
+	mux.HandleFunc("GET /api/hub/conversations/{id}/content", s.requireSession(s.handleConversation(true)))
 	mux.HandleFunc("GET /api/hub/{name}", s.requireSession(s.handleList))
 	s.mountUsers(mux)
 	s.mountDashSettings(mux)
@@ -167,7 +172,7 @@ func (s *server) handler() http.Handler {
 	s.mountLayouts(mux)
 	s.mountWrites(mux)
 	mux.Handle("GET /", s.staticFS)
-	return s.guard(mux)
+	return logRequests(s.guard(mux))
 }
 
 // guard enforces the Host allowlist (DNS-rebinding defence) and sets the
@@ -226,18 +231,6 @@ type ctxKey struct{}
 func currentUser(r *http.Request) userView {
 	u, _ := r.Context().Value(ctxKey{}).(userView)
 	return u
-}
-
-// requireRole refuses callers below min. The role is read from the user store
-// on every request, so a demotion or disable takes effect immediately.
-func (s *server) requireRole(min string, next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if roleRank(currentUser(r).Role) < roleRank(min) {
-			problem(w, http.StatusForbidden, "your role ("+currentUser(r).Role+") may not do this")
-			return
-		}
-		next(w, r)
-	}
 }
 
 func (s *server) requireSession(next http.HandlerFunc) http.HandlerFunc {
@@ -335,7 +328,7 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	// credentials() hands back a dummy hash for unknown/disabled users, so the
 	// PBKDF2 work (and timing) is the same either way.
-	hash, _, enabled := s.users.credentials(name)
+	hash, gen, enabled := s.users.credentialProof(name)
 	if !verifyPassword(hash, body.Password) || !enabled {
 		slog.Warn("dashboard login failed", "src", src)
 		problem(w, http.StatusUnauthorized, "invalid credentials")
@@ -343,10 +336,18 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	s.sess.release(src) // a success must not erase the source's earlier failures
 	s.sess.clearFailures(ukey)
-	if old, err := r.Cookie(s.cookie); err == nil {
-		s.sess.destroy(old.Value) // never reuse a presented session
+	var cookie, csrf string
+	if err := s.users.whileCurrent(name, gen, func() error {
+		if old, err := r.Cookie(s.cookie); err == nil {
+			s.sess.destroy(old.Value) // never reuse a presented session
+		}
+		cookie, csrf = s.sess.create(name)
+		return nil
+	}); err != nil {
+		slog.Warn("dashboard login failed", "src", src)
+		problem(w, http.StatusUnauthorized, "invalid credentials")
+		return
 	}
-	cookie, csrf := s.sess.create(name)
 	slog.Info("dashboard login", "user", name)
 	http.SetCookie(w, &http.Cookie{
 		Name: s.cookie, Value: cookie, Path: "/", HttpOnly: true, Secure: s.cfg.secureCookie(),
@@ -357,7 +358,7 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) sessionInfo(csrf string, u userView) map[string]any {
-	return map[string]any{"csrf": csrf, "writes": s.signer != nil, "user": u.Name, "role": u.Role, "userMgmt": s.users.managed()}
+	return map[string]any{"csrf": csrf, "writes": s.signer != nil, "user": u.Name, "userMgmt": s.users.managed()}
 }
 
 func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -402,7 +403,7 @@ func (s *server) handlePeer(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleConversation relays one conversation's detail. The metadata view is
-// open to every role; the content view (message text) is admin-only and logged.
+// the default; the content view (message text) is logged.
 func (s *server) handleConversation(content bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")

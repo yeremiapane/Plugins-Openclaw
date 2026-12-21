@@ -109,6 +109,24 @@ func decodeBinary(s string) ([]byte, error) {
 	return nil, domain.ErrValidation
 }
 
+func attachmentBind(refs []protocolv1.AttachmentRef) string {
+	parts := make([]string, len(refs))
+	for i, ref := range refs {
+		parts[i] = ref.ID + ":" + ref.SHA256
+	}
+	return strings.Join(parts, ",")
+}
+
+// TurnResource binds a question to its peer or conversation, text, attachments, and agent.
+func TurnResource(target, question, agent string, refs []protocolv1.AttachmentRef) string {
+	return ContentResource(target, question, attachmentBind(refs), agent)
+}
+
+// UploadResource binds an upload proof to the conversation and the declared file.
+func UploadResource(conversationID, sha256Hex, name, mimeType string) string {
+	return ContentResource(conversationID, sha256Hex, name, mimeType)
+}
+
 // sessionOwner is the only authoritative owner identity.
 func sessionOwner(r *http.Request) string {
 	id, _ := auth.IdentityFrom(r.Context())
@@ -141,7 +159,7 @@ func (rt *Router) handleMintInvite(w http.ResponseWriter, r *http.Request) {
 	owner := sessionOwner(r)
 	// Invite creation requires fresh owner intent.
 	token := auth.EncodeGuardToken(req.LiveGuard)
-	if !rt.guard.VerifyLiveGuard(r.Context(), owner, token, enrollment.GuardBinding{Action: actionInvite}) {
+	if !rt.guard.VerifyLiveGuard(r.Context(), owner, token, enrollment.GuardBinding{Action: actionInvite, PairingID: ContentResource(req.Label)}) {
 		writeProblem(w, http.StatusForbidden)
 		return
 	}
@@ -470,6 +488,20 @@ type peerView struct {
 	LastSeenAt   *time.Time        `json:"lastSeenAt,omitempty"`
 	RevokedAt    *time.Time        `json:"revokedAt,omitempty"`
 	CreatedAt    time.Time         `json:"createdAt"`
+	// Online says whether the peer holds a live connection to this Hub right now.
+	// Absent when the Hub cannot tell. The stored Status is not enough: a peer that
+	// went away stays "active" until it is revoked.
+	Online *bool `json:"online,omitempty"`
+}
+
+// peerViewOf is toPeerView plus the live connection state.
+func (rt *Router) peerViewOf(p domain.Peer) peerView {
+	v := toPeerView(p)
+	if rt.presence != nil {
+		on := rt.presence(p.ID)
+		v.Online = &on
+	}
+	return v
 }
 
 func toPeerView(p domain.Peer) peerView {
@@ -505,7 +537,7 @@ func (rt *Router) handleListPeers(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]peerView, 0, len(peers))
 	for _, p := range peers {
-		out = append(out, toPeerView(p))
+		out = append(out, rt.peerViewOf(p))
 	}
 	writeJSON(w, http.StatusOK, listPeersResponse{Peers: out})
 }
@@ -572,7 +604,7 @@ func (rt *Router) handleUpdatePeerDescription(w http.ResponseWriter, r *http.Req
 		return
 	}
 	token := auth.EncodeGuardToken(req.LiveGuard)
-	if !rt.guard.VerifyLiveGuard(r.Context(), owner, token, enrollment.GuardBinding{Action: actionPeerDescribe, PairingID: peerID}) {
+	if !rt.guard.VerifyLiveGuard(r.Context(), owner, token, enrollment.GuardBinding{Action: actionPeerDescribe, PairingID: ContentResource(peerID, req.Description)}) {
 		writeProblem(w, http.StatusForbidden)
 		return
 	}
@@ -581,7 +613,7 @@ func (rt *Router) handleUpdatePeerDescription(w http.ResponseWriter, r *http.Req
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toPeerView(updated))
+	writeJSON(w, http.StatusOK, rt.peerViewOf(updated))
 }
 
 type renamePeerRequest struct {
@@ -593,9 +625,21 @@ type serviceStateRequest struct {
 	State string `json:"state"`
 }
 
+// authenticatePeer bounds the body read, then checks the peer's signature.
+func (rt *Router) authenticatePeer(w http.ResponseWriter, r *http.Request) (string, error) {
+	if rt.bodyReadTimeout > 0 {
+		controller := http.NewResponseController(w)
+		if err := controller.SetReadDeadline(time.Now().Add(rt.bodyReadTimeout)); err != nil {
+			return "", err
+		}
+		defer func() { _ = controller.SetReadDeadline(time.Time{}) }()
+	}
+	return rt.peerAuth.Authenticate(r)
+}
+
 // handlePeerServiceState lets a peer report what its own OS service looks like. Only a fixed set of words is stored.
 func (rt *Router) handlePeerServiceState(w http.ResponseWriter, r *http.Request) {
-	peerID, err := rt.peerAuth.Authenticate(r)
+	peerID, err := rt.authenticatePeer(w, r)
 	if err != nil {
 		writeProblem(w, http.StatusUnauthorized)
 		return
@@ -632,6 +676,10 @@ type tagPeerRequest struct {
 // and verifies the fresh live-guard proof bound to action+peer. It writes the
 // error response itself and returns ok=false when the request must stop.
 func (rt *Router) ownedPeerGuarded(w http.ResponseWriter, r *http.Request, peerID, action string, proof auth.GuardProof) bool {
+	return rt.ownedPeerBound(w, r, peerID, action, peerID, proof)
+}
+
+func (rt *Router) ownedPeerBound(w http.ResponseWriter, r *http.Request, peerID, action, resource string, proof auth.GuardProof) bool {
 	peer, err := rt.peers.GetPeer(r.Context(), peerID)
 	if err != nil {
 		writeError(w, err)
@@ -643,7 +691,7 @@ func (rt *Router) ownedPeerGuarded(w http.ResponseWriter, r *http.Request, peerI
 		return false
 	}
 	token := auth.EncodeGuardToken(proof)
-	if !rt.guard.VerifyLiveGuard(r.Context(), owner, token, enrollment.GuardBinding{Action: action, PairingID: peerID}) {
+	if !rt.guard.VerifyLiveGuard(r.Context(), owner, token, enrollment.GuardBinding{Action: action, PairingID: resource}) {
 		writeProblem(w, http.StatusForbidden)
 		return false
 	}
@@ -662,7 +710,7 @@ func (rt *Router) handleUpdatePeerDisplayName(w http.ResponseWriter, r *http.Req
 		writeProblem(w, http.StatusBadRequest)
 		return
 	}
-	if !rt.ownedPeerGuarded(w, r, peerID, actionPeerRename, req.LiveGuard) {
+	if !rt.ownedPeerBound(w, r, peerID, actionPeerRename, ContentResource(peerID, req.DisplayName), req.LiveGuard) {
 		return
 	}
 	updated, err := rt.enroll.UpdatePeerDisplayName(r.Context(), peerID, req.DisplayName)
@@ -670,7 +718,7 @@ func (rt *Router) handleUpdatePeerDisplayName(w http.ResponseWriter, r *http.Req
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toPeerView(updated))
+	writeJSON(w, http.StatusOK, rt.peerViewOf(updated))
 }
 
 // An empty tag list clears the tags.
@@ -685,7 +733,7 @@ func (rt *Router) handleUpdatePeerTags(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusBadRequest)
 		return
 	}
-	if !rt.ownedPeerGuarded(w, r, peerID, actionPeerTag, req.LiveGuard) {
+	if !rt.ownedPeerBound(w, r, peerID, actionPeerTag, ContentResource(append([]string{peerID}, req.Tags...)...), req.LiveGuard) {
 		return
 	}
 	updated, err := rt.enroll.UpdatePeerTags(r.Context(), peerID, req.Tags)
@@ -693,7 +741,7 @@ func (rt *Router) handleUpdatePeerTags(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toPeerView(updated))
+	writeJSON(w, http.StatusOK, rt.peerViewOf(updated))
 }
 
 // handleSetPeerAutostart switches the peer's OS-service autostart on or off.
@@ -708,7 +756,11 @@ func (rt *Router) handleSetPeerAutostart(w http.ResponseWriter, r *http.Request)
 		writeProblem(w, http.StatusBadRequest)
 		return
 	}
-	if !rt.ownedPeerGuarded(w, r, peerID, actionPeerAutostart, req.LiveGuard) {
+	flag := "false"
+	if *req.Autostart {
+		flag = "true"
+	}
+	if !rt.ownedPeerBound(w, r, peerID, actionPeerAutostart, ContentResource(peerID, flag), req.LiveGuard) {
 		return
 	}
 	updated, err := rt.enroll.SetPeerAutostart(r.Context(), peerID, *req.Autostart)
@@ -716,7 +768,7 @@ func (rt *Router) handleSetPeerAutostart(w http.ResponseWriter, r *http.Request)
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toPeerView(updated))
+	writeJSON(w, http.StatusOK, rt.peerViewOf(updated))
 }
 
 type initiateRequest struct {
@@ -747,7 +799,7 @@ func (rt *Router) handleInitiate(w http.ResponseWriter, r *http.Request) {
 	owner := sessionOwner(r)
 	// Bind fresh owner intent to the selected peer.
 	token := auth.EncodeGuardToken(req.LiveGuard)
-	if !rt.guard.VerifyLiveGuard(r.Context(), owner, token, enrollment.GuardBinding{Action: actionInitiate, PairingID: req.PeerID}) {
+	if !rt.guard.VerifyLiveGuard(r.Context(), owner, token, enrollment.GuardBinding{Action: actionInitiate, PairingID: TurnResource(req.PeerID, req.Question, req.AgentID, req.Attachments)}) {
 		writeProblem(w, http.StatusForbidden)
 		return
 	}
@@ -797,7 +849,7 @@ func (rt *Router) handleAsk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token := auth.EncodeGuardToken(req.LiveGuard)
-	if !rt.guard.VerifyLiveGuard(r.Context(), sessionOwner(r), token, enrollment.GuardBinding{Action: actionFollowUp, PairingID: convID}) {
+	if !rt.guard.VerifyLiveGuard(r.Context(), sessionOwner(r), token, enrollment.GuardBinding{Action: actionFollowUp, PairingID: TurnResource(convID, req.Question, req.AgentID, req.Attachments)}) {
 		writeProblem(w, http.StatusForbidden)
 		return
 	}
@@ -848,7 +900,7 @@ func (rt *Router) handleAnswerClarification(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	token := auth.EncodeGuardToken(req.LiveGuard)
-	if !rt.guard.VerifyLiveGuard(r.Context(), sessionOwner(r), token, enrollment.GuardBinding{Action: actionClarifyAnswer, PairingID: clarificationID}) {
+	if !rt.guard.VerifyLiveGuard(r.Context(), sessionOwner(r), token, enrollment.GuardBinding{Action: actionClarifyAnswer, PairingID: ContentResource(clarificationID, req.ConversationID, req.RequestID, req.Answer)}) {
 		writeProblem(w, http.StatusForbidden)
 		return
 	}
@@ -953,7 +1005,12 @@ type attachmentMeta struct {
 
 // parseAttachmentHeaders returns a uniform 400 for malformed metadata.
 func (rt *Router) parseAttachmentHeaders(w http.ResponseWriter, r *http.Request) (attachmentMeta, bool) {
-	conversationID := r.Header.Get(headerAttachmentConversationID)
+	return rt.parseAttachmentFields(w, r, r.Header.Get(headerAttachmentConversationID))
+}
+
+// parseAttachmentFields validates the upload headers for a conversation the
+// caller has already determined (the link routes take it from the path).
+func (rt *Router) parseAttachmentFields(w http.ResponseWriter, r *http.Request, conversationID string) (attachmentMeta, bool) {
 	mimeType := strings.TrimSpace(r.Header.Get(headerAttachmentMimeType))
 	name := strings.TrimSpace(r.Header.Get(headerAttachmentName))
 	sum, sumErr := hex.DecodeString(strings.TrimSpace(r.Header.Get(headerAttachmentSHA256)))
@@ -1025,7 +1082,7 @@ func (rt *Router) handleUploadAttachment(w http.ResponseWriter, r *http.Request)
 	}
 	// Raw uploads carry a conversation-bound live proof in a header.
 	token := r.Header.Get(headerLiveGuardProof)
-	if !rt.guard.VerifyLiveGuard(r.Context(), owner, token, enrollment.GuardBinding{Action: actionAttachmentUpload, PairingID: meta.conversationID}) {
+	if !rt.guard.VerifyLiveGuard(r.Context(), owner, token, enrollment.GuardBinding{Action: actionAttachmentUpload, PairingID: UploadResource(meta.conversationID, hex.EncodeToString(meta.sha256), meta.name, meta.mimeType)}) {
 		writeProblem(w, http.StatusForbidden)
 		return
 	}
@@ -1043,7 +1100,7 @@ func (rt *Router) handleUploadPeerAttachment(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	// Verify the body-bound peer signature before consuming r.Body.
-	peerID, err := rt.peerAuth.Authenticate(r)
+	peerID, err := rt.authenticatePeer(w, r)
 	if err != nil {
 		writeProblem(w, http.StatusUnauthorized)
 		return
@@ -1105,7 +1162,7 @@ func (rt *Router) authenticateAttachmentActor(w http.ResponseWriter, r *http.Req
 		}
 		return id.OwnerID, true
 	}
-	peerID, err := rt.peerAuth.Authenticate(r)
+	peerID, err := rt.authenticatePeer(w, r)
 	if err != nil {
 		writeProblem(w, http.StatusUnauthorized)
 		return "", false

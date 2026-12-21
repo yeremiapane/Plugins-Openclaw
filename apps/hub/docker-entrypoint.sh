@@ -9,6 +9,16 @@ set -eu
 if [ "$(id -u)" -eq 0 ]; then
   mkdir -p /data/attachments /data/edge/in
   chown superlink:superlink /data/attachments /data/edge/in
+  # The admin TLS key is mounted from the host. Root reads it whatever its mode is, so the host file
+  # can stay private (0600) instead of world-readable: hand the process its own copy, readable only by it.
+  if [ -n "${HUB_ADMIN_TLS_KEY_FILE:-}" ] && [ -r "$HUB_ADMIN_TLS_KEY_FILE" ]; then
+    mkdir -p /run/hub-tls
+    chmod 700 /run/hub-tls
+    cp "$HUB_ADMIN_TLS_KEY_FILE" /run/hub-tls/server.key
+    chown -R superlink:superlink /run/hub-tls
+    chmod 400 /run/hub-tls/server.key
+    export HUB_ADMIN_TLS_KEY_FILE=/run/hub-tls/server.key
+  fi
   exec su-exec superlink:superlink "$0" "$@"
 fi
 

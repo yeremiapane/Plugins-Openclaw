@@ -1,7 +1,7 @@
 import { lstat, mkdir, readFile, readdir, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { dirname, join, resolve, sep } from "node:path";
-import { inspectSource, installSkill } from "./install.js";
+import { inspectSource, installSkill, type InstallDeps } from "./install.js";
 import { installModelCredential, modelLogin, secretKeyInfo } from "./secrets.js";
 import { extAct, extGet } from "./extensions.js";
 import { agentAdmin } from "./agents.js";
@@ -59,7 +59,7 @@ async function locate(root: string, name: string): Promise<string | undefined> {
  * only be a plain slug, nothing outside `root` is touched, and symlinked
  * skills (shared with other tools) are never written through.
  */
-export async function applySkillCommand(cmd: SkillCommand, root: string, maxRead: number = DEFAULT_MAX_READ): Promise<ApplyResult> {
+export async function applySkillCommand(cmd: SkillCommand, root: string, maxRead: number = DEFAULT_MAX_READ, installDeps: InstallDeps = {}): Promise<ApplyResult> {
   const name = cmd.skill;
   if (!NAME_RE.test(name)) return { ok: false, message: "invalid skill name" };
   const absRoot = resolve(root);
@@ -84,12 +84,12 @@ export async function applySkillCommand(cmd: SkillCommand, root: string, maxRead
   }
   if (cmd.op === "inspect") {
     if (cmd.content === undefined || cmd.content === "") return { ok: false, message: "no source given" };
-    const r = await inspectSource(cmd.content, maxRead);
+    const r = await inspectSource(cmd.content, maxRead, installDeps);
     return r.content === undefined ? { ok: r.ok, message: r.message } : { ok: r.ok, message: r.message, content: r.content };
   }
   if (cmd.op === "install") {
     if (cmd.content === undefined || cmd.content === "") return { ok: false, message: "no source given" };
-    return installSkill(cmd.content, name, absRoot);
+    return installSkill(cmd.content, name, absRoot, installDeps);
   }
   if (cmd.op === "get") {
     // Read-only: a symlinked skill may be read, since nothing is written.
@@ -117,10 +117,9 @@ export async function applySkillCommand(cmd: SkillCommand, root: string, maxRead
   return { ok: false, message: "unknown operation" };
 }
 
-/** SUPERLINK_SKILL_WRITE: "0" always refuses writes here, "1" always allows them, anything else follows the Hub. */
+/** SUPERLINK_SKILL_WRITE: "1" allows writes, anything else refuses them on this machine. */
 export function writeOverride(env: Record<string, string | undefined>): { readOnly?: boolean } {
-  const v = env["SUPERLINK_SKILL_WRITE"];
-  return v === "0" ? { readOnly: true } : v === "1" ? { readOnly: false } : {};
+  return env["SUPERLINK_SKILL_WRITE"] === "1" ? { readOnly: false } : { readOnly: true };
 }
 
 export interface SkillTarget {
@@ -128,8 +127,8 @@ export interface SkillTarget {
   /** The skills directory for this agent on this machine, or undefined when it is not managed here. */
   rootFor(agentId: string): string | undefined;
   /**
-   * true: only reads are answered (a local veto). false: writes are allowed here whatever the Hub says.
-   * Unset: writes follow the Hub's admin setting.
+   * true: only reads are answered. false: writes are allowed here. The machine must set this;
+   * an unset value is treated as read-only.
    */
   readOnly?: boolean;
   /** The agent's own settings file on this machine, for the settings commands. */
@@ -145,6 +144,8 @@ export interface SkillTarget {
 export interface SkillCommandIO {
   claim(runtime: AgentRuntime): Promise<ClaimedSkillCommands>;
   finish(id: string, ok: boolean, message: string, content?: string): Promise<void>;
+  /** Downloads an uploaded skill package from the Hub (the body is a gzip); absent when this machine cannot. */
+  fetchPackage?(id: string): Promise<Response>;
 }
 
 // Catalog and source scans shell out or download. A settings read that shares
@@ -206,7 +207,7 @@ export async function runSkillCommands(io: SkillCommandIO, targets: readonly Ski
             else if (c.op === "config-raw-get") r = await readRawConfig(t.runtime, file);
             else if (c.op === "config-raw-put") r = await writeRawConfig(t.runtime, file, c.content ?? "");
             else if (c.op === "config-put") r = await writeAgentConfig(t.runtime, file, c.content ?? "", c.agentId);
-            else r = await applySkillCommand(c, root, cmds.maxReadBytes);
+            else r = await applySkillCommand(c, root, cmds.maxReadBytes, io.fetchPackage === undefined ? {} : { fetchPackage: (id) => io.fetchPackage!(id) });
           } catch (e) {
             r = { ok: false, message: e instanceof Error ? e.message.slice(0, 120) : "error" };
           }

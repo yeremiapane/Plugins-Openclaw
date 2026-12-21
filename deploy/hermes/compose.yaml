@@ -7,6 +7,8 @@
 #   ~11 s to start, longer than the 15 s the gateway waits, so WhatsApp never connects. cont-init.d/20-wa-bridge.sh fills it.
 # - s6/superlink-peer: registers the peer as a supervised service, so it starts with the container and is restarted if it dies.
 #   The peer itself (plugin, config, start-peer.sh) stays in /opt/data, i.e. in HERMES_DATA.
+#   s6 runs that launcher as the hermes user, never as root. The image must have that user,
+#   and hermes must be able to execute /opt/data/start-peer.sh.
 name: hermes
 services:
   hermes:

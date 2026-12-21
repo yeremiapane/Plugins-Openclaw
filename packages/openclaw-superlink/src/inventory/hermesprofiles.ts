@@ -1,4 +1,5 @@
-import { chmod, chown, mkdir, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
+import { tightenDirectory, tightenFile } from "./dirlock.js";
 import { dirname, join } from "node:path";
 import type { ConfigResult } from "./agentconfig.js";
 import { asOwner, clean, run, tidy } from "./secrets.js";
@@ -78,15 +79,17 @@ async function remove(configFile: string, id: string, req: Record<string, unknow
   // `profile list` shows the install-wide gateway for every row, so look for this profile's own pid file.
   if (await stat(join(dirname(configFile), "profiles", target, "gateway.pid")).then(() => true, () => false)) return fail("this profile's gateway is running; stop it first");
   const dir = join(dirname(configFile), "archive");
-  await mkdir(dir, { recursive: true, mode: 0o700 });
-  await chmod(dir, 0o700).catch(() => undefined);
   const owner = await asOwner(configFile);
-  if (owner) await chown(dir, owner.uid, owner.gid).catch(() => undefined); // Hermes runs as that user and must be able to write here
+  try {
+    await tightenDirectory(dir, owner);
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : "archive path is not a directory");
+  }
   const file = join(dir, `${target}-${new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14)}.tar.gz`);
   const ex = await hermes(configFile, ["profile", "export", "-o", file, target], 300_000);
   const size = ex.code === 0 ? (await stat(file).catch(() => undefined))?.size ?? 0 : 0;
   if (size === 0) return fail(`the backup archive could not be made, so nothing was deleted: ${tidy(ex.out)}`);
-  await chmod(file, 0o600).catch(() => undefined);
+  if (!(await tightenFile(file))) return fail("the backup archive is not a regular file, so nothing was deleted");
   const del = await hermes(configFile, ["profile", "delete", "-y", target], 120_000);
   if (del.code !== 0) return fail(`delete failed (archive kept at ${file}): ${tidy(del.out)}`);
   if ((await listProfiles(configFile)).some((x) => x.id === target)) return fail(`Hermes still lists the profile (archive kept at ${file})`);

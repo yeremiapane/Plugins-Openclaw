@@ -229,7 +229,7 @@ func (ar *adminRouter) handleGetPeer(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	v := peerDetailView{peerView: toPeerView(p)}
+	v := peerDetailView{peerView: ar.peerViewOf(p)}
 	v.Conversations.Total = counts.Total
 	v.Conversations.LastActivityAt = counts.LastActivityAt
 	v.Conversations.ByStatus = make(map[string]int, len(counts.ByStatus))
@@ -381,6 +381,20 @@ func (ar *adminRouter) handleListAudit(w http.ResponseWriter, r *http.Request) {
 		}
 		f.Action = v
 	}
+	if v := q.Get("decision"); v != "" {
+		if v != "allow" && v != "deny" {
+			writeProblem(w, http.StatusBadRequest)
+			return
+		}
+		f.Decision = v
+	}
+	if v := q.Get("target"); v != "" {
+		if !validOperatorField(v, 128, false) || strings.ContainsAny(v, " \t") {
+			writeProblem(w, http.StatusBadRequest)
+			return
+		}
+		f.Target = v
+	}
 	if f.Since, err = parseTime(q.Get("since")); err != nil {
 		writeError(w, err)
 		return
@@ -396,6 +410,11 @@ func (ar *adminRouter) handleListAudit(w http.ResponseWriter, r *http.Request) {
 	}
 	if rows == nil {
 		rows = []domain.AuditEvent{}
+	}
+	if ar.governance != nil {
+		if g, gerr := ar.governance.GetGovernance(r.Context(), sessionOwner(r)); gerr == nil && g.MaskExports {
+			maskAudit(rows)
+		}
 	}
 	resp := auditResponse{Events: rows}
 	if n := len(rows); n > 0 {

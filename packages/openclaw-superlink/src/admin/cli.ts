@@ -1,14 +1,17 @@
 #!/usr/bin/env node
-// superlink-admin setup --pg-url <postgres://…> (--bin-dir <dir> | --release-tag vX.Y.Z | --ref <tag|commit> [--source-sha256 H] | --source-dir <checkout>) [--dir <dir>] [--public-url https://…] [--no-service]
+// superlink-admin setup [--pg-url <postgres://…>] [--bin-dir <dir> | --release-tag vX.Y.Z | --ref <tag|commit> [--source-sha256 H] | --source-dir <checkout>] [--dir <dir>] [--public-url https://…] [--no-service]
+// With no source flag the release matching this package's version is downloaded and verified.
 
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { acquireRelease, acquireSource } from "./acquire.js";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { createPrivatePostgres, pgArgs, stopPrivatePostgres, type PrivatePg } from "./postgres.js";
 import { SetupError, registerServices, setupAdmin } from "./setup.js";
+import { ENV_ADMIN_DIR, defaultAdminDir } from "./link.js";
+import { isMainModule } from "../shared/main-module.js";
+import { defaultReleaseTag } from "../shared/version.js";
 
 function arg(argv: string[], name: string): string | undefined {
   const i = argv.indexOf(name);
@@ -48,19 +51,19 @@ async function readPassword(): Promise<string> {
 
 export async function main(argv: string[]): Promise<number> {
   if (argv[0] !== "setup") {
-    process.stderr.write("usage: superlink-admin setup --pg-url <postgres://…> (--bin-dir <dir> | --release-tag vX.Y.Z | --ref <tag|commit> [--source-sha256 H] | --source-dir <checkout>) [--dir <dir>] [--public-url https://…] [--no-service]\n");
+    process.stderr.write("usage: superlink-admin setup [--pg-url <postgres://…>] [--bin-dir <dir> | --release-tag vX.Y.Z | --ref <tag|commit> [--source-sha256 H] | --source-dir <checkout>] [--dir <dir>] [--public-url https://…] [--no-service]\n");
     return 2;
   }
   const rest = argv.slice(1);
   const pg = arg(rest, "--pg-url") ?? process.env["SUPERLINK_PG_URL"];
   const sourceDir = arg(rest, "--source-dir");
   const ref = arg(rest, "--ref");
-  const tag = arg(rest, "--release-tag");
+  let tag = arg(rest, "--release-tag");
   const repo = arg(rest, "--repo");
-  if (![arg(rest, "--bin-dir"), sourceDir, ref, tag].some((v) => v !== undefined)) {
-    process.stderr.write("one of --bin-dir | --release-tag | --ref | --source-dir are required\n");
-    return 2;
-  }
+  // No source given: use the release that matches this package, so the Hub and dashboard are never a
+  // different version from the plugin. The download is checked against SHA256SUMS.
+  const defaulted = ![arg(rest, "--bin-dir"), sourceDir, ref, tag].some((v) => v !== undefined);
+  if (defaulted) tag = defaultReleaseTag();
   let priv: PrivatePg | undefined;
   let finished = false;
   try {
@@ -71,7 +74,14 @@ export async function main(argv: string[]): Promise<number> {
       return v === undefined ? {} : { [flag.slice(2).replace(/-(\w)/g, (_, c: string) => c.toUpperCase())]: Number(v) };
     };
     let binDir = arg(rest, "--bin-dir");
-    if (binDir === undefined && tag !== undefined) binDir = await acquireRelease({ tag, ...(repo ? { repo } : {}) });
+    if (binDir === undefined && tag !== undefined) {
+      try {
+        binDir = await acquireRelease({ tag, ...(repo ? { repo } : {}) });
+      } catch (e) {
+        if (!defaulted) throw e;
+        throw new Error(`${e instanceof Error ? e.message : "download failed"}\nno usable release ${tag} for this machine; pass --bin-dir <folder> or --source-dir <checkout> instead`);
+      }
+    }
     if (binDir === undefined) {
       const sha = arg(rest, "--source-sha256");
       binDir = await acquireSource({
@@ -86,7 +96,10 @@ export async function main(argv: string[]): Promise<number> {
     priv = pg ? undefined : await createPrivatePostgres(dir, Number(arg(rest, "--pg-port") ?? 55432));
     const res = setupAdmin({ dir, binDir, databaseUrl: pg ?? priv!.url, password: await readPassword(), ...(publicUrl ? { hubPublicUrl: publicUrl } : {}), ...port("--hub-port"), ...port("--admin-port"), ...port("--dash-port") });
     const notes = rest.includes("--no-service") ? [] : registerServices(dir, homedir(), process.platform, true, priv ? { binary: priv.tools.postgres, args: pgArgs(priv.dataDir, priv.port) } : undefined);
-    process.stdout.write(`${[...notes, `Dashboard: ${res.dashboardUrl}`, `Owner fingerprint: ${res.ownerFingerprint}`, `Config dir: ${res.dir} (secrets stay in files there; none were printed)`].join("\n")}\n`);
+    const linkNote = res.dir === defaultAdminDir()
+      ? "OpenClaw on this machine becomes the owner automatically when the plugin loads (restart its gateway)."
+      : `To make OpenClaw on this machine the owner, start it with ${ENV_ADMIN_DIR}=${res.dir}.`;
+    process.stdout.write(`${[...notes, `Dashboard: ${res.dashboardUrl}`, `Owner fingerprint: ${res.ownerFingerprint}`, `Config dir: ${res.dir} (secrets stay in files there; none were printed)`, linkNote].join("\n")}\n`);
     finished = true;
     return 0;
   } catch (e) {
@@ -99,6 +112,6 @@ export async function main(argv: string[]): Promise<number> {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMainModule(import.meta.url, process.argv[1])) {
   main(process.argv.slice(2)).then((c) => process.exit(c));
 }

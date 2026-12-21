@@ -59,7 +59,13 @@ export interface ReleaseParams {
 }
 
 /** Download the release archive, verify it against SHA256SUMS, extract it, and return the folder holding the binaries. */
+const RELEASE_TAG = /^v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]{1,40})?$/;
+const REPO_NAME = /^(?!\.+\/)[A-Za-z0-9._-]{1,100}\/(?!\.+$)[A-Za-z0-9._-]{1,100}$/;
+
 export async function acquireRelease(p: ReleaseParams): Promise<string> {
+  // The tag and repo go straight into a download path: keep them from moving it.
+  if (!RELEASE_TAG.test(p.tag)) throw new Error("the release tag must look like v1.2.3");
+  if (p.repo !== undefined && !REPO_NAME.test(p.repo)) throw new Error("the repository must look like owner/name");
   const f = p.fetchBytes ?? defaultFetch;
   const name = releaseAssetName(p.tag, p.platform ?? process.platform, p.arch ?? process.arch);
   const base = `https://github.com/${p.repo ?? DEFAULT_REPO}/releases/download/${p.tag}`;

@@ -17,7 +17,7 @@ jobs:
     name: Version & docs consistency
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: bash scripts/check-version.sh
       - name: Relative links in Markdown
         run: bash scripts/check-links.sh
@@ -30,10 +30,11 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: "1.26"
+          check-latest: true
           cache-dependency-path: |
             apps/hub/go.sum
             apps/dashboard/go.sum
@@ -74,10 +75,11 @@ jobs:
       GOOS: ${{ matrix.goos }}
       GOARCH: ${{ matrix.goarch }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: "1.26"
+          check-latest: true
       - name: build hub
         run: cd apps/hub && go build -trimpath -ldflags="-s -w" -o /dev/null ./cmd/superlink-hub
       - name: build dashboard
@@ -87,10 +89,11 @@ jobs:
     name: Go race detector (linux)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: "1.26"
+          check-latest: true
       - run: |
           for m in apps/hub apps/dashboard apps/peerconsole packages/protocol; do
             (cd "$m" && go test -race -count=1 ./...)
@@ -111,10 +114,11 @@ jobs:
           --health-cmd "pg_isready -U hub -d hub_test"
           --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: "1.26"
+          check-latest: true
       - name: integration tests
         env:
           TEST_DATABASE_URL: postgres://hub:hub_ci_only@localhost:5432/hub_test?sslmode=disable
@@ -124,8 +128,8 @@ jobs:
     name: Dashboard UI build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
@@ -148,8 +152,8 @@ jobs:
       run:
         working-directory: packages/openclaw-superlink
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
@@ -159,3 +163,32 @@ jobs:
       - run: npm test
       - name: pack
         run: npm pack --dry-run
+
+  # Known-vulnerability gate. govulncheck reports only advisories whose code this repo actually calls;
+  # check-latest keeps the Go toolchain on the newest 1.26 patch, which is what closes standard-library ones.
+  vulnerabilities:
+    name: Known vulnerabilities
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: "1.26"
+          check-latest: true
+          cache: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          for m in apps/hub apps/dashboard apps/peerconsole packages/protocol; do
+            echo "== $m"
+            (cd "$m" && "$(go env GOPATH)/bin/govulncheck" ./...)
+          done
+      - name: npm audit (runtime dependencies)
+        run: |
+          for d in packages/openclaw-superlink apps/dashboard/ui; do
+            echo "== $d"
+            (cd "$d" && npm ci --ignore-scripts && npm audit --omit=dev --audit-level=high)
+          done

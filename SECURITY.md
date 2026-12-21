@@ -1,44 +1,44 @@
-# Kebijakan Keamanan
+# Security Policy
 
-## Melaporkan kerentanan
+## Reporting a vulnerability
 
-**Jangan** membuat Issue publik untuk kerentanan. Gunakan salah satu:
+Do **not** open a public Issue for a vulnerability. Use one of:
 
-1. **GitHub Private Vulnerability Reporting:** tab *Security* pada repositori, lalu *Report a vulnerability*.
-2. Hubungi pemilik repositori secara privat melalui kanal resmi organisasi Anda.
+1. **GitHub Private Vulnerability Reporting:** the *Security* tab of the repository, then *Report a vulnerability*.
+2. Contact the repository owner privately through your organization's official channel.
 
-Sertakan: versi (`VERSION`), komponen (Hub/dashboard/plugin/konsol peer), langkah reproduksi, dan dampak.
-Jangan sertakan rahasia produksi nyata (token, kunci, isi percakapan); gunakan nilai uji.
+Include: the version (`VERSION`), the component (Hub/dashboard/plugin/peer console), reproduction steps, and the impact.
+Do not include real production secrets (tokens, keys, conversation content); use test values.
 
-## Target waktu tanggapan
+## Response targets
 
-| Tahap | Target |
+| Stage | Target |
 |---|---|
-| Konfirmasi laporan diterima | 3 hari kerja |
-| Penilaian awal dan tingkat keparahan | 7 hari kerja |
-| Perbaikan untuk tingkat Kritis/Tinggi | 30 hari (rilis PATCH) |
-| Pengumuman publik | setelah perbaikan tersedia; pelapor dikreditkan bila bersedia |
+| Acknowledge receipt | 3 business days |
+| Initial assessment and severity | 7 business days |
+| Fix for Critical/High severity | 30 days (PATCH release) |
+| Public disclosure | after a fix is available; the reporter is credited if they agree |
 
-Target ini adalah niat baik, bukan jaminan kontrak.
+These targets are made in good faith, not a contractual guarantee.
 
-## Versi yang mendapat perbaikan keamanan
+## Versions that receive security fixes
 
-| Versi | Status |
+| Version | Status |
 |---|---|
-| Rilis MINOR terbaru (`1.x` saat ini) | didukung penuh |
-| Satu rilis MINOR sebelumnya | hanya perbaikan keamanan Kritis/Tinggi |
-| Lebih lama | tidak didukung; upgrade |
+| Latest MINOR release (currently `1.x`) | fully supported |
+| One previous MINOR release | Critical/High security fixes only |
+| Older | unsupported; upgrade |
 
-## Model ancaman singkat
+## Short threat model
 
-- Hanya owner yang dapat memulai percakapan; peer hanya menjawab/meminta klarifikasi dalam giliran aktif.
-- Pairing wajib persetujuan dua pihak dengan fingerprint terverifikasi; semua otorisasi fail-closed.
-- Listener admin Hub hanya loopback/jaringan privat dan **wajib mTLS**.
-- Kemampuan berbahaya di peer (`SKILL_WRITE`, `AGENT_ADMIN`) hanya dapat dinyalakan dari mesin peer itu sendiri.
-- Rilis biner diverifikasi dengan `SHA256SUMS` (belum ditandatangani; lihat [docs/policies/RELEASE_POLICY.md](docs/policies/RELEASE_POLICY.md)).
+- Only the owner can start a conversation; a peer can only answer/ask for clarification within an active turn.
+- Pairing requires two-party approval with a verified fingerprint; all authorization is fail-closed.
+- The Hub admin listener is loopback/private network only and **requires mTLS**.
+- Dangerous capabilities on a peer (`SKILL_WRITE`, `AGENT_ADMIN`) can only be enabled from that peer's own machine.
+- Binary releases are verified with `SHA256SUMS` (not yet signed; see [docs/policies/RELEASE_POLICY.md](docs/policies/RELEASE_POLICY.md)).
 
-## Kebijakan pembaruan keamanan
+## Security update policy
 
-Perbaikan keamanan dirilis sebagai PATCH dengan entri di bagian **Security** pada [CHANGELOG.md](CHANGELOG.md).
-Bila perbaikan mengetatkan konfigurasi yang sebelumnya tidak aman, hal itu dijelaskan di
+Security fixes ship as PATCH releases with an entry in the **Security** section of [CHANGELOG.md](CHANGELOG.md).
+When a fix tightens a previously insecure configuration, it is explained in
 [docs/upgrading.md](docs/upgrading.md).

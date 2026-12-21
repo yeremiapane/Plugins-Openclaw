@@ -21,6 +21,7 @@ import (
 
 	"github.com/openclaw/superlink/hub/internal/attachment"
 	"github.com/openclaw/superlink/hub/internal/auth"
+	"github.com/openclaw/superlink/hub/internal/blobstore"
 	"github.com/openclaw/superlink/hub/internal/domain"
 	"github.com/openclaw/superlink/hub/internal/enrollment"
 	protocolv1 "github.com/openclaw/superlink/protocol/v1"
@@ -121,6 +122,8 @@ type mockConversationer struct {
 	openOwner       string
 	openPeer        string
 	openAttachments []protocolv1.AttachmentRef
+	// the text the Hub sent as the first question and as the last follow-up.
+	openQuestion, askQuestion string
 
 	askTurn        domain.Turn
 	askErr         error
@@ -128,24 +131,47 @@ type mockConversationer struct {
 
 	answerMsg domain.Message
 	answerErr error
+	// recorded args of the last AnswerClarification call.
+	clarifyOwner, clarifyConv, clarifyMsg, clarifyReq, clarifyAnswer string
 
 	listMessagesMsgs   []domain.Message
 	listMessagesConv   domain.Conversation
 	listMessagesErr    error
 	listMessagesOwner  string
 	listMessagesConvID string
+
+	links domain.LinkRepo
 }
 
-func (m *mockConversationer) OpenConversation(_ context.Context, ownerID, peerID, _ string, attachments []protocolv1.AttachmentRef) (domain.Conversation, domain.Turn, error) {
-	m.openOwner, m.openPeer = ownerID, peerID
+func (m *mockConversationer) OpenConversation(_ context.Context, ownerID, peerID, question string, attachments []protocolv1.AttachmentRef) (domain.Conversation, domain.Turn, error) {
+	m.openOwner, m.openPeer, m.openQuestion = ownerID, peerID, question
 	m.openAttachments = attachments
 	return m.openConv, m.openTurn, m.openErr
 }
-func (m *mockConversationer) AskFollowUp(_ context.Context, _, _, _ string, attachments []protocolv1.AttachmentRef) (domain.Turn, error) {
-	m.askAttachments = attachments
+
+func (m *mockConversationer) OpenLinkedConversation(ctx context.Context, ownerID, peerID, question string, attachments []protocolv1.AttachmentRef, stamp domain.LinkConversation) (domain.Conversation, domain.Turn, error) {
+	conv, turn, err := m.OpenConversation(ctx, ownerID, peerID, question, attachments)
+	if err != nil {
+		return domain.Conversation{}, domain.Turn{}, err
+	}
+	if m.links == nil {
+		return conv, turn, nil
+	}
+	stamp.ConversationID = conv.ID
+	if stamp.CreatedAt.IsZero() {
+		stamp.CreatedAt = time.Now().UTC()
+	}
+	if err := m.links.PutLinkConversation(ctx, ownerID, stamp); err != nil {
+		return domain.Conversation{}, domain.Turn{}, err
+	}
+	return conv, turn, nil
+}
+func (m *mockConversationer) AskFollowUp(_ context.Context, _, _, question string, attachments []protocolv1.AttachmentRef) (domain.Turn, error) {
+	m.askAttachments, m.askQuestion = attachments, question
 	return m.askTurn, m.askErr
 }
-func (m *mockConversationer) AnswerClarification(_ context.Context, _, _, _, _, _ string) (domain.Message, error) {
+func (m *mockConversationer) AnswerClarification(_ context.Context, ownerID, convID, msgID, reqID, answer string) (domain.Message, error) {
+	m.clarifyOwner, m.clarifyConv, m.clarifyMsg, m.clarifyReq, m.clarifyAnswer = ownerID, convID, msgID, reqID, answer
 	return m.answerMsg, m.answerErr
 }
 func (m *mockConversationer) ListMessages(_ context.Context, ownerID, conversationID string) ([]domain.Message, domain.Conversation, error) {
@@ -223,6 +249,9 @@ type mockAttachmenter struct {
 	completeErr error
 	downloadErr error
 
+	// opened lists the attachments whose blob was opened for download, in order.
+	opened []string
+
 	// recorded args of the last BeginUpload call, for assertions.
 	beginOwnerID, beginPeerID, beginConvID string
 	beginDirection                         domain.AttachmentDirection
@@ -275,16 +304,26 @@ func (m *mockAttachmenter) OpenDownload(_ context.Context, actorID, attachmentID
 	if m.downloadErr != nil {
 		return domain.Attachment{}, nil, m.downloadErr
 	}
+	att, err := m.Stat(context.Background(), actorID, attachmentID)
+	if err != nil {
+		return domain.Attachment{}, nil, err
+	}
+	m.opened = append(m.opened, attachmentID)
+	return att, io.NopCloser(bytes.NewReader(m.blobs[attachmentID])), nil
+}
+
+// Stat is the metadata read: same participant rule, but it never opens the blob.
+func (m *mockAttachmenter) Stat(_ context.Context, actorID, attachmentID string) (domain.Attachment, error) {
 	att, ok := m.byID[attachmentID]
 	if !ok {
-		return domain.Attachment{}, nil, domain.ErrNotFound
+		return domain.Attachment{}, domain.ErrNotFound
 	}
 	// Mirrors the real service's "no existence oracle": a non-participant
 	// actor gets the identical ErrUnauthorized a nonexistent attachment would.
 	if actorID != att.OwnerID && actorID != att.PeerID {
-		return domain.Attachment{}, nil, domain.ErrUnauthorized
+		return domain.Attachment{}, domain.ErrUnauthorized
 	}
-	return att, io.NopCloser(bytes.NewReader(m.blobs[attachmentID])), nil
+	return att, nil
 }
 
 // mockPeerAuth stubs auth.PeerAuthenticator. The real signature verification
@@ -389,11 +428,13 @@ func newAPIHarness(t *testing.T) *apiHarness {
 			Credential: enrollment.PeerCredential{Scope: "peer.answer", AllowedKinds: []string{"ANSWER", "ACK"}},
 		},
 	}
+	bindStore := inmem.New()
 	conv := &mockConversationer{
 		openConv:  domain.Conversation{ID: "conv_1", RemoteContextID: "ctx_abc", Status: domain.ConversationActive},
 		openTurn:  domain.Turn{ID: "turn_1"},
 		askTurn:   domain.Turn{ID: "turn_2"},
 		answerMsg: domain.Message{ID: "msg_1"},
+		links:     bindStore,
 	}
 	peers := &mockPeerLister{
 		peers: []domain.Peer{{ID: "peer_1", OwnerID: testOwnerID, Label: "laptop", Status: domain.PeerActive, CreatedAt: clock.Now()}},
@@ -431,13 +472,18 @@ func newAPIHarness(t *testing.T) *apiHarness {
 		},
 	}
 
-	bindStore := inmem.New()
 	waker := &recWaker{}
 	mux, err := NewRouter(Deps{
 		Bindings:        bindStore,
 		BindingsStrict:  testBindingsStrict,
 		Agents:          bindStore,
 		SkillCommands:   bindStore,
+		SkillPackages:   bindStore,
+		Health:          bindStore,
+		Links:           bindStore,
+		Governance:      bindStore,
+		AuditLog:        bindStore,
+		SkillBlobs:      blobstore.NewLocalDisk(t.TempDir()),
 		Waker:           waker,
 		Auth:            authr,
 		Guard:           guard,
@@ -568,7 +614,7 @@ func assertNoSecret(t *testing.T, body string) {
 
 func TestAuthGate(t *testing.T) {
 	h := newAPIHarness(t)
-	guard := h.liveGuardProof(actionInvite, "")
+	guard := h.liveGuardProof(actionInvite, ContentResource("x"))
 
 	tests := []struct {
 		name   string
@@ -650,7 +696,7 @@ func TestHappyPaths(t *testing.T) {
 
 	t.Run("mint invite", func(t *testing.T) {
 		w := h.do(http.MethodPost, "/v1/invites", testOwnerToken, mintInviteRequest{
-			Label: "laptop", LiveGuard: h.liveGuardProof(actionInvite, ""),
+			Label: "laptop", LiveGuard: h.liveGuardProof(actionInvite, ContentResource("laptop")),
 		})
 		if w.Code != http.StatusCreated {
 			t.Fatalf("status = %d: %s", w.Code, w.Body.String())
@@ -766,13 +812,13 @@ func TestHappyPaths(t *testing.T) {
 	t.Run("autostart switch", func(t *testing.T) {
 		off, on := false, true
 		w := h.do(http.MethodPost, "/v1/peers/peer_1/autostart", testOwnerToken, autostartPeerRequest{
-			Autostart: &off, LiveGuard: h.liveGuardProof(actionPeerAutostart, "peer_1"),
+			Autostart: &off, LiveGuard: h.liveGuardProof(actionPeerAutostart, ContentResource("peer_1", "false")),
 		})
 		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"autostart":false`) {
 			t.Fatalf("off: %d %s", w.Code, w.Body.String())
 		}
 		w = h.do(http.MethodPost, "/v1/peers/peer_1/autostart", testOwnerToken, autostartPeerRequest{
-			Autostart: &on, LiveGuard: h.liveGuardProof(actionPeerAutostart, "peer_1"),
+			Autostart: &on, LiveGuard: h.liveGuardProof(actionPeerAutostart, ContentResource("peer_1", "true")),
 		})
 		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"autostart":true`) {
 			t.Fatalf("on: %d %s", w.Code, w.Body.String())
@@ -794,13 +840,13 @@ func TestHappyPaths(t *testing.T) {
 
 	t.Run("rename and tag", func(t *testing.T) {
 		w := h.do(http.MethodPost, "/v1/peers/peer_1/display-name", testOwnerToken, renamePeerRequest{
-			DisplayName: "Kantor Jakarta", LiveGuard: h.liveGuardProof(actionPeerRename, "peer_1"),
+			DisplayName: "Kantor Jakarta", LiveGuard: h.liveGuardProof(actionPeerRename, ContentResource("peer_1", "Kantor Jakarta")),
 		})
 		if w.Code != http.StatusOK || !h.enroll.nameCalled || h.enroll.nameValue != "Kantor Jakarta" {
 			t.Fatalf("rename: %d %s", w.Code, w.Body.String())
 		}
 		w = h.do(http.MethodPost, "/v1/peers/peer_1/tags", testOwnerToken, tagPeerRequest{
-			Tags: []string{"finance", "region:id"}, LiveGuard: h.liveGuardProof(actionPeerTag, "peer_1"),
+			Tags: []string{"finance", "region:id"}, LiveGuard: h.liveGuardProof(actionPeerTag, ContentResource("peer_1", "finance", "region:id")),
 		})
 		if w.Code != http.StatusOK || len(h.enroll.tagsValue) != 2 {
 			t.Fatalf("tags: %d %s", w.Code, w.Body.String())
@@ -848,7 +894,7 @@ func TestHappyPaths(t *testing.T) {
 	t.Run("describe", func(t *testing.T) {
 		h.enroll.describeRes = domain.Peer{ID: "peer_1", Label: "laptop", Status: domain.PeerActive, Description: ptrString("ahli matematika")}
 		w := h.do(http.MethodPost, "/v1/peers/peer_1/description", testOwnerToken, describePeerRequest{
-			Description: "ahli matematika", LiveGuard: h.liveGuardProof(actionPeerDescribe, "peer_1"),
+			Description: "ahli matematika", LiveGuard: h.liveGuardProof(actionPeerDescribe, ContentResource("peer_1", "ahli matematika")),
 		})
 		if w.Code != http.StatusOK {
 			t.Fatalf("status = %d: %s", w.Code, w.Body.String())
@@ -886,7 +932,7 @@ func TestHappyPaths(t *testing.T) {
 	t.Run("describe with empty string clears description", func(t *testing.T) {
 		h.enroll.describeRes = domain.Peer{ID: "peer_1", Label: "laptop", Status: domain.PeerActive, Description: nil}
 		w := h.do(http.MethodPost, "/v1/peers/peer_1/description", testOwnerToken, describePeerRequest{
-			Description: "", LiveGuard: h.liveGuardProof(actionPeerDescribe, "peer_1"),
+			Description: "", LiveGuard: h.liveGuardProof(actionPeerDescribe, ContentResource("peer_1", "")),
 		})
 		if w.Code != http.StatusOK {
 			t.Fatalf("status = %d: %s", w.Code, w.Body.String())
@@ -903,7 +949,7 @@ func TestHappyPaths(t *testing.T) {
 
 	t.Run("initiate conversation", func(t *testing.T) {
 		w := h.do(http.MethodPost, "/v1/conversations", testOwnerToken, initiateRequest{
-			PeerID: "peer_1", Question: "status?", LiveGuard: h.liveGuardProof(actionInitiate, "peer_1"),
+			PeerID: "peer_1", Question: "status?", LiveGuard: h.liveGuardProof(actionInitiate, TurnResource("peer_1", "status?", "", nil)),
 		})
 		if w.Code != http.StatusCreated {
 			t.Fatalf("status = %d: %s", w.Code, w.Body.String())
@@ -919,7 +965,7 @@ func TestHappyPaths(t *testing.T) {
 	})
 
 	t.Run("ask follow-up", func(t *testing.T) {
-		w := h.do(http.MethodPost, "/v1/conversations/conv_1/turns", testOwnerToken, askRequest{Question: "and now?", LiveGuard: h.liveGuardProof(actionFollowUp, "conv_1")})
+		w := h.do(http.MethodPost, "/v1/conversations/conv_1/turns", testOwnerToken, askRequest{Question: "and now?", LiveGuard: h.liveGuardProof(actionFollowUp, TurnResource("conv_1", "and now?", "", nil))})
 		if w.Code != http.StatusCreated {
 			t.Fatalf("status = %d: %s", w.Code, w.Body.String())
 		}
@@ -932,7 +978,7 @@ func TestHappyPaths(t *testing.T) {
 
 	t.Run("answer clarification", func(t *testing.T) {
 		w := h.do(http.MethodPost, "/v1/clarifications/msg_clar/answer", testOwnerToken, answerClarificationRequest{
-			ConversationID: "conv_1", RequestID: "req_1", Answer: "yes", LiveGuard: h.liveGuardProof(actionClarifyAnswer, "msg_clar"),
+			ConversationID: "conv_1", RequestID: "req_1", Answer: "yes", LiveGuard: h.liveGuardProof(actionClarifyAnswer, ContentResource("msg_clar", "conv_1", "req_1", "yes")),
 		})
 		if w.Code != http.StatusCreated {
 			t.Fatalf("status = %d: %s", w.Code, w.Body.String())
@@ -1086,7 +1132,7 @@ func TestErrorMapping(t *testing.T) {
 			name: "not found -> 404",
 			set:  func(h *apiHarness) { h.conv.askErr = domain.ErrNotFound },
 			call: func(h *apiHarness) *httptest.ResponseRecorder {
-				return h.do(http.MethodPost, "/v1/conversations/conv_x/turns", testOwnerToken, askRequest{Question: "q", LiveGuard: h.liveGuardProof(actionFollowUp, "conv_x")})
+				return h.do(http.MethodPost, "/v1/conversations/conv_x/turns", testOwnerToken, askRequest{Question: "q", LiveGuard: h.liveGuardProof(actionFollowUp, TurnResource("conv_x", "q", "", nil))})
 			},
 			want: http.StatusNotFound,
 		},
@@ -1094,7 +1140,7 @@ func TestErrorMapping(t *testing.T) {
 			name: "validation -> 400",
 			set:  func(h *apiHarness) { h.askReturnErr(domain.ErrValidation) },
 			call: func(h *apiHarness) *httptest.ResponseRecorder {
-				return h.do(http.MethodPost, "/v1/conversations/conv_1/turns", testOwnerToken, askRequest{Question: "q", LiveGuard: h.liveGuardProof(actionFollowUp, "conv_1")})
+				return h.do(http.MethodPost, "/v1/conversations/conv_1/turns", testOwnerToken, askRequest{Question: "q", LiveGuard: h.liveGuardProof(actionFollowUp, TurnResource("conv_1", "q", "", nil))})
 			},
 			want: http.StatusBadRequest,
 		},
@@ -1102,7 +1148,7 @@ func TestErrorMapping(t *testing.T) {
 			name: "unauthorized (service) -> 403",
 			set:  func(h *apiHarness) { h.askReturnErr(domain.ErrUnauthorized) },
 			call: func(h *apiHarness) *httptest.ResponseRecorder {
-				return h.do(http.MethodPost, "/v1/conversations/conv_1/turns", testOwnerToken, askRequest{Question: "q", LiveGuard: h.liveGuardProof(actionFollowUp, "conv_1")})
+				return h.do(http.MethodPost, "/v1/conversations/conv_1/turns", testOwnerToken, askRequest{Question: "q", LiveGuard: h.liveGuardProof(actionFollowUp, TurnResource("conv_1", "q", "", nil))})
 			},
 			want: http.StatusForbidden,
 		},
@@ -1110,7 +1156,7 @@ func TestErrorMapping(t *testing.T) {
 			name: "invalid state -> 409",
 			set:  func(h *apiHarness) { h.askReturnErr(domain.ErrInvalidState) },
 			call: func(h *apiHarness) *httptest.ResponseRecorder {
-				return h.do(http.MethodPost, "/v1/conversations/conv_1/turns", testOwnerToken, askRequest{Question: "q", LiveGuard: h.liveGuardProof(actionFollowUp, "conv_1")})
+				return h.do(http.MethodPost, "/v1/conversations/conv_1/turns", testOwnerToken, askRequest{Question: "q", LiveGuard: h.liveGuardProof(actionFollowUp, TurnResource("conv_1", "q", "", nil))})
 			},
 			want: http.StatusConflict,
 		},
@@ -1118,7 +1164,7 @@ func TestErrorMapping(t *testing.T) {
 			name: "conflict -> 409",
 			set:  func(h *apiHarness) { h.askReturnErr(domain.ErrConflict) },
 			call: func(h *apiHarness) *httptest.ResponseRecorder {
-				return h.do(http.MethodPost, "/v1/conversations/conv_1/turns", testOwnerToken, askRequest{Question: "q", LiveGuard: h.liveGuardProof(actionFollowUp, "conv_1")})
+				return h.do(http.MethodPost, "/v1/conversations/conv_1/turns", testOwnerToken, askRequest{Question: "q", LiveGuard: h.liveGuardProof(actionFollowUp, TurnResource("conv_1", "q", "", nil))})
 			},
 			want: http.StatusConflict,
 		},
@@ -1155,7 +1201,7 @@ func TestOversizedBodyRejected(t *testing.T) {
 	h := newAPIHarness(t) // MaxRequestBytes = 2048
 	// A body larger than the ingress cap must be rejected with 400, not read.
 	huge := strings.Repeat("x", 4096)
-	w := h.do(http.MethodPost, "/v1/conversations/conv_1/turns", testOwnerToken, askRequest{Question: huge, LiveGuard: h.liveGuardProof(actionFollowUp, "conv_1")})
+	w := h.do(http.MethodPost, "/v1/conversations/conv_1/turns", testOwnerToken, askRequest{Question: huge, LiveGuard: h.liveGuardProof(actionFollowUp, TurnResource("conv_1", "q", "", nil))})
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400", w.Code)
 	}
@@ -1175,7 +1221,7 @@ func TestMalformedBodyRejected(t *testing.T) {
 
 func TestTrailingJSONRejected(t *testing.T) {
 	h := newAPIHarness(t)
-	body, err := json.Marshal(askRequest{Question: "q", LiveGuard: h.liveGuardProof(actionFollowUp, "conv_1")})
+	body, err := json.Marshal(askRequest{Question: "q", LiveGuard: h.liveGuardProof(actionFollowUp, TurnResource("conv_1", "q", "", nil))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1192,7 +1238,7 @@ func TestTrailingJSONRejected(t *testing.T) {
 
 func TestJSONContentTypeRequired(t *testing.T) {
 	h := newAPIHarness(t)
-	body, _ := json.Marshal(askRequest{Question: "q", LiveGuard: h.liveGuardProof(actionFollowUp, "conv_1")})
+	body, _ := json.Marshal(askRequest{Question: "q", LiveGuard: h.liveGuardProof(actionFollowUp, TurnResource("conv_1", "q", "", nil))})
 	r := httptest.NewRequest(http.MethodPost, "/v1/conversations/conv_1/turns", bytes.NewReader(body))
 	r.Header.Set("Authorization", "Bearer "+testOwnerToken)
 	w := httptest.NewRecorder()
@@ -1227,7 +1273,7 @@ func TestSensitiveMutationsRequireLiveGuard(t *testing.T) {
 func TestEmptyMessageTextRejected(t *testing.T) {
 	h := newAPIHarness(t)
 	w := h.do(http.MethodPost, "/v1/conversations/conv_1/turns", testOwnerToken, askRequest{
-		Question: " \t\n", LiveGuard: h.liveGuardProof(actionFollowUp, "conv_1"),
+		Question: " \t\n", LiveGuard: h.liveGuardProof(actionFollowUp, TurnResource("conv_1", "q", "", nil)),
 	})
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400", w.Code)
@@ -1262,7 +1308,7 @@ func TestInitiateWithValidAttachmentsPassedThrough(t *testing.T) {
 	ref := validRESTAttachmentRef()
 	w := h.do(http.MethodPost, "/v1/conversations", testOwnerToken, initiateRequest{
 		PeerID: "peer_1", Question: "status?", Attachments: []protocolv1.AttachmentRef{ref},
-		LiveGuard: h.liveGuardProof(actionInitiate, "peer_1"),
+		LiveGuard: h.liveGuardProof(actionInitiate, TurnResource("peer_1", "status?", "", []protocolv1.AttachmentRef{ref})),
 	})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want 201: %s", w.Code, w.Body.String())
@@ -1292,7 +1338,7 @@ func TestAskFollowUpWithValidAttachmentsPassedThrough(t *testing.T) {
 	ref := validRESTAttachmentRef()
 	w := h.do(http.MethodPost, "/v1/conversations/conv_1/turns", testOwnerToken, askRequest{
 		Question: "and now?", Attachments: []protocolv1.AttachmentRef{ref},
-		LiveGuard: h.liveGuardProof(actionFollowUp, "conv_1"),
+		LiveGuard: h.liveGuardProof(actionFollowUp, TurnResource("conv_1", "and now?", "", []protocolv1.AttachmentRef{ref})),
 	})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want 201: %s", w.Code, w.Body.String())
@@ -1339,7 +1385,8 @@ func TestAttachmentOwnerUploadDownloadRoundTrip(t *testing.T) {
 	h := newAPIHarness(t)
 	body := []byte("hello attachment bytes")
 	headers := attachmentHeaders("conv_1", "text/plain", "note.txt", body)
-	headers[headerLiveGuardProof] = auth.EncodeGuardToken(h.liveGuardProof(actionAttachmentUpload, "conv_1"))
+	sum := sha256.Sum256(body)
+	headers[headerLiveGuardProof] = auth.EncodeGuardToken(h.liveGuardProof(actionAttachmentUpload, UploadResource("conv_1", hex.EncodeToString(sum[:]), "note.txt", "text/plain")))
 
 	w := h.doRaw(http.MethodPost, "/v1/attachments", testOwnerToken, body, headers)
 	if w.Code != http.StatusCreated {
@@ -1402,10 +1449,11 @@ func TestAttachmentUploadOversizeRejected(t *testing.T) {
 		t.Fatalf("nonce: %v", err)
 	}
 	issued := clock.Now().Unix()
-	sig := ownerA.Sign(auth.GuardMessage(actionAttachmentUpload, "conv_1", nonce, issued))
+	body := []byte("this body is way bigger than the 8 byte cap")
+	sum := sha256.Sum256(body)
+	sig := ownerA.Sign(auth.GuardMessage(actionAttachmentUpload, UploadResource("conv_1", hex.EncodeToString(sum[:]), "big.txt", "text/plain"), nonce, issued))
 	proof := auth.GuardProof{Nonce: b64(nonce), IssuedAt: issued, Signature: b64(sig)}
 
-	body := []byte("this body is way bigger than the 8 byte cap")
 	headers := attachmentHeaders("conv_1", "text/plain", "big.txt", body)
 	headers[headerLiveGuardProof] = auth.EncodeGuardToken(proof)
 

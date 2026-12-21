@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { can, fmt } from './api.js'
+import { fmt } from './api.js'
 import { Field, LoadGate, Modal, Pending, Pill, Skeleton, useDash } from './ui.jsx'
 import { FactList, ResizableTh, defaultColWidth, useColumnWidths } from './widgets.jsx'
 import { HelpTip } from './widgets'
@@ -41,8 +41,8 @@ export function ArchivePanel() {
   if (!rows) return <Skeleton label="Loading archive…" />
   const ids = rows.map((row) => row.id)
   const selected = ids.filter((id) => picked[id])
-  const canWrite = me.writes && can(me.role, 'admin')
-  const canRevoke = me.writes && can(me.role, 'operator')
+  const canWrite = me.writes
+  const canRevoke = me.writes
 
   return (
     <div className="stack">

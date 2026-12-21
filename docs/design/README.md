@@ -2,7 +2,9 @@
 
 **Versi dokumen:** 0.2 (revisi arsitektur native-first + mutual verification)  
 **Tanggal:** 19 Oktober 2026  
-**Status:** Rancangan; **belum** merupakan software/plugin yang sudah dibangun atau diuji.
+**Status:** desain asli (catatan keputusan). Sistem **sudah dibangun**; keadaan terkini ada di [docs/README.md](../README.md).
+
+> **Yang berbeda dari desain:** Redis dan adapter Python pengetahuan tidak dibangun; ditambahkan dashboard admin, konsol lokal peer, kebijakan lokal peer, dan pemasang native tanpa Docker.
 
 ## Tujuan paket
 
@@ -52,7 +54,7 @@ Mulai dari **Overview → Rencana Awal → Tahapan → Goals → Testing → Dep
 - [ngrok Linux agent](https://ngrok.com/download/linux)
 - [ngrok Docker agent](https://ngrok.com/download/docker)
 
-> **Perhatian:** perintah `openclaw superlink ...`, nama npm `@your-org/openclaw-superlink`, serta domain pada dokumen ini adalah **spesifikasi yang direncanakan**, bukan fungsi/package aktif sekarang. Versi Plugin SDK dan konfigurasi agent harus diuji pada **versi OpenClaw aktual** sebelum diimplementasikan.
+> **Catatan:** perintah `openclaw superlink ...` kini ada (plugin dipasang dari `.tgz` rilis). Nama npm `@your-org/openclaw-superlink` dan domain pada dokumen ini hanya contoh; paket belum dipublikasikan ke registry. Versi Plugin SDK dan konfigurasi agent harus diuji pada **versi OpenClaw aktual** sebelum diimplementasikan.
 
 ## Revisi v0.2 — keputusan wajib (19 Oktober 2026)
 
@@ -82,4 +84,4 @@ Mulai dari **Overview → Rencana Awal → Tahapan → Goals → Testing → Dep
 - [Native device join-code: **berbeda** dari SuperLink pairing](https://docs.openclaw.ai/cli/connect)
 - [ngrok plan dan static development domain](https://ngrok.com/pricing)
 
-> **Pembatasan klaim:** format `/superlink ...`, API Hub, payload pairing, dan konfigurasi relay adalah spesifikasi *yang akan dibangun*, belum command OpenClaw bawaan. Contoh kode konfigurasi adalah blueprint yang perlu diuji pada OpenClaw versi target. Ketentuan persetujuan dua pihak merupakan **fitur custom SuperLink**; pairing native `openclaw connect` bukan pengganti A2A multi-Gateway independen.
+> **Catatan:** `/superlink ...`, API Hub, payload pairing, dan relay kini diimplementasikan; yang berlaku adalah kode dan [configuration](../configuration.md). Contoh kode konfigurasi adalah blueprint yang perlu diuji pada OpenClaw versi target. Ketentuan persetujuan dua pihak merupakan **fitur custom SuperLink**; pairing native `openclaw connect` bukan pengganti A2A multi-Gateway independen.

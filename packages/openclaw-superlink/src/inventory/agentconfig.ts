@@ -1,6 +1,9 @@
-import { chmod, chown, copyFile, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { readdir, readFile, rm } from "node:fs/promises";
 import { execFile } from "node:child_process";
+import { fastStartEnv } from "./cliEnv.js";
+import { isBlockedAddress, isBlockedHostname } from "./netguard.js";
 import { basename, dirname, join } from "node:path";
+import { assertRegularFile, backupRegularFile, replaceRegularFile, type RegularFile } from "./dirlock.js";
 import type { AgentRuntime } from "../hub-client/types.js";
 
 /**
@@ -544,24 +547,16 @@ export async function readAgentConfig(runtime: AgentRuntime, file: string | unde
   }
 }
 
-/** A replaced file keeps the owner and mode of the one it replaces (this process may run as root, the agent does not). */
-async function keepOwner(tmp: string, file: string): Promise<void> {
-  const st = await stat(file);
-  await chmod(tmp, st.mode & 0o777).catch(() => undefined);
-  if (process.getuid?.() === 0) await chown(tmp, st.uid, st.gid).catch(() => undefined);
-}
-
 async function keepBackups(file: string): Promise<string> {
-  const stamp = new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14);
-  const name = `${basename(file)}.superlink-bak-${stamp}`;
-  await copyFile(file, join(dirname(file), name));
-  if (process.getuid?.() === 0) {
-    const st = await stat(file);
-    await chown(join(dirname(file), name), st.uid, st.gid).catch(() => undefined);
-  }
+  const name = await backupRegularFile(file);
   const old = (await readdir(dirname(file))).filter((n) => n.startsWith(`${basename(file)}.superlink-bak-`)).sort();
   for (const n of old.slice(0, Math.max(0, old.length - 3))) await rm(join(dirname(file), n), { force: true });
   return name;
+}
+
+async function previousFile(file: string, exists: boolean): Promise<RegularFile | undefined> {
+  if (!exists) return undefined;
+  return assertRegularFile(file);
 }
 
 /** Applies a patch of {settingKey: value}. Everything is validated before anything is written. */
@@ -636,10 +631,7 @@ export async function writeAgentConfig(runtime: AgentRuntime, file: string | und
     for (const [f, v] of changes) if (done.includes(f.key) && valueOf(runtime, text, f, scope) !== (v === "" && f.type !== "chain" && fmt === "json" ? undefined : v)) throw new Error(`${f.key}: could not be written safely`);
     if (fmt === "json") JSON.parse(text);
     const backup = before === undefined ? "" : await keepBackups(file);
-    const tmp = `${file}.superlink-tmp`;
-    await writeFile(tmp, text, "utf8");
-    if (before !== undefined) await keepOwner(tmp, file);
-    await rename(tmp, file);
+    await replaceRegularFile(file, text, await previousFile(file, before !== undefined));
     return { ok: true, message: `updated ${done.join(", ")}${backup ? ` (backup ${backup})` : ""}` };
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message.slice(0, 140) : "error" };
@@ -675,7 +667,7 @@ async function readJson(file: string): Promise<unknown> {
 
 function runCli(cmd: string, args: string[], timeoutMs: number): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(cmd, args, { timeout: timeoutMs, maxBuffer: 16 << 20, windowsHide: true }, (err, out) => (err ? reject(err) : resolve(out)));
+    execFile(cmd, args, { timeout: timeoutMs, maxBuffer: 16 << 20, windowsHide: true, env: fastStartEnv() }, (err, out) => (err ? reject(err) : resolve(out)));
   });
 }
 
@@ -730,28 +722,7 @@ export function catalogUrlAllowed(raw: string): boolean {
     return false;
   }
   if (u.protocol !== "https:" || u.username !== "" || u.password !== "" || !CATALOG_URL.test(raw)) return false;
-  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host === "metadata.google.internal") return false;
-  return !isBlockedAddress(host);
-}
-
-function isBlockedAddress(host: string): boolean {
-  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
-  if (v4) {
-    const o = v4.slice(1).map((n) => Number(n));
-    if (o.some((n) => n > 255)) return true;
-    const a = o[0]!;
-    const b = o[1]!;
-    if (a === 0 || a === 10 || a === 127 || a >= 224) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true;
-    return false;
-  }
-  if (!host.includes(":")) return false;
-  const v6 = host.split("%")[0] ?? host;
-  return v6 === "::" || v6 === "::1" || v6.startsWith("fe80:") || v6.startsWith("fc") || v6.startsWith("fd");
+  return !isBlockedHostname(u.hostname) && !isBlockedAddress(u.hostname);
 }
 
 interface HermesCatalog {
@@ -842,12 +813,10 @@ async function fillHermesCatalog(file: string, configFile: string | undefined): 
   }
   const cat = asHermesCatalog(data);
   if (!cat) return undefined;
-  const tmp = `${file}.${process.pid}.tmp`;
   try {
-    await writeFile(tmp, JSON.stringify(cat), { mode: 0o600 });
-    await rename(tmp, file);
+    await replaceRegularFile(file, JSON.stringify(cat));
   } catch {
-    await rm(tmp, { force: true }).catch(() => undefined);
+    // A catalog that cannot be saved is still usable for this call.
   }
   return cat;
 }
@@ -911,24 +880,107 @@ const KEPT_VALUE = /^(\s*(?:- )?"?([A-Za-z0-9_.-]+)"?\s*[:=]\s*)"?__KEPT_SECRET_
 interface KeptSecret {
   block: boolean;
   key?: string;
-  /** Exact original text that replaces the placeholder. */
+  /** Exact original text that replaces the placeholder on a line. */
   value: string;
+  /** A YAML list item, restored only on a "- value" line. */
+  list?: boolean;
 }
 
 function maskable(line: string): RegExpExecArray | null {
   const m = KV_LINE.exec(line);
   if (!m || !SECRET_KEY.test(m[2]!)) return null;
   const v = m[3]!.trim();
-  if (v === "" || /^[|>{[]/.test(v) || KEPT.test(v) || v === "null" || v === "true" || v === "false") return null;
+  if (v === "" || v === "[" || v === "{" || /^[|>]/.test(v) || KEPT.test(v) || v === "null" || v === "true" || v === "false") return null;
   return m;
+}
+
+const INLINE_ASSIGN = /([{\s,])("?)([A-Za-z0-9_.-]+)\2(\s*[:=]\s*)("(?:\\.|[^"\n])*"|'(?:\\.|[^'\n])*'|[^\s,}\]#]+)/g;
+const INLINE_KEPT = /([{\s,])("?)([A-Za-z0-9_.-]+)\2(\s*[:=]\s*)"?__KEPT_SECRET_(\d+)__"?/g;
+const LIST_KEPT = /^(\s*-\s+)"?__KEPT_SECRET_(\d+)__"?(.*)$/;
+
+function maskInlineAssignments(line: string, hide: (secret: KeptSecret) => number): string {
+  if (!line.includes("{")) return line;
+  return line.replace(INLINE_ASSIGN, (all, pre: string, q: string, key: string, sep: string, val: string) => {
+    const trimmed = val.trim();
+    if (!SECRET_KEY.test(key) || KEPT.test(trimmed) || trimmed === "" || trimmed === "null" || trimmed === "true" || trimmed === "false") return all;
+    const n = hide({ block: false, key, value: trimmed });
+    return `${pre}${q}${key}${q}${sep}"__KEPT_SECRET_${n}__"`;
+  });
 }
 
 function indentWidth(line: string): number {
   return (/^[ \t]*/.exec(line)?.[0] ?? "").length;
 }
 
+function scanJsonSecrets(text: string): { masked: string; kept: KeptSecret[] } | undefined {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return undefined;
+  let doc: unknown;
+  try {
+    doc = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (doc === null || typeof doc !== "object") return undefined;
+  const kept: KeptSecret[] = [];
+  const hide = (key: string, value: string): string => {
+    const n = kept.length;
+    kept.push({ block: false, key, value });
+    return `__KEPT_SECRET_${n}__`;
+  };
+  const walk = (node: unknown, key: string | undefined): unknown => {
+    if (typeof node === "string") {
+      if (key !== undefined && SECRET_KEY.test(key) && node !== "") return hide(key, node);
+      return node;
+    }
+    if (Array.isArray(node)) {
+      return node.map((item) => {
+        if (typeof item === "string" && key !== undefined && SECRET_KEY.test(key) && item !== "") return hide(key, item);
+        return walk(item, key);
+      });
+    }
+    if (typeof node === "object") {
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(node as Record<string, unknown>)) out[k] = walk(v, k);
+      return out;
+    }
+    return node;
+  };
+  const masked = JSON.stringify(walk(doc, undefined), null, 2);
+  return { masked: text.endsWith("\n") ? `${masked}\n` : masked, kept };
+}
+
+function restoreJsonSecrets(edited: string, kept: KeptSecret[]): string {
+  let doc: unknown;
+  try {
+    doc = JSON.parse(edited);
+  } catch {
+    throw new Error("the settings text is not valid JSON");
+  }
+  const walk = (node: unknown, key: string | undefined): unknown => {
+    if (typeof node === "string") {
+      const mark = /^__KEPT_SECRET_(\d+)__$/.exec(node);
+      if (!mark) return node;
+      const secret = kept[Number(mark[1])];
+      if (!secret || secret.block || secret.key !== key) throw new Error("a protected value was moved off its setting");
+      return secret.value;
+    }
+    if (Array.isArray(node)) return node.map((item) => walk(item, key));
+    if (node !== null && typeof node === "object") {
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(node as Record<string, unknown>)) out[k] = walk(v, k);
+      return out;
+    }
+    return node;
+  };
+  const text = JSON.stringify(walk(doc, undefined), null, 2);
+  return edited.endsWith("\n") ? `${text}\n` : text;
+}
+
 /** Masked text plus the secret each placeholder stands for, in placeholder order. */
 function scanSecrets(text: string): { masked: string; kept: KeptSecret[] } {
+  const asJson = scanJsonSecrets(text);
+  if (asJson !== undefined) return asJson;
   const lines = text.split("\n");
   const kept: KeptSecret[] = [];
   const out: string[] = [];
@@ -937,8 +989,28 @@ function scanSecrets(text: string): { masked: string; kept: KeptSecret[] } {
     kept.push(secret);
     return n;
   };
+  let listKey: { indent: number; key: string } | undefined;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
+    if (listKey !== undefined) {
+      if (line.trim() !== "" && indentWidth(line) <= listKey.indent) listKey = undefined;
+      else if (line.trim() !== "") {
+        const item = /^(\s*-\s+)(\S.*?)(\s+#.*)?(\r?)$/.exec(line);
+        if (item) {
+          const n = hide({ block: false, key: listKey.key, value: item[2]!.trim(), list: true });
+          out.push(`${item[1]}"__KEPT_SECRET_${n}__"${item[3] ?? ""}${item[4] ?? ""}`);
+          continue;
+        }
+        out.push(maskInlineAssignments(line, hide));
+        continue;
+      }
+    }
+    const bare = /^(\s*)"?([A-Za-z0-9_.-]+)"?\s*:\s*(\r?)$/.exec(line);
+    if (bare && SECRET_KEY.test(bare[2]!)) {
+      listKey = { indent: bare[1]!.length, key: bare[2]! };
+      out.push(line);
+      continue;
+    }
     const block = BLOCK_HEAD.exec(line);
     if (block && SECRET_KEY.test(block[2]!)) {
       const indent = block[1]!.length;
@@ -964,7 +1036,7 @@ function scanSecrets(text: string): { masked: string; kept: KeptSecret[] } {
     if (m && key !== undefined) {
       const n = hide({ block: false, key, value: m[3]!.trim() });
       out.push(`${m[1]}"__KEPT_SECRET_${n}__"${m[4]}${m[5] ?? ""}${m[6]}`);
-    } else out.push(line);
+    } else out.push(maskInlineAssignments(line, hide));
   }
   return { masked: out.join("\n"), kept };
 }
@@ -974,9 +1046,15 @@ function maskSecrets(text: string): string {
   return scanSecrets(text).masked;
 }
 
+/** Hides secret-looking values before text leaves this machine. Placeholders are not reversible here. */
+export function redactSecrets(text: string): string {
+  return maskSecrets(text);
+}
+
 /** Puts each placeholder back only where it was masked. A placeholder moved onto another key is refused. */
 function restoreSecrets(edited: string, original: string): string {
   const kept = scanSecrets(original).kept;
+  if (scanJsonSecrets(original) !== undefined) return restoreJsonSecrets(edited, kept);
   return edited
     .split("\n")
     .map((line) => {
@@ -986,11 +1064,24 @@ function restoreSecrets(edited: string, original: string): string {
         if (!secret?.block) throw new Error("a protected value was changed or removed in a way that cannot be restored");
         return `${block[1]}${secret.value}`;
       }
+      const item = LIST_KEPT.exec(line);
+      if (item) {
+        const secret = kept[Number(item[2])];
+        if (!secret?.list || secret.key === undefined) throw new Error("a protected value was moved off its setting");
+        return `${item[1]}${secret.value}${item[3] ?? ""}`;
+      }
       const inline = KEPT_VALUE.exec(line);
       if (inline) {
         const secret = kept[Number(inline[3])];
-        if (!secret || secret.block || secret.key !== inline[2]) throw new Error("a protected value was moved off its setting");
+        if (!secret || secret.block || secret.list || secret.key !== inline[2]) throw new Error("a protected value was moved off its setting");
         return `${inline[1]}${secret.value}${inline[4]}${inline[5] ?? ""}${inline[6]}`;
+      }
+      if (INLINE_KEPT.test(line)) {
+        return line.replace(INLINE_KEPT, (all, pre: string, q: string, key: string, sep: string, num: string) => {
+          const secret = kept[Number(num)];
+          if (!secret || secret.block || secret.list || secret.key !== key) throw new Error("a protected value was moved off its setting");
+          return `${pre}${q}${key}${q}${sep}${secret.value}`;
+        });
       }
       if (KEPT.test(line)) throw new Error("a protected value was moved off its setting");
       return line;
@@ -1032,10 +1123,7 @@ export async function writeRawConfig(runtime: AgentRuntime, file: string | undef
     if (text === before) return { ok: true, message: "no change" };
     lightSyntax(runtime, text);
     const backup = before === undefined ? "" : await keepBackups(file);
-    const tmp = `${file}.superlink-tmp`;
-    await writeFile(tmp, text, "utf8");
-    if (before !== undefined) await keepOwner(tmp, file);
-    await rename(tmp, file);
+    await replaceRegularFile(file, text, await previousFile(file, before !== undefined));
     return { ok: true, message: `file replaced${backup ? ` (backup ${backup})` : ""}` };
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message.slice(0, 140) : "error" };

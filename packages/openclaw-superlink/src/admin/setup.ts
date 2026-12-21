@@ -5,9 +5,10 @@
 
 import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, openSync, closeSync, writeSync, writeFileSync, readFileSync, copyFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { loadOrCreateOwnerIdentity, ownerKeyPath } from "../owner/identity.js";
+import { writeOwnerLink } from "./link.js";
 
 export interface SetupOptions {
   dir: string;
@@ -149,11 +150,13 @@ export function setupAdmin(o: SetupOptions): SetupResult {
       DASH_USERS_FILE: join(o.dir, "dashboard-users.json"),
     }),
   );
+  // Lets the OpenClaw plugin on this machine become the owner without any env variables (see admin/link.ts).
+  const ownerLink = writeOwnerLink(o.dir, { hubUrl: `http://127.0.0.1:${hubPort}`, bearerFile: resolve(tokenFile), configDir: resolve(o.dir) });
   return {
     dir: o.dir,
     dashboardUrl: `http://localhost:${dashPort}`,
     ownerFingerprint: identity.fingerprint,
-    files: [hubEnv, dashEnv, tokenFile, signKey, join(pki, "ca.pem")],
+    files: [hubEnv, dashEnv, tokenFile, signKey, join(pki, "ca.pem"), ownerLink],
   };
 }
 

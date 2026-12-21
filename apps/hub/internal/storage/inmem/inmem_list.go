@@ -148,6 +148,12 @@ func (s *Store) List(_ context.Context, f domain.AuditFilter) ([]domain.AuditEve
 		if f.Action != "" && e.Action != f.Action {
 			continue
 		}
+		if f.Decision != "" && e.Decision != f.Decision {
+			continue
+		}
+		if f.Target != "" && (e.TargetID == nil || *e.TargetID != f.Target) {
+			continue
+		}
 		if f.Since != nil && e.HappenedAt.Before(*f.Since) {
 			continue
 		}

@@ -1,62 +1,62 @@
 # SuperLink
 
-Control plane ("Hub") berbahasa Go yang memungkinkan satu owner OpenClaw bertanya ke banyak OpenClaw eksternal
-(peer) lewat WSS keluar. Hanya owner yang boleh memulai percakapan; peer hanya menjawab atau meminta klarifikasi
-dalam giliran aktif. Setiap peer wajib melewati pairing dua pihak dengan fingerprint terverifikasi. Semua otorisasi
-fail-closed dan tersimpan permanen di PostgreSQL.
+A control plane ("Hub") written in Go that lets one OpenClaw owner ask many external OpenClaw instances
+(peers) over outbound WSS. Only the owner may start a conversation; a peer can only answer or ask for clarification
+within an active turn. Every peer must go through two-party pairing with a verified fingerprint. All authorization is
+fail-closed and persisted in PostgreSQL.
 
-**Versi:** lihat [`VERSION`](VERSION) · [CHANGELOG](CHANGELOG.md) · [Lisensi](LICENSE)
+**Version:** see [`VERSION`](VERSION) · [CHANGELOG](CHANGELOG.md) · [License](LICENSE)
 
-## Komponen
+## Components
 
-| Komponen | Lokasi | Keterangan |
+| Component | Location | Description |
 |---|---|---|
-| Hub | `apps/hub` | Go; REST + WSS, listener admin mTLS, migrasi otomatis |
-| Dashboard | `apps/dashboard` | BFF Go (tanpa dependensi eksternal) + UI React/Vite |
-| Konsol peer | `apps/peerconsole` | Go; halaman loopback untuk pairing dan kebijakan lokal peer |
-| Protokol | `packages/protocol` | skema envelope v1 dan tipe bersama |
-| Plugin OpenClaw | `packages/openclaw-superlink` | peer, CLI `superlink-admin/-owner/-peer`, adapter A2A |
-| Deploy & ops | `deploy/`, `ops/` | compose, runbook, pemasang native, skill dan cron |
-| Tes | `tests/` | vektor kontrak dan E2E |
+| Hub | `apps/hub` | Go; REST + WSS, mTLS admin listener, automatic migrations |
+| Dashboard | `apps/dashboard` | Go BFF (no external dependencies) + React/Vite UI |
+| Peer console | `apps/peerconsole` | Go; loopback page for pairing and the peer's local policy |
+| Protocol | `packages/protocol` | envelope v1 schema and shared types |
+| Plugin and peer connector | `packages/openclaw-superlink` | OpenClaw plugin, peer connector for any agent with an A2A endpoint (Hermes, etc.), `superlink-admin/-owner/-peer/-inventory` CLIs. Agent map: [docs/installation.md §2.0](docs/installation.md); commands: [docs/commands.md](docs/commands.md); installation by an AI agent: [docs/ai-agent-install.md](docs/ai-agent-install.md) |
+| Deploy & ops | `deploy/`, `ops/` | compose, runbooks, native installers, skills and cron |
+| Tests | `tests/` | contract vectors and E2E |
 
-## Mulai cepat
+## Quick start
 
-Persyaratan: Go 1.26 (build dari sumber), Node 22+, PostgreSQL 14+ (atau Docker). Panduan lengkap Docker maupun
-native, Windows/Linux/macOS: **[docs/installation.md](docs/installation.md)**.
+Requirements: Go 1.26 (to build from source), Node 22+, PostgreSQL 14+ (or Docker). The full guide, for Docker and
+native installs on Windows/Linux/macOS: **[docs/installation.md](docs/installation.md)**.
 
 ```sh
-# Hub + dashboard native; PostgreSQL privat dibuat otomatis bila --pg-url tidak diberikan
-superlink-admin setup --release-tag vX.Y.Z      # atau --source-dir <repo>, --bin-dir <folder>
+# Native Hub + dashboard; a private PostgreSQL is created automatically when --pg-url is not given
+superlink-admin setup --release-tag vX.Y.Z      # or --source-dir <repo>, --bin-dir <folder>
 ```
 
-Peer: `ops/install/install-peer.sh` (atau `.ps1`), lalu `openclaw superlink join <KODE>` dengan kode undangan dari dashboard.
+Peer: `ops/install/install-peer.sh` (or `.ps1`), then `openclaw superlink join <CODE>` with the invite code from the dashboard.
 
-## Dokumentasi
+## Documentation
 
-[docs/README.md](docs/README.md) adalah indeksnya: instalasi, [konfigurasi](docs/configuration.md),
-[arsitektur](docs/architecture.md), [pemecahan masalah](docs/troubleshooting.md), [upgrade](docs/upgrading.md),
-[kebijakan rilis](docs/policies/RELEASE_POLICY.md), dan [desain](docs/design/README.md).
-Berkontribusi: [CONTRIBUTING](CONTRIBUTING.md) · Keamanan: [SECURITY](SECURITY.md) · Bantuan: [SUPPORT](SUPPORT.md).
+[docs/README.md](docs/README.md) is the index: installation, [configuration](docs/configuration.md),
+[architecture](docs/architecture.md), [troubleshooting](docs/troubleshooting.md), [upgrading](docs/upgrading.md),
+[release policy](docs/policies/RELEASE_POLICY.md), and [design](docs/design/README.md).
+Contributing: [CONTRIBUTING](CONTRIBUTING.md) · Security: [SECURITY](SECURITY.md) · Help: [SUPPORT](SUPPORT.md).
 
-## Struktur repositori
+## Repository layout
 
 ```
 apps/hub/            Hub (Go): cmd/, internal/, migrations/ (0001..0025)
-apps/dashboard/      BFF Go + ui/ (React, Vite) -> web/ (hasil build, ter-embed)
-apps/peerconsole/    konsol lokal peer (Go)
-packages/protocol/   skema dan tipe protokol v1
-packages/openclaw-superlink/  plugin TypeScript
+apps/dashboard/      Go BFF + ui/ (React, Vite) -> web/ (build output, embedded)
+apps/peerconsole/    local peer console (Go)
+packages/protocol/   protocol v1 schemas and types
+packages/openclaw-superlink/  TypeScript plugin
 deploy/              compose.yaml, .env.example, runbooks/
-ops/                 install/ (pemasang native), peer/, cron/, host-b-skill/
+ops/                 install/ (native installers), peer/, cron/, host-b-skill/
 scripts/             check-version.sh, release-notes.sh
 tests/               contract/, e2e/
 docs/                installation, configuration, architecture, troubleshooting, upgrading, design/, policies/, framework/
-templates/srmf/      template kerangka rilis yang dapat dipakai ulang
+templates/srmf/      reusable release-framework template
 ```
 
-## Build & test (pengembang)
+## Build & test (developers)
 
-Butuh Go 1.26. Dari root repo (workspace menyambungkan semua modul Go):
+Requires Go 1.26. From the repo root (the workspace links all Go modules):
 
 ```sh
 make build        # go build both modules
@@ -81,7 +81,7 @@ database is provided:
 TEST_DATABASE_URL=postgres://... go test -tags integration ./internal/storage/postgres/...
 ```
 
-## Kontrak penyimpanan
+## Storage contracts
 
 Later waves depend on the repository interfaces in
 `apps/hub/internal/domain/repo.go`: `OwnerRepo`, `InviteRepo` (atomic single-use
@@ -91,7 +91,7 @@ Later waves depend on the repository interfaces in
 `WithTx` transaction runner. Two implementations satisfy them: `inmem` (tests)
 and `postgres` (production).
 
-## Rilis
+## Releases
 
-Satu versi untuk seluruh produk (`VERSION`); tag `vX.Y.Z` memicu workflow rilis yang membangun plugin `.tgz`,
-binary, dan `SHA256SUMS`. Kebijakan: [RELEASE_POLICY](docs/policies/RELEASE_POLICY.md). Kerangka: [SRMF](docs/framework/SRMF.md).
+One version for the whole product (`VERSION`); a `vX.Y.Z` tag triggers the release workflow, which builds the plugin `.tgz`,
+the binaries, and `SHA256SUMS`. Policy: [RELEASE_POLICY](docs/policies/RELEASE_POLICY.md). Framework: [SRMF](docs/framework/SRMF.md).

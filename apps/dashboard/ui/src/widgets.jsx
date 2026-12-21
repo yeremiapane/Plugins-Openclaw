@@ -116,7 +116,6 @@ export const HELP = {
   ownerAFingerprint: 'Fingerprint of the owner\'s key. Compare it over a channel you trust.',
   peerBFingerprint: 'Fingerprint of the peer\'s key. Type it again when approving.',
   name: 'Name used to sign in to the panel.',
-  role: 'viewer can only look. operator changes peers and invites. admin also manages users and policy.',
   disabled: 'A disabled user cannot sign in.',
   created: 'When this panel account was created.',
 }
@@ -420,7 +419,7 @@ const NAMES = {
   ackedAt: 'Received at', execState: 'Execution', quarantined: 'Quarantined', lastError: 'Last error',
   actorId: 'Actor', action: 'Action', targetId: 'Target', decision: 'Decision', happenedAt: 'Time',
   metadata: 'Metadata', pairingId: 'Pairing', inviteId: 'Invites', ownerAFingerprint: 'Owner fingerprint',
-  peerBFingerprint: 'Peer fingerprint', name: 'Name', role: 'Role', disabled: 'Disabled', created: 'Created',
+  peerBFingerprint: 'Peer fingerprint', name: 'Name', disabled: 'Disabled', created: 'Created',
 }
 
 function HelpIcon() {

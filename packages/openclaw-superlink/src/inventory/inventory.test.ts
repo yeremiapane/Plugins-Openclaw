@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { parseFrontmatter, scanAgentFiles, scanSkillsDir, type FsLike } from "./skills.js";
 import { collectHostInventory, reportHostInventory } from "./host.js";
 import { collectOwnerAgents, workspaceSkillsDir } from "../owner/agent-report.js";
@@ -107,7 +108,7 @@ test("collectOwnerAgents attaches workspace skills and globally enabled ones", a
 
 test("an OpenClaw skill command uses that agent's workspace, not the shared folder", () => {
   const config = { agents: { entries: { main: { workspace: "/w/main" }, bob: {} } } };
-  assert.equal(workspaceSkillsDir(config, "main", "/shared"), "/w/main/skills");
+  assert.equal(workspaceSkillsDir(config, "main", "/shared"), join("/w/main", "skills"));
   assert.equal(workspaceSkillsDir(config, "bob", "/shared"), "/shared");
 });
 

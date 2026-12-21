@@ -35,4 +35,9 @@ var Files = []string{
 	"0023_agent_admin.sql",
 	"0024_ext.sql",
 	"0025_peer_autostart.sql",
+	"0026_skill_packages.sql",
+	"0027_health_issues.sql",
+	"0028_peer_links.sql",
+	"0029_governance.sql",
+	"0030_link_agents.sql",
 }

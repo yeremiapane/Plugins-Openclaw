@@ -23,6 +23,10 @@ type OwnerRepo interface {
 	// retired atomically so the "one active key per owner" invariant holds.
 	// A duplicate (owner_id, key_fingerprint) returns ErrConflict.
 	AddOwnerKey(ctx context.Context, k OwnerKey) (OwnerKey, error)
+	// ActivateOwnerKey makes a fingerprint that is already stored the owner's
+	// sole active key. Any other active key is retired in the same transaction.
+	// ErrNotFound means that fingerprint was never stored for the owner.
+	ActivateOwnerKey(ctx context.Context, ownerID, fingerprint string, at time.Time) (OwnerKey, error)
 	// GetActiveOwnerKey returns the owner's currently active key, or ErrNotFound
 	// if the owner has no active key registered.
 	GetActiveOwnerKey(ctx context.Context, ownerID string) (OwnerKey, error)
@@ -259,6 +263,9 @@ type AttachmentRepo interface {
 	// DeleteAttachment permanently removes the metadata row. Callers delete
 	// the underlying blob (if any) separately via internal/blobstore.
 	DeleteAttachment(ctx context.Context, id string) error
+	// ListPeerBlobKeys returns blob keys for attachments of this peer, including
+	// files stored on its conversations. Callers delete the blobs themselves.
+	ListPeerBlobKeys(ctx context.Context, peerID string) ([]string, error)
 }
 
 // Store aggregates every repository and provides transactional execution.

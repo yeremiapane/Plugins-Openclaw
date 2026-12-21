@@ -99,7 +99,7 @@ func (s *server) mountHiddenAgents(mux *http.ServeMux) {
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, http.StatusOK, s.hiddenView())
 	}))
-	mux.HandleFunc("POST /api/settings/agents", s.userWrite(roleAdmin, s.handleHideAgent))
+	mux.HandleFunc("POST /api/settings/agents", s.userWrite(s.handleHideAgent))
 }
 
 func (s *server) handleHideAgent(w http.ResponseWriter, r *http.Request) {
@@ -130,6 +130,7 @@ func (s *server) handleHideAgent(w http.ResponseWriter, r *http.Request) {
 		}
 		next = append(next, key)
 	}
+	keepWrite(r)
 	s.hidden.replace(next)
 	if err := s.persistSettings(); err != nil {
 		s.hidden.replace(before)

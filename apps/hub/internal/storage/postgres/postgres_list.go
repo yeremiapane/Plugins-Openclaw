@@ -184,6 +184,12 @@ func (s *Store) List(ctx context.Context, f domain.AuditFilter) ([]domain.AuditE
 	if f.Action != "" {
 		w.add("action = ?", f.Action)
 	}
+	if f.Decision != "" {
+		w.add("decision = ?", f.Decision)
+	}
+	if f.Target != "" {
+		w.add("target_id = ?", f.Target)
+	}
 	if f.Since != nil {
 		w.add("happened_at >= ?", *f.Since)
 	}

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { HubClient, type FetchLike } from "../hub-client/client.js";
@@ -48,7 +49,7 @@ function wire(responses: { status: number; body: unknown }[], now = 5_000): { cm
   return { cmds: new OwnerCommands({ client, identity, guard }), seen };
 }
 
-test("invite POSTs /v1/invites with a peer.invite live-guard (resourceID empty)", async () => {
+test("invite POSTs /v1/invites with a peer.invite live-guard bound to the label", async () => {
   const { cmds, seen } = wire([
     { status: 201, body: { inviteId: "inv-1", token: "ONE-TIME-TOKEN", scope: "peer.invite", label: "laptop", expiresAt: "2026-10-22T09:00:00Z" } },
   ]);
@@ -63,7 +64,7 @@ test("invite POSTs /v1/invites with a peer.invite live-guard (resourceID empty)"
   const lg = call.body.liveGuard;
   assert.equal(lg.issuedAt, 5);
   const nonce = new Uint8Array(Buffer.from(lg.nonce, "base64url"));
-  const msg = guardMessage("peer.invite", "", nonce, lg.issuedAt);
+  const msg = guardMessage("peer.invite", createHash("sha256").update("laptop").digest("hex"), nonce, lg.issuedAt);
   assert.ok(verify(identity.publicKey, msg, new Uint8Array(Buffer.from(lg.signature, "base64url"))));
 });
 

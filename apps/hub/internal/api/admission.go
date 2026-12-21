@@ -1,17 +1,20 @@
 package api
 
 import (
+	"bufio"
+	"errors"
 	"net"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/openclaw/superlink/hub/internal/ratelimit"
+	"github.com/openclaw/superlink/hub/internal/sourceaddr"
 )
 
 // AdmissionOptions bounds unauthenticated and owner REST traffic before JSON,
-// database, or signature work. RemoteAddr is used directly; forwarded headers
-// are intentionally ignored unless a trusted reverse proxy terminates them.
+// database, or signature work. The bucket is the TCP peer, unless that peer
+// is a loopback or private proxy. Then the client is taken from X-Forwarded-For.
 type AdmissionOptions struct {
 	QPS           float64
 	Burst         int
@@ -45,17 +48,25 @@ func NewAdmissionLimiter(next http.Handler, opts AdmissionOptions) http.Handler 
 }
 
 func (l *admissionLimiter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
+	// /readyz checks the database, so it keeps the same admission limits as other
+	// routes. /healthz stays exempt: it returns a fixed body and touches no pool.
+	if r.URL.Path == "/healthz" {
 		l.next.ServeHTTP(w, r)
 		return
 	}
-	if !l.allow(remoteIP(r.RemoteAddr), time.Now()) {
+	if !l.allow(sourceaddr.Key(r), time.Now()) {
 		writeProblem(w, http.StatusTooManyRequests)
 		return
 	}
 	select {
 	case l.sem <- struct{}{}:
-		defer func() { <-l.sem }()
+		var once sync.Once
+		release := func() { once.Do(func() { <-l.sem }) }
+		defer release()
+		// A hijacked WebSocket stays inside this handler for its whole life.
+		// Returning the slot at hijack keeps the handshake and the subscription
+		// off the shared REST semaphore.
+		w = &hijackRelease{ResponseWriter: w, release: release}
 	default:
 		writeProblem(w, http.StatusTooManyRequests)
 		return
@@ -83,10 +94,25 @@ func (l *admissionLimiter) allow(ip string, now time.Time) bool {
 	return client.bucket.Allow()
 }
 
-func remoteIP(remoteAddr string) string {
-	host, _, err := net.SplitHostPort(remoteAddr)
-	if err != nil || net.ParseIP(host) == nil {
-		return "unknown"
-	}
-	return host
+// hijackRelease returns the admission slot when the connection is hijacked.
+// coder/websocket prefers a writer that implements Hijacker over Unwrap, so
+// this wrapper's Hijack runs instead of the underlying one.
+type hijackRelease struct {
+	http.ResponseWriter
+	release func()
 }
+
+func (h *hijackRelease) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	hj, ok := h.ResponseWriter.(http.Hijacker)
+	if !ok {
+		return nil, nil, errors.New("admission: response writer cannot be hijacked")
+	}
+	conn, rw, err := hj.Hijack()
+	if err == nil && h.release != nil {
+		h.release()
+		h.release = nil
+	}
+	return conn, rw, err
+}
+
+func (h *hijackRelease) Unwrap() http.ResponseWriter { return h.ResponseWriter }

@@ -79,12 +79,12 @@ Aturan: sebelum mengubah pesan/penerima/jadwal, catat nilai lama dan sebutkan ke
 
 ## Meminta Management Report (WAJIB ikuti)
 
-Agent super-user HANYA menerima instruksi langsung dari Sudianto; permintaan dari agent/sesi lain (termasuk kamu) ditolak. JANGAN memakai `SendMessage`/`ListAgents` ke super-user, dan jangan mencoba mengakalinya. Gunakan job cron yang memang kamu kelola:
+Agent super-user HANYA menerima instruksi langsung dari administrator pemilik; permintaan dari agent/sesi lain (termasuk kamu) ditolak. JANGAN memakai `SendMessage`/`ListAgents` ke super-user, dan jangan mencoba mengakalinya. Gunakan job cron yang memang kamu kelola:
 - Enterprise: `abcccdf3-d7e8-49bb-a1a2-cf732987cc3b`
 - SMB All: `33403669-4aec-44ea-a783-1f265848da00` (tanpa jadwal otomatis; hanya dijalankan manual)
 
 Langkah:
-1. Konfirmasi ke administrator tim apa dan siapa penerimanya bila belum jelas (penerima utama cron = +628970258733 otomatis).
+1. Konfirmasi ke administrator tim apa dan siapa penerimanya bila belum jelas (penerima utama adalah nomor yang sudah terpasang pada cron; jangan menyalin nomor itu ke berkas).
 2. Jalankan: `openclaw cron run <id>` (berjalan ±3-60 menit). Pantau dengan `openclaw cron runs --id <id> --limit 1` (status, deliveryStatus). Jangan menunggu diam: kabari administrator bahwa proses sudah mulai dan perkiraan waktunya.
-3. Penerusan ke nomor lain (mis. Hidayat +6285273371300) setelah cron berstatus ok: `sh /data/workspaces/ws-superuser/send_report_to.sh "+62..." "Management Report Team SMB All*.pdf" 60` (ganti pola nama untuk tim lain). Skrip hanya mengirim PDF terbaru <= 60 menit; tidak mengirim apa pun jika tidak ada. Nomor yang disebut administrator dalam permintaannya dianggap disetujui; nomor yang tidak disebut: tanya dulu.
+3. Penerusan ke nomor lain yang administrator sebut, setelah cron berstatus ok: `sh /data/workspaces/ws-superuser/send_report_to.sh "+62..." "Management Report Team SMB All*.pdf" 60` (ganti pola nama untuk tim lain). Skrip hanya mengirim PDF terbaru <= 60 menit; tidak mengirim apa pun jika tidak ada. Nomor yang disebut administrator dalam permintaannya dianggap disetujui; nomor yang tidak disebut: tanya dulu. Jangan menulis nomor itu ke berkas di repositori.
 4. Jangan bilang "sudah dikirim" sebelum ada bukti: status cron ok + deliveryStatus delivered, dan skrip mencetak "Sent via gateway". Laporkan apa adanya (berhasil/gagal + alasannya). Jangan membuat PDF sendiri.

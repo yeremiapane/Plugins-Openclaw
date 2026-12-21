@@ -104,7 +104,8 @@ func (s *Service) BeginUpload(ctx context.Context, ownerID, peerID, conversation
 	now := s.clock.Now()
 
 	// Reserve quota before creating metadata.
-	if err := s.quota.Acquire(peerID, now); err != nil {
+	quotaID := quotaActor(ctx, peerID)
+	if err := s.quota.Acquire(quotaID, now); err != nil {
 		var qe *QuotaError
 		reason := ReasonDailyCap
 		if errors.As(err, &qe) {
@@ -131,7 +132,7 @@ func (s *Service) BeginUpload(ctx context.Context, ownerID, peerID, conversation
 	}
 	created, err := s.store.Attachments().CreateAttachment(ctx, att)
 	if err != nil {
-		s.quota.Release(peerID, now) // undo the reservation on failure
+		s.quota.Release(quotaID, now) // undo the reservation on failure
 		return domain.Attachment{}, fmt.Errorf("begin upload: %w", err)
 	}
 	return created, nil
@@ -177,6 +178,20 @@ func (s *Service) CompleteUpload(ctx context.Context, actorID, attachmentID stri
 	}
 	s.audit(ctx, actorID, actionAttachmentUploaded, &stored.ID, decisionAllow, "", map[string]any{"sizeBytes": stored.SizeBytes})
 	return stored, nil
+}
+
+// Stat returns metadata for a participant. It does not open the blob and does
+// not record a download, so an authorization check can use it without looking
+// like a fetch.
+func (s *Service) Stat(ctx context.Context, actorID, attachmentID string) (domain.Attachment, error) {
+	att, err := s.store.Attachments().GetAttachment(ctx, attachmentID)
+	if err != nil || !isParticipant(att, actorID) {
+		return domain.Attachment{}, fmt.Errorf("stat attachment: %w", domain.ErrUnauthorized)
+	}
+	if att.Status != domain.AttachmentStored {
+		return domain.Attachment{}, fmt.Errorf("stat attachment: %w", domain.ErrInvalidState)
+	}
+	return att, nil
 }
 
 // OpenDownload returns a stored blob only to a participant; callers must close it.

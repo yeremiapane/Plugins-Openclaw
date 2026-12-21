@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	protocolv1 "github.com/openclaw/superlink/protocol/v1"
 )
 
 // Skill command operations and states.
@@ -165,6 +167,9 @@ const MaxSkillSource = 2048
 // ValidSkillSource accepts an https URL or "npm:<package>[@version]". The
 // source can be anywhere on purpose; the dashboard warns the operator.
 func ValidSkillSource(s string) bool {
+	if strings.HasPrefix(s, SkillSourcePackagePrefix) {
+		return protocolv1.ValidPackageSource(s)
+	}
 	if len(s) < 8 || len(s) > MaxSkillSource {
 		return false
 	}
@@ -208,4 +213,8 @@ type SkillCommandRepo interface {
 	FinishSkillCommand(ctx context.Context, owner, peer, id string, ok bool, message, result string, now time.Time) (bool, error)
 	// ListSkillCommands returns recent commands without content, newest first.
 	ListSkillCommands(ctx context.Context, owner string, limit int) ([]SkillCommand, error)
+	// ExpireSkillCommands marks every pending or claimed command older than
+	// SkillCommandTTL as expired and blanks its content. It does not depend on
+	// the target peer polling.
+	ExpireSkillCommands(ctx context.Context, now time.Time) (int, error)
 }

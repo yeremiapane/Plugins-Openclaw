@@ -1,7 +1,9 @@
 # 05 — Testing Plan & Test Cases
 
-**Status:** Rencana pengujian / belum dieksekusi  
+**Status (desain asli):** Rencana pengujian / belum dieksekusi  
 **Strategi:** unit → contract → integration → E2E native OpenClaw → security → load → disaster recovery.
+
+> **Status implementasi (diperbarui 2026-12-16):** dokumen ini adalah **desain asli** dan dipertahankan sebagai catatan keputusan. Sistemnya sudah dibangun (Hub Go, dashboard, konsol peer, plugin TypeScript, migrasi 0001–0025). Untuk keadaan terkini baca [installation](../installation.md), [configuration](../configuration.md), [architecture](../architecture.md), [upgrading](../upgrading.md) dan [CHANGELOG](../../CHANGELOG.md). Tes yang ada: unit/integrasi Go, 500+ tes plugin, vektor kontrak di `tests/contract`, dan E2E di `tests/e2e`. Lima tes plugin bergantung path POSIX dan gagal di Windows (lulus di Linux).
 
 ## 1. Lingkungan pengujian
 

@@ -1,6 +1,8 @@
 # 03 — Tahapan Implementasi dan Roadmap
 
-**Status:** Usulan urutan pengerjaan | **Catatan:** fase adalah dependency-based, bukan janji durasi.
+**Status (desain asli):** Usulan urutan pengerjaan | **Catatan:** fase adalah dependency-based, bukan janji durasi.
+
+> **Status implementasi (diperbarui 2026-12-16):** dokumen ini adalah **desain asli** dan dipertahankan sebagai catatan keputusan. Sistemnya sudah dibangun (Hub Go, dashboard, konsol peer, plugin TypeScript, migrasi 0001–0025). Untuk keadaan terkini baca [installation](../installation.md), [configuration](../configuration.md), [architecture](../architecture.md), [upgrading](../upgrading.md) dan [CHANGELOG](../../CHANGELOG.md). Fase 0–6 pada dasarnya sudah dilalui; sisa pekerjaan dan celah yang diketahui (autostart Windows, systemd/launchd, macOS, penandatanganan `SHA256SUMS`) tercatat di [COMPATIBILITY](../policies/COMPATIBILITY.md) dan CHANGELOG.
 
 ## Ringkasan
 

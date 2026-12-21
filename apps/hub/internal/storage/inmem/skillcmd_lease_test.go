@@ -60,3 +60,33 @@ func TestClaimExpiresAClaimOlderThanTheCommandTTL(t *testing.T) {
 		t.Fatalf("expired command still finishable: %v %v", ok, err)
 	}
 }
+
+func TestExpireSkillCommandsBlanksContentWithoutAClaim(t *testing.T) {
+	st := New()
+	ctx := context.Background()
+	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	fresh := domain.SkillCommand{
+		ID: "skc_new", OwnerID: "own", PeerID: "p", Runtime: "hermes", Op: "config-raw-put", Skill: "s",
+		Content: "token=live", Status: domain.SkillPending, CreatedAt: now, UpdatedAt: now,
+	}
+	old := fresh
+	old.ID = "skc_old"
+	old.Content = "api_key=secret"
+	old.CreatedAt = now.Add(-domain.SkillCommandTTL - time.Second)
+	if err := st.CreateSkillCommand(ctx, fresh); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateSkillCommand(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	n, err := st.ExpireSkillCommands(ctx, now)
+	if err != nil || n != 1 {
+		t.Fatalf("expired %d %v", n, err)
+	}
+	if st.skillCmds["skc_old"].Status != domain.SkillExpired || st.skillCmds["skc_old"].Content != "" {
+		t.Fatalf("old command %+v", st.skillCmds["skc_old"])
+	}
+	if st.skillCmds["skc_new"].Content != "token=live" || st.skillCmds["skc_new"].Status != domain.SkillPending {
+		t.Fatalf("fresh command %+v", st.skillCmds["skc_new"])
+	}
+}

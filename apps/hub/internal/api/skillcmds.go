@@ -28,9 +28,15 @@ type PeerWaker interface {
 // SkillGuardResource binds a live-guard proof to the exact command, content
 // included, so a captured proof cannot be replayed for different content. The
 // dashboard computes the same value.
-func SkillGuardResource(peerID, agentID, op, skill, content string) string {
-	sum := sha256.Sum256([]byte(peerID + "\n" + agentID + "\n" + op + "\n" + skill + "\n" + content))
+// ContentResource is the live-guard resource for a write: SHA-256 of the parts
+// joined by newlines. The dashboard and the owner plugin compute the same value.
+func ContentResource(parts ...string) string {
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\n")))
 	return hex.EncodeToString(sum[:])
+}
+
+func SkillGuardResource(peerID, agentID, op, skill, content string) string {
+	return ContentResource(peerID, agentID, op, skill, content)
 }
 
 // SkillFinishResource binds an owner-side result to the exact command and body.
@@ -109,6 +115,13 @@ func (rt *Router) handleCreateSkillCommand(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	owner := sessionOwner(r)
+	if (req.Op == domain.SkillOpInstall || req.Op == domain.SkillOpInspect) && strings.HasPrefix(req.Content, domain.SkillSourcePackagePrefix) {
+		// An uploaded package must exist, be unexpired and belong to the caller.
+		if !rt.skillPackagesReady() || !rt.ownsSkillPackage(r.Context(), owner, req.Content) {
+			writeProblem(w, http.StatusBadRequest)
+			return
+		}
+	}
 	runtime := ""
 	if req.PeerID == "" {
 		list, err := rt.agents.ListOwnerAgents(r.Context(), owner)
@@ -278,7 +291,7 @@ func (rt *Router) handleOwnerSkillResult(w http.ResponseWriter, r *http.Request)
 
 // peerOwner resolves the authenticated peer and the owner it belongs to.
 func (rt *Router) peerOwner(w http.ResponseWriter, r *http.Request) (peerID, owner string, ok bool) {
-	peerID, err := rt.peerAuth.Authenticate(r)
+	peerID, err := rt.authenticatePeer(w, r)
 	if err != nil {
 		writeProblem(w, http.StatusUnauthorized)
 		return "", "", false

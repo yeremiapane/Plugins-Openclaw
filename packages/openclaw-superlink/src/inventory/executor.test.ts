@@ -302,7 +302,7 @@ test("writes follow the Hub unless this machine overrides it", async () => {
 });
 
 test("writeOverride reads the local veto and force flags", () => {
-  assert.deepEqual(writeOverride({}), {});
+  assert.deepEqual(writeOverride({}), { readOnly: true });
   assert.deepEqual(writeOverride({ SUPERLINK_SKILL_WRITE: "0" }), { readOnly: true });
   assert.deepEqual(writeOverride({ SUPERLINK_SKILL_WRITE: "1" }), { readOnly: false });
 });

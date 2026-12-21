@@ -106,7 +106,7 @@ func (h *OwnerSubscribeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if ws.Subprotocol() != OwnerSubProtocol {
-		ws.Close(websocket.StatusPolicyViolation, "unsupported subprotocol")
+		ws.CloseNow()
 		return
 	}
 
@@ -116,7 +116,7 @@ func (h *OwnerSubscribeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 	// Authenticate via the first frame (bearer token).
 	ownerID, ok := h.authenticateFirstFrame(connCtx, ws)
 	if !ok {
-		ws.Close(websocket.StatusPolicyViolation, "authentication failed")
+		ws.CloseNow()
 		return
 	}
 

@@ -18,6 +18,20 @@ func (s *Store) CreateSkillCommand(_ context.Context, c domain.SkillCommand) err
 	return nil
 }
 
+func (s *Store) ExpireSkillCommands(_ context.Context, now time.Time) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for id, c := range s.skillCmds {
+		if (c.Status == domain.SkillPending || c.Status == domain.SkillClaimed) && now.Sub(c.CreatedAt) > domain.SkillCommandTTL {
+			c.Status, c.Content, c.UpdatedAt = domain.SkillExpired, "", now
+			s.skillCmds[id] = c
+			n++
+		}
+	}
+	return n, nil
+}
+
 func (s *Store) ClaimSkillCommands(_ context.Context, owner, peer, runtime string, now time.Time) ([]domain.SkillCommand, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

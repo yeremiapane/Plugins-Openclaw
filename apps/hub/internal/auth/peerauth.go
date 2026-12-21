@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -33,6 +34,9 @@ const (
 // maxPeerClockSkew tolerates a small amount of client clock lead, matching
 // the live-guard's tolerance (see liveguard.go).
 const maxPeerClockSkew = 30 * time.Second
+
+// peerJSONBodyCap is the body a non-upload peer route may buffer before the signature check.
+const peerJSONBodyCap int64 = 1 << 20
 
 // ErrPeerUnauthenticated intentionally collapses all proof failures.
 var ErrPeerUnauthenticated = errors.New("auth: peer unauthenticated")
@@ -123,34 +127,43 @@ func (a *PeerAuthenticator) Authenticate(r *http.Request) (string, error) {
 		return "", ErrPeerUnauthenticated // outside the freshness window
 	}
 
+	// Reject an unknown or inactive peer before buffering the body.
+	peer, err := a.peers.GetPeer(r.Context(), peerID)
+	if err != nil || !peerAuthorized(peer.Status) {
+		return "", ErrPeerUnauthenticated
+	}
+
+	// Uploads may be as large as the attachment cap. Every other peer route is JSON.
+	limit := a.maxBodyBytes
+	if !strings.Contains(r.URL.Path, "/attachments") && !strings.Contains(r.URL.Path, "/skill-packages") && limit > peerJSONBodyCap {
+		limit = peerJSONBodyCap
+	}
+	if cl := strings.TrimSpace(r.Header.Get("Content-Length")); cl != "" {
+		n, convErr := strconv.ParseInt(cl, 10, 64)
+		if convErr != nil || n < 0 || n > limit {
+			return "", ErrPeerUnauthenticated
+		}
+	}
 	// Bound the full read required by the body-bound signature.
 	reqBody := r.Body
 	if reqBody == nil {
 		reqBody = http.NoBody
 	}
-	limited := io.LimitReader(reqBody, a.maxBodyBytes+1)
+	limited := io.LimitReader(reqBody, limit+1)
 	body, err := io.ReadAll(limited)
 	if err != nil {
 		return "", ErrPeerUnauthenticated
 	}
-	if int64(len(body)) > a.maxBodyBytes {
+	if int64(len(body)) > limit {
 		return "", ErrPeerUnauthenticated
 	}
-	r.Body = io.NopCloser(strings.NewReader(string(body)))
+	r.Body = io.NopCloser(bytes.NewReader(body))
 
 	sum := sha256.Sum256(body)
 	if strings.ContainsAny(r.URL.RawQuery, "\r\n") {
 		return "", ErrPeerUnauthenticated
 	}
 	msg := PeerAuthMessage(peerID, r.Method, r.URL.Path, r.URL.RawQuery, sum[:], ts)
-
-	peer, err := a.peers.GetPeer(r.Context(), peerID)
-	if err != nil {
-		return "", ErrPeerUnauthenticated
-	}
-	if !peerAuthorized(peer.Status) {
-		return "", ErrPeerUnauthenticated
-	}
 	if !a.verifier.Verify(peer.PublicKey, msg, sig) {
 		return "", ErrPeerUnauthenticated
 	}

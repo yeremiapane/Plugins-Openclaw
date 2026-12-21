@@ -1,18 +1,18 @@
-## Ringkasan
+## Summary
 
-<!-- Apa dan mengapa. Judul PR mengikuti Conventional Commits: feat(scope): ... / fix(scope): ... -->
+<!-- What and why. The PR title follows Conventional Commits: feat(scope): ... / fix(scope): ... -->
 
-## Jenis perubahan
+## Type of change
 
 - [ ] fix (PATCH)
 - [ ] feat (MINOR)
-- [ ] breaking (MAJOR) atau pengetatan keamanan yang menolak konfigurasi lama
+- [ ] breaking (MAJOR) or security tightening that rejects an old configuration
 - [ ] docs / chore / ci / test / refactor
 
 ## Checklist
 
-- [ ] Tes ditambah/diperbarui dan lulus lokal
-- [ ] `CHANGELOG.md` bagian `[Unreleased]` diperbarui
-- [ ] Dokumentasi terkait diperbarui (`docs/`, README, runbook)
-- [ ] Perubahan konfigurasi/migrasi dicatat di `docs/upgrading.md`
-- [ ] Tidak ada rahasia, token, atau data pribadi di diff
+- [ ] Tests added/updated and passing locally
+- [ ] `CHANGELOG.md` `[Unreleased]` section updated
+- [ ] Related documentation updated (`docs/`, README, runbooks)
+- [ ] Configuration/migration changes recorded in `docs/upgrading.md`
+- [ ] No secrets, tokens, or personal data in the diff

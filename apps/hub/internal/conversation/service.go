@@ -82,6 +82,7 @@ type Service struct {
 	// mu guards the single in-flight owner turn per conversation.
 	mu          sync.Mutex
 	activeTurns map[string]string // conversationID -> in-flight turnID
+	quotaKeys   map[string]string // conversationID -> limiter key, when it is not the peer id
 
 	// polMu guards the admin-replaceable lifetimes and body cap.
 	polMu sync.RWMutex
@@ -180,6 +181,10 @@ func (s *Service) enqueueOutbound(ctx context.Context, msg domain.Message, targe
 type textBody struct {
 	Text        string                     `json:"text"`
 	Attachments []protocolv1.AttachmentRef `json:"attachments,omitempty"`
+	// ToAgent names the agent on the receiving peer that should answer. It is
+	// set only on peer-link conversations that name one; a peer that does not
+	// know the field ignores it and answers with its default agent.
+	ToAgent string `json:"toAgent,omitempty"`
 }
 
 func mustBody(text string) json.RawMessage {
@@ -189,8 +194,29 @@ func mustBody(text string) json.RawMessage {
 
 // mustBodyWithAttachments encodes owner QUESTION payloads; nil remains text-only.
 func mustBodyWithAttachments(text string, attachments []protocolv1.AttachmentRef) json.RawMessage {
-	b, _ := json.Marshal(textBody{Text: text, Attachments: attachments})
+	return mustBodyForAgent(text, attachments, "")
+}
+
+// mustBodyForAgent is mustBodyWithAttachments that also names the agent that
+// should answer ("" names none).
+func mustBodyForAgent(text string, attachments []protocolv1.AttachmentRef, toAgent string) json.RawMessage {
+	b, _ := json.Marshal(textBody{Text: text, Attachments: attachments, ToAgent: toAgent})
 	return b
+}
+
+// linkTargetAgent is the agent a peer-link conversation addresses on the other
+// peer, or "" for an ordinary conversation, a link without agents or a store
+// without links.
+func (s *Service) linkTargetAgent(ctx context.Context, ownerID, conversationID string) string {
+	links, ok := s.store.(domain.LinkRepo)
+	if !ok {
+		return ""
+	}
+	lc, err := links.GetLinkConversation(ctx, ownerID, conversationID)
+	if err != nil {
+		return ""
+	}
+	return lc.ToAgent
 }
 
 // decodeTextBody rejects unknown/trailing JSON and invalid attachment refs.
@@ -240,6 +266,20 @@ func (s *Service) checkPeerOwnsAttachments(ctx context.Context, peerID, conversa
 
 // OpenConversation creates an owner-only turn after ownership, state, and quota checks.
 func (s *Service) OpenConversation(ctx context.Context, ownerID, peerID, firstQuestion string, attachments []protocolv1.AttachmentRef) (domain.Conversation, domain.Turn, error) {
+	return s.openConversation(ctx, ownerID, peerID, firstQuestion, attachments, nil)
+}
+
+// OpenLinkedConversation is OpenConversation for a peer link. The conversation
+// and the link stamp commit together, and nothing is queued for delivery unless
+// both are stored. A failed stamp leaves no conversation behind.
+func (s *Service) OpenLinkedConversation(ctx context.Context, ownerID, peerID, firstQuestion string, attachments []protocolv1.AttachmentRef, stamp domain.LinkConversation) (domain.Conversation, domain.Turn, error) {
+	if stamp.LinkID == "" || stamp.FromPeerID == "" || stamp.ToPeerID == "" {
+		return domain.Conversation{}, domain.Turn{}, fmt.Errorf("open conversation: link stamp: %w", domain.ErrValidation)
+	}
+	return s.openConversation(ctx, ownerID, peerID, firstQuestion, attachments, &stamp)
+}
+
+func (s *Service) openConversation(ctx context.Context, ownerID, peerID, firstQuestion string, attachments []protocolv1.AttachmentRef, stamp *domain.LinkConversation) (domain.Conversation, domain.Turn, error) {
 	peer, err := s.store.Peers().GetPeer(ctx, peerID)
 	if err != nil {
 		return domain.Conversation{}, domain.Turn{}, fmt.Errorf("open conversation: %w", err)
@@ -264,9 +304,14 @@ func (s *Service) OpenConversation(ctx context.Context, ownerID, peerID, firstQu
 	}
 
 	now := s.clock.Now()
+	quotaID := peerID
+	if stamp != nil {
+		quotaID = "link:" + stamp.FromPeerID + ":" + stamp.ToPeerID
+	}
 
-	// Deny quota before persistence or downstream work.
-	if err := s.limiter.Acquire(peerID, now); err != nil {
+	// Deny quota before persistence or downstream work. A link uses its own key
+	// so one peer cannot spend the other peer's owner turn allowance.
+	if err := s.limiter.Acquire(quotaID, now); err != nil {
 		var qe *QuotaError
 		reason := ReasonRateLimited
 		if errors.As(err, &qe) {
@@ -276,6 +321,55 @@ func (s *Service) OpenConversation(ctx context.Context, ownerID, peerID, firstQu
 		return domain.Conversation{}, domain.Turn{}, fmt.Errorf("open conversation: %w", err)
 	}
 
+	var conv domain.Conversation
+	var turn domain.Turn
+	var stored domain.Message
+	persist := func(ctx context.Context, st domain.Store) error {
+		var err error
+		toAgent := ""
+		if stamp != nil {
+			toAgent = stamp.ToAgent
+		}
+		conv, turn, stored, err = s.insertOpen(ctx, st, ownerID, peerID, firstQuestion, attachments, toAgent, now)
+		if err != nil || stamp == nil {
+			return err
+		}
+		links, ok := st.(domain.LinkRepo)
+		if !ok {
+			return fmt.Errorf("open conversation: link store: %w", domain.ErrInvalidState)
+		}
+		row := *stamp
+		row.ConversationID = conv.ID
+		row.CreatedAt = now
+		return links.PutLinkConversation(ctx, ownerID, row)
+	}
+	if stamp != nil {
+		err = s.store.WithTx(ctx, func(ctx context.Context, tx domain.Store) error {
+			return persist(ctx, tx)
+		})
+	} else {
+		err = persist(ctx, s.store)
+	}
+	if err != nil {
+		s.limiter.Release(quotaID, now)
+		return domain.Conversation{}, domain.Turn{}, err
+	}
+	// Queue only after the conversation (and the link stamp, when there is one)
+	// has committed, so a failed stamp never delivers a question.
+	if err := s.enqueueOutbound(ctx, stored, peerID); err != nil {
+		_ = s.store.Turns().UpdateTurnStatus(ctx, turn.ID, domain.TurnExpired)
+		_ = s.store.Conversations().UpdateStatus(ctx, conv.ID, domain.ConversationExpired)
+		s.limiter.Release(quotaID, now)
+		return domain.Conversation{}, domain.Turn{}, fmt.Errorf("open conversation: %w", err)
+	}
+
+	s.setActiveTurn(conv.ID, turn.ID)
+	s.bindQuota(conv.ID, quotaID)
+	s.audit(ctx, ownerID, actionOpen, &conv.ID, decisionAllow, "", map[string]any{"peerId": peerID, "turnId": turn.ID})
+	return conv, turn, nil
+}
+
+func (s *Service) insertOpen(ctx context.Context, st domain.Store, ownerID, peerID, firstQuestion string, attachments []protocolv1.AttachmentRef, toAgent string, now time.Time) (domain.Conversation, domain.Turn, domain.Message, error) {
 	convID := domain.NewID(domain.PrefixConversation)
 	conv := domain.Conversation{
 		ID:              convID,
@@ -288,13 +382,11 @@ func (s *Service) OpenConversation(ctx context.Context, ownerID, peerID, firstQu
 		LastActivityAt:  now,
 		CreatedAt:       now,
 	}
-	conv, err = s.store.Conversations().CreateConversation(ctx, conv)
+	conv, err := st.Conversations().CreateConversation(ctx, conv)
 	if err != nil {
-		s.limiter.Release(peerID, now) // undo the reservation on failure
-		return domain.Conversation{}, domain.Turn{}, fmt.Errorf("open conversation: %w", err)
+		return domain.Conversation{}, domain.Turn{}, domain.Message{}, fmt.Errorf("open conversation: %w", err)
 	}
-
-	turn, err := s.store.Turns().CreateTurn(ctx, domain.Turn{
+	turn, err := st.Turns().CreateTurn(ctx, domain.Turn{
 		ID:               domain.NewID(domain.PrefixTurn),
 		ConversationID:   conv.ID,
 		InitiatedByOwner: true,
@@ -302,35 +394,21 @@ func (s *Service) OpenConversation(ctx context.Context, ownerID, peerID, firstQu
 		CreatedAt:        now,
 	})
 	if err != nil {
-		s.limiter.Release(peerID, now)
-		return domain.Conversation{}, domain.Turn{}, fmt.Errorf("open conversation: %w", err)
+		return domain.Conversation{}, domain.Turn{}, domain.Message{}, fmt.Errorf("open conversation: %w", err)
 	}
-
-	stored, _, err := s.store.Messages().InsertMessageIdempotent(ctx, domain.Message{
+	stored, _, err := st.Messages().InsertMessageIdempotent(ctx, domain.Message{
 		ID:             domain.NewID(domain.PrefixMessage),
 		ConversationID: conv.ID,
 		TurnID:         turn.ID,
 		Kind:           string(protocolv1.KindQuestion),
-		BodyJSON:       mustBodyWithAttachments(firstQuestion, attachments),
+		BodyJSON:       mustBodyForAgent(firstQuestion, attachments, toAgent),
 		IdempotencyKey: "q:" + turn.ID,
 		CreatedAt:      now,
 	})
 	if err != nil {
-		s.limiter.Release(peerID, now)
-		return domain.Conversation{}, domain.Turn{}, fmt.Errorf("open conversation: %w", err)
+		return domain.Conversation{}, domain.Turn{}, domain.Message{}, fmt.Errorf("open conversation: %w", err)
 	}
-	// Queue before tracking the active turn so failure can release quota.
-	if err := s.enqueueOutbound(ctx, stored, peerID); err != nil {
-		// Make persisted but undeliverable state terminal.
-		_ = s.store.Turns().UpdateTurnStatus(ctx, turn.ID, domain.TurnExpired)
-		_ = s.store.Conversations().UpdateStatus(ctx, conv.ID, domain.ConversationExpired)
-		s.limiter.Release(peerID, now)
-		return domain.Conversation{}, domain.Turn{}, fmt.Errorf("open conversation: %w", err)
-	}
-
-	s.setActiveTurn(conv.ID, turn.ID)
-	s.audit(ctx, ownerID, actionOpen, &conv.ID, decisionAllow, "", map[string]any{"peerId": peerID, "turnId": turn.ID})
-	return conv, turn, nil
+	return conv, turn, stored, nil
 }
 
 // AskFollowUp creates a quota-checked owner turn in an active conversation.
@@ -364,7 +442,8 @@ func (s *Service) AskFollowUp(ctx context.Context, ownerID, conversationID, ques
 	}
 
 	now := s.clock.Now()
-	if err := s.limiter.Acquire(conv.PeerID, now); err != nil {
+	quotaID := s.linkQuotaKey(ctx, ownerID, conversationID, conv.PeerID)
+	if err := s.limiter.Acquire(quotaID, now); err != nil {
 		s.releaseActiveTurnOnly(conv.ID)
 		var qe *QuotaError
 		reason := ReasonRateLimited
@@ -383,7 +462,7 @@ func (s *Service) AskFollowUp(ctx context.Context, ownerID, conversationID, ques
 		CreatedAt:        now,
 	})
 	if err != nil {
-		s.limiter.Release(conv.PeerID, now)
+		s.limiter.Release(quotaID, now)
 		s.releaseActiveTurnOnly(conv.ID)
 		return domain.Turn{}, fmt.Errorf("follow-up: %w", err)
 	}
@@ -392,25 +471,26 @@ func (s *Service) AskFollowUp(ctx context.Context, ownerID, conversationID, ques
 		ConversationID: conv.ID,
 		TurnID:         turn.ID,
 		Kind:           string(protocolv1.KindQuestion),
-		BodyJSON:       mustBodyWithAttachments(question, attachments),
+		BodyJSON:       mustBodyForAgent(question, attachments, s.linkTargetAgent(ctx, ownerID, conv.ID)),
 		IdempotencyKey: "q:" + turn.ID,
 		CreatedAt:      now,
 	})
 	if err != nil {
-		s.limiter.Release(conv.PeerID, now)
+		s.limiter.Release(quotaID, now)
 		s.releaseActiveTurnOnly(conv.ID)
 		return domain.Turn{}, fmt.Errorf("follow-up: %w", err)
 	}
 	// Failed delivery releases both turn and peer quota reservations.
 	if err := s.enqueueOutbound(ctx, stored, conv.PeerID); err != nil {
 		_ = s.store.Turns().UpdateTurnStatus(ctx, turn.ID, domain.TurnExpired)
-		s.limiter.Release(conv.PeerID, now)
+		s.limiter.Release(quotaID, now)
 		s.releaseActiveTurnOnly(conv.ID)
 		return domain.Turn{}, fmt.Errorf("follow-up: %w", err)
 	}
 
 	_ = s.store.Conversations().TouchActivity(ctx, conv.ID, now, now.Add(s.idleWindow()))
 	s.setActiveTurn(conv.ID, turn.ID)
+	s.bindQuota(conv.ID, quotaID)
 	s.audit(ctx, ownerID, actionFollowUp, &conv.ID, decisionAllow, "", map[string]any{"turnId": turn.ID})
 	return turn, nil
 }
@@ -557,7 +637,7 @@ func (s *Service) AnswerClarification(ctx context.Context, ownerID, conversation
 		TurnID:          clar.TurnID,
 		ParentMessageID: &parent,
 		Kind:            string(protocolv1.KindClarificationResponse),
-		BodyJSON:        mustBody(answer),
+		BodyJSON:        mustBodyForAgent(answer, nil, s.linkTargetAgent(ctx, ownerID, conv.ID)),
 		IdempotencyKey:  clarificationKey("clrs:", clarificationMessageID, requestID),
 		CreatedAt:       now,
 	})
@@ -789,6 +869,44 @@ func statusReason(st domain.ConversationStatus) string {
 	}
 }
 
+func (s *Service) linkQuotaKey(ctx context.Context, ownerID, conversationID, peerID string) string {
+	links, ok := s.store.(domain.LinkRepo)
+	if !ok {
+		return peerID
+	}
+	lc, err := links.GetLinkConversation(ctx, ownerID, conversationID)
+	if err != nil || lc.FromPeerID == "" {
+		return peerID
+	}
+	return "link:" + lc.FromPeerID + ":" + lc.ToPeerID
+}
+
+func (s *Service) bindQuota(conversationID, key string) {
+	if key == "" {
+		return
+	}
+	s.mu.Lock()
+	if s.quotaKeys == nil {
+		s.quotaKeys = map[string]string{}
+	}
+	s.quotaKeys[conversationID] = key
+	s.mu.Unlock()
+}
+
+func (s *Service) takeQuota(conversationID, fallback string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.quotaKeys == nil {
+		return fallback
+	}
+	key, ok := s.quotaKeys[conversationID]
+	if !ok || key == "" {
+		return fallback
+	}
+	delete(s.quotaKeys, conversationID)
+	return key
+}
+
 func (s *Service) setActiveTurn(conversationID, turnID string) {
 	s.mu.Lock()
 	s.activeTurns[conversationID] = turnID
@@ -829,7 +947,7 @@ func (s *Service) releaseTurn(conversationID, peerID string, now time.Time) {
 	delete(s.activeTurns, conversationID)
 	s.mu.Unlock()
 	if had {
-		s.limiter.Release(peerID, now)
+		s.limiter.Release(s.takeQuota(conversationID, peerID), now)
 	}
 }
 
@@ -850,7 +968,7 @@ func (s *Service) terminateActiveTurn(ctx context.Context, conversationID, peerI
 	s.mu.Unlock()
 	_ = s.store.Turns().UpdateActiveTurnStatusByConversation(ctx, conversationID, status)
 	if had {
-		s.limiter.Release(peerID, now)
+		s.limiter.Release(s.takeQuota(conversationID, peerID), now)
 	}
 }
 

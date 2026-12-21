@@ -68,3 +68,7 @@ Re-run `gen-certs.sh` (new CA), redeploy, and distribute the new client cert. Ol
 ## Not covered yet
 
 Postgres link uses `sslmode=disable` on the private compose network; attachments are not encrypted at rest.
+
+## 1.28 update (planned)
+
+When TLS is enabled, `HUB_ADMIN_TLS_CLIENT_CA_FILE` is **required** (mTLS); the Hub refuses to start without it. `HUB_BIND_ADDR` defaults to `127.0.0.1:8080`. See [upgrading](../../docs/upgrading.md).

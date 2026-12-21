@@ -10,6 +10,7 @@ import { InMemoryAttachStore } from "./attach-store.js";
 import { PathSafetyError } from "./path-safety.js";
 import {
   ATTACH_TOOL_NAME,
+  MAX_ATTACH_BYTES,
   createAttachTool,
   registerAttachTool,
   type AttachToolDeps,
@@ -237,6 +238,22 @@ test("a file confined to a SECOND configured root (not the first) is accepted", 
   } finally {
     rmSync(rootA, { recursive: true, force: true });
     rmSync(rootB, { recursive: true, force: true });
+  }
+});
+
+test("a file over the attachment limit is refused before upload", async () => {
+  const root = tmp();
+  try {
+    writeFileSync(join(root, "huge.bin"), Buffer.alloc(MAX_ATTACH_BYTES + 1));
+    const { tool, uploader, attachStore } = setup(root);
+    await assert.rejects(
+      async () => void (await tool.handler({ conversationId: "c", turnId: "t", path: "huge.bin" }, unusedOwner)),
+      /larger than the attachment limit/,
+    );
+    assert.equal(uploader.calls.length, 0);
+    assert.deepEqual(attachStore.list("c", "t"), []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });
 

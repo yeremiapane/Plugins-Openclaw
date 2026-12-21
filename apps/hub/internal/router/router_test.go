@@ -31,9 +31,10 @@ func TestServeHTTPRejectsSubprotocolMismatch(t *testing.T) {
 	}
 	defer ws.CloseNow()
 
-	ce := readExpectClose(t, ws)
-	if ce.Code != websocket.StatusPolicyViolation {
-		t.Fatalf("close code = %v, want StatusPolicyViolation", ce.Code)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, _, err := ws.Read(ctx); err == nil {
+		t.Fatal("read succeeded; a subprotocol mismatch must drop the connection without a close handshake")
 	}
 }
 
@@ -99,9 +100,10 @@ func TestServeHTTPRegistryAtCapacityRejects(t *testing.T) {
 	// frame to the client.
 	mustHandshake(t, ws2, "peer_2", priv2)
 
-	ce := readExpectClose(t, ws2)
-	if ce.Code != websocket.StatusTryAgainLater {
-		t.Fatalf("peer_2 close code = %v, want StatusTryAgainLater", ce.Code)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, _, err := ws2.Read(ctx); err == nil {
+		t.Fatal("read succeeded; a capacity rejection must drop the connection without a close handshake")
 	}
 	if got := rig.Registry.Count(); got != 1 {
 		t.Fatalf("registry Count = %d, want 1 (peer_2 must never have been admitted)", got)

@@ -68,7 +68,7 @@ func TestShownAgainBecomesConfigurable(t *testing.T) {
 	}
 }
 
-func TestHideRequiresAdminAndValidInput(t *testing.T) {
+func TestHideValidatesInput(t *testing.T) {
 	hub, _ := writeHub(t, 200, `{}`)
 	s, _ := writeServer(t, hub.URL)
 	ck, csrf := login(t, s)
@@ -79,12 +79,6 @@ func TestHideRequiresAdminAndValidInput(t *testing.T) {
 	}
 	if w := post(s, "/api/settings/agents", hideBody("", "x", true), csrf, ck, false); w.Code != 403 {
 		t.Fatalf("cross-origin: %d", w.Code)
-	}
-	s.users.mu.Lock()
-	s.users.users["admin"].Role = roleOperator
-	s.users.mu.Unlock()
-	if w := post(s, "/api/settings/agents", hideBody("", "x", true), csrf, ck, true); w.Code != 403 {
-		t.Fatalf("operator hid an agent: %d", w.Code)
 	}
 }
 

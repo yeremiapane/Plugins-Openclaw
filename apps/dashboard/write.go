@@ -54,6 +54,33 @@ func (l *writeLimiter) allow() bool {
 	return true
 }
 
+func (l *writeLimiter) refund() {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if n := len(l.times); n > 0 {
+		l.times = l.times[:n-1]
+	}
+}
+
+// writeHold spends one write slot. refund gives it back when the request was invalid.
+type writeHold struct{ lim *writeLimiter }
+
+func (h *writeHold) refund() {
+	if h != nil && h.lim != nil {
+		h.lim.refund()
+		h.lim = nil
+	}
+}
+
+func (h *writeHold) keep() {
+	if h != nil {
+		h.lim = nil
+	}
+}
+
 var writeRoutes = map[string]writeRoute{
 	"POST /api/hub/invites":                    {"peer.invite", "/v1/invites", "label", false, 128},
 	"POST /api/hub/invites/{id}/revoke":        {"invite.revoke", "/v1/invites/%s/revoke", "reason", true, 64},
@@ -66,6 +93,8 @@ var writeRoutes = map[string]writeRoute{
 	"POST /api/hub/peers/{id}/bindings":        {"binding.set", "/v1/peers/%s/bindings", "agentId", true, 64},
 	"POST /api/hub/peers/{id}/bindings/remove": {"binding.remove", "/v1/peers/%s/bindings/remove", "agentId", true, 64},
 	"POST /api/hub/pairings/{id}/reject":       {"pairing.reject", "/v1/pairings/%s/reject", "reason", true, 64},
+	"POST /api/hub/health/{id}/ack":            {"health.ack", "/v1/health/%s/ack", "reason", true, 64},
+	"POST /api/hub/links/{id}/remove":          {"link.remove", "/v1/links/%s/remove", "reason", true, 64},
 }
 
 // mountWrites registers the write routes. Without a signing key nothing is
@@ -77,12 +106,10 @@ func (s *server) mountWrites(mux *http.ServeMux) {
 	s.mountApprove(mux)
 	s.mountSettings(mux)
 	s.mountSkills(mux)
+	s.mountSkillPackages(mux)
+	s.mountLinks(mux)
 	for pattern, rt := range writeRoutes {
-		role := roleOperator
-		if rt.action == "peer.purge" { // irreversible: admins only
-			role = roleAdmin
-		}
-		mux.HandleFunc(pattern, s.requireSession(s.requireRole(role, s.handleWrite(rt))))
+		mux.HandleFunc(pattern, s.requireSession(s.handleWrite(rt)))
 	}
 }
 
@@ -129,15 +156,11 @@ func cleanText(v string, max int, allowEmpty bool) bool {
 
 func (s *server) handleWrite(rt writeRoute) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !s.writes.allow() {
-			w.Header().Set("Retry-After", "60")
-			problem(w, http.StatusTooManyRequests, "too many write actions, slow down")
+		hold := s.openWrite(w, r)
+		if hold == nil {
 			return
 		}
-		if !sameOrigin(r) {
-			problem(w, http.StatusForbidden, "cross-origin request refused")
-			return
-		}
+		defer hold.refund()
 		id := ""
 		if rt.hasID {
 			id = r.PathValue("id")
@@ -178,12 +201,14 @@ func (s *server) handleWrite(rt writeRoute) http.HandlerFunc {
 			return
 		}
 		var sendVal any = val
+		var tags []string
 		if rt.field == "tags" {
-			tags, ok := parseTags(val)
+			parsed, ok := parseTags(val)
 			if !ok {
 				problem(w, http.StatusBadRequest, "invalid tags")
 				return
 			}
+			tags = parsed
 			sendVal = tags
 		}
 		if rt.field == "autostart" { // "on" | "off" -> bool; anything else is refused, never read as off
@@ -193,7 +218,23 @@ func (s *server) handleWrite(rt writeRoute) http.HandlerFunc {
 			}
 			sendVal = val == "on"
 		}
-		proof, err := s.signer.prove(rt.action, id)
+		resource := id
+		switch rt.action {
+		case "peer.invite":
+			resource = contentResource(val)
+		case "peer.describe", "peer.rename":
+			resource = contentResource(id, val)
+		case "peer.tag":
+			resource = contentResource(append([]string{id}, tags...)...)
+		case "peer.autostart":
+			flag := "false"
+			if sendVal == true {
+				flag = "true"
+			}
+			resource = contentResource(id, flag)
+		}
+		hold.keep()
+		proof, err := s.signer.prove(rt.action, resource)
 		if err != nil {
 			problem(w, http.StatusInternalServerError, "signing failed")
 			return

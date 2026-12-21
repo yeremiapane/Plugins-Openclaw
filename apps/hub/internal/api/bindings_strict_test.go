@@ -11,7 +11,7 @@ func TestBindingsStrictDeniesWithoutBinding(t *testing.T) {
 	h := newAPIHarness(t)
 	ask := func(agent string) int {
 		return h.do(http.MethodPost, "/v1/conversations", testOwnerToken, initiateRequest{
-			PeerID: "peer_1", Question: "hi", AgentID: agent, LiveGuard: h.liveGuardProof("conversation.initiate", "peer_1"),
+			PeerID: "peer_1", Question: "hi", AgentID: agent, LiveGuard: h.liveGuardProof("conversation.initiate", TurnResource("peer_1", "hi", agent, nil)),
 		}).Code
 	}
 	// No bindings at all: everything is denied, including a request with no agentId.

@@ -98,5 +98,5 @@ Mira Geraldine:
 Management Report Team FSI per 30/10/2026 sudah saya kirim ulang ke group untuk Bu Alika, dalam satu pesan.
 
 • Isi sama dengan laporan sebelumnya: Alika meminta FSI lagi di jam yang sama dengan laporan pertama terkirim. Saya cek ulang deal FSI dari Freshsales dan Ach dari Excel, hasilnya tidak ada perubahan sama sekali, jadi isinya identik.
-• Format: tetap memakai format terbaru Hidayat (PART 9, 2026-10-30), yang sama dengan template di pesan Alika.
+• Format: tetap memakai format yang disetujui administrator (PART 9, 2026-10-30).
 • Catatan data: target Head Sales Hilmadriasti di Excel masih tidak konsisten (Rp 6.500,0 jt untuk persentase, Rp 15.000,0 jt untuk Gap). Catatannya tetap ada di Section 1.

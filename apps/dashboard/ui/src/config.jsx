@@ -1,7 +1,8 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
-import { can, fmt, isNumberField } from './api.js'
+import { useEffect, useRef, useState } from 'react'
+import { fmt, isNumberField } from './api.js'
 import { POLICY_FIELDS } from './catalog.js'
-import { Field, LoadGate, Modal, Pending, Skeleton, useDash } from './ui.jsx'
+import { cleanDomain } from './edge-domain.js'
+import { Field, LoadGate, Modal, Pending, Pill, Skeleton, useDash } from './ui.jsx'
 import { HelpTip } from './widgets'
 
 const UNIT_LABEL = { h: 'hours', m: 'minutes', s: 'seconds' }
@@ -46,7 +47,8 @@ function showValue(key, value) {
     const total = parseGoDuration(value)
     if (total !== null) {
       const part = coarsestUnit(total)
-      return part.n + ' ' + UNIT_LABEL[part.unit]
+      const unit = UNIT_LABEL[part.unit]
+      return part.n + ' ' + (part.n === 1 ? unit.replace(/s$/, '') : unit)
     }
   }
   const unit = numberUnit(key)
@@ -86,7 +88,7 @@ function PasswordModal({ busy, onClose, onSubmit }) {
   const who = me && me.user ? me.user : 'admin'
   return (
     <Modal title="Admin password" onClose={onClose} busy={busy}>
-      <form onSubmit={(event) => { event.preventDefault(); if (password) onSubmit(password) }}>
+      <form className="stack" onSubmit={(event) => { event.preventDefault(); if (password) onSubmit(password) }}>
         <Field label={'Password ' + who}>
           <input type="password" autoComplete="current-password" maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} />
         </Field>
@@ -100,12 +102,120 @@ function PasswordModal({ busy, onClose, onSubmit }) {
   )
 }
 
-function edgeText(edge) {
-  return 'Status: ' + (edge.status || 'pending')
-    + (edge.publicUrl ? ' · ' + edge.publicUrl : '')
-    + (edge.detail ? ' · ' + edge.detail : '')
-    + (edge.rolledBack ? ' · restored' : '')
-    + (edge.reachable ? ' · reachable' : '')
+const SECTION_TITLE = {
+  attachments: 'Attachments',
+  bindings: 'Agent bindings',
+  database: 'Database',
+  delivery: 'Deliveries',
+  exposure: 'Exposure',
+  lifecycle: 'Lifecycle',
+  limits: 'Limits',
+  metrics: 'Metrics',
+  owner: 'Owner',
+  server: 'Server',
+  skills: 'Skills',
+  wss: 'WebSocket',
+}
+
+const KEY_LABEL = {
+  ackTimeout: 'ACK timeout',
+  adminAllowedCidrs: 'Admin allowed networks',
+  adminEnabled: 'Admin listener',
+  adminMutualTls: 'Admin mutual TLS',
+  adminTls: 'Admin TLS',
+  apiTokenConfigured: 'API token',
+  bindAddr: 'Bind address',
+  clarificationTimeout: 'Clarification timeout',
+  configured: 'Configured',
+  conversationExpireInterval: 'Conversation expire interval',
+  conversationIdleTtl: 'Idle conversation',
+  enrollChallengeTtl: 'Enrollment challenge lifetime',
+  enabled: 'Enabled',
+  enrollGrantTtl: 'Enrollment grant lifetime',
+  expireInterval: 'Expire interval',
+  grantSecretConfigured: 'Grant secret',
+  httpBodyReadTimeout: 'HTTP body read timeout',
+  httpBurst: 'HTTP burst',
+  httpIdleTimeout: 'HTTP idle timeout',
+  httpMaxConcurrent: 'HTTP max concurrent',
+  httpQps: 'HTTP QPS',
+  httpReadHeaderTimeout: 'HTTP header read timeout',
+  inlineMaxBytes: 'Inline size limit',
+  inviteTtl: 'Invite lifetime',
+  liveGuardTtl: 'Live-guard lifetime',
+  logFormat: 'Log format',
+  logLevel: 'Log level',
+  maxAttempts: 'Delivery attempts',
+  maxBytes: 'File size limit',
+  maxConnPerIp: 'Connections per IP',
+  maxConnections: 'Max connections',
+  maxMessageBodyBytes: 'Message body limit',
+  maxMessageBytes: 'Message limit',
+  maxReadBytes: 'Read limit',
+  maxWriteBytes: 'Write limit',
+  mode: 'Mode',
+  metricsOnAdmin: 'Metrics on admin listener',
+  metricsOnPublic: 'Metrics on public listener',
+  ownerId: 'Owner ID',
+  pairingTtl: 'Pairing lifetime',
+  path: 'Path',
+  peerAttachmentDailyCap: 'Daily attachment limit per peer',
+  peerBurst: 'Burst per peer',
+  peerDailyRequestCap: 'Daily request limit per peer',
+  peerMaxConcurrentTurns: 'Concurrent turns',
+  peerQps: 'QPS per peer',
+  pollFallback: 'Executor fallback polling',
+  publicKeyConfigured: 'Public key',
+  publicOwnerRoutes: 'Public owner routes',
+  publicUrl: 'Public URL',
+  requestTtl: 'Request lifetime',
+  retryBaseBackoff: 'Initial delivery backoff',
+  retryMaxBackoff: 'Maximum backoff',
+  shutdownTimeout: 'Shutdown timeout',
+  tokenConfigured: 'Token',
+  ttl: 'Lifetime',
+  turnTimeout: 'Turn timeout',
+  write: 'Dashboard skill writes',
+}
+
+function sectionTitle(name) {
+  return SECTION_TITLE[name] || name
+}
+
+function keyLabel(key) {
+  if (KEY_LABEL[key]) return KEY_LABEL[key]
+  const words = String(key).replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+function EdgeStatus({ edge }) {
+  const status = edge.status || 'pending'
+  return (
+    <div className="cfg-status">
+      <Pill value={status} />
+      {edge.publicUrl ? <span className="cfg-url">{edge.publicUrl}</span> : null}
+      {edge.reachable ? <span className="pill ok">reachable</span> : null}
+      {edge.rolledBack ? <span className="pill warn">restored</span> : null}
+      {edge.detail ? <span className="note">{edge.detail}</span> : null}
+    </div>
+  )
+}
+
+function DumpValue({ name, value }) {
+  if (typeof value === 'boolean' || /Configured$/.test(name) || name === 'configured' || name === 'write') {
+    const on = value === true || value === 'on' || value === 'true'
+    const off = value === false || value === 'off' || value === 'false'
+    if (on || off) return <span className={'pill ' + (on ? 'ok' : '')}>{on ? 'yes' : 'no'}</span>
+  }
+  if (Array.isArray(value)) {
+    if (!value.length) return <span className="muted">None</span>
+    return (
+      <span className="cfg-chips">
+        {value.map((item) => <code key={String(item)}>{String(item)}</code>)}
+      </span>
+    )
+  }
+  return <span>{showValue(name, value) || '—'}</span>
 }
 
 export default function ConfigPanel() {
@@ -129,26 +239,34 @@ export default function ConfigPanel() {
 
   const sections = Object.keys(cfg).filter((name) => name !== 'edge')
   return (
-    <div className="stack">
+    <div className="stack config">
       {error ? <LoadGate error={error} onRetry={reload} rows={4} label="Loading hub configuration…" /> : null}
-      {can(me.role, 'admin') ? <SessionForm /> : null}
+      <SessionForm />
       <EdgeCard edge={cfg.edge || {}} onSaved={reload} />
-      {sections.map((name) => (
-        <section className="panel" key={name}>
-          <h2>{name}</h2>
-          <dl>
-            {Object.keys(cfg[name] && typeof cfg[name] === 'object' ? cfg[name] : { value: cfg[name] }).map((key) => {
-              const section = cfg[name] && typeof cfg[name] === 'object' ? cfg[name] : { value: cfg[name] }
-              return (
-                <Fragment key={key}>
-                  <dt>{key}</dt>
-                  <dd>{showValue(key, section[key])}</dd>
-                </Fragment>
-              )
-            })}
-          </dl>
-        </section>
-      ))}
+      <section className="cfg-dump-wrap">
+        <header className="cfg-head">
+          <h2>Hub settings</h2>
+          <p className="note">Read-only values currently loaded by the Hub. Secrets are shown only as configured or not.</p>
+        </header>
+        <div className="cfg-dump">
+          {sections.map((name) => {
+            const section = cfg[name] && typeof cfg[name] === 'object' ? cfg[name] : { value: cfg[name] }
+            return (
+              <section className="panel cfg-dump-card" key={name}>
+                <h3>{sectionTitle(name)}</h3>
+                <dl className="cfg-facts">
+                  {Object.keys(section).map((key) => (
+                    <div className={'cfg-fact' + (Array.isArray(section[key]) ? ' wide' : '')} key={key}>
+                      <dt>{keyLabel(key)}</dt>
+                      <dd><DumpValue name={key} value={section[key]} /></dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+            )
+          })}
+        </div>
+      </section>
     </div>
   )
 }
@@ -206,14 +324,14 @@ function SessionForm() {
   return (
     <>
       <form className="panel" onSubmit={submit}>
-        <h2>Dashboard session</h2>
-        <div className="grid">
+        <header className="cfg-head">
+          <h2>Dashboard session</h2>
+          <p className="note">Users who stay inactive this long must sign in again. The change applies immediately. The total session limit stays {info.maxIdleMinutes} minutes.{info.persisted ? '' : ' This setting is not stored permanently and returns to the default when the dashboard restarts.'}</p>
+        </header>
+        <div className="cfg-session">
           <Field label={'Idle limit (' + info.minIdleMinutes + '–' + info.maxIdleMinutes + ')'}>
             <UnitValue step="1" min={info.minIdleMinutes} max={info.maxIdleMinutes} unit="minutes" value={minutes} onChange={(event) => setMinutes(event.target.value)} />
           </Field>
-        </div>
-        <HelpTip label="More information" text={<>Users who are inactive for this long must sign in again. Applies immediately to every running session; the total session limit stays {info.maxIdleMinutes} minutes.{info.persisted ? '' : ' This setting is not stored permanently and returns to the default when the dashboard restarts.'}</>} />
-        <div className="actions">
           <button type="submit" className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save idle time'}</button>
         </div>
       </form>
@@ -224,13 +342,13 @@ function SessionForm() {
 
 function EdgeCard({ edge, onSaved }) {
   const { client, me, showError, showOk } = useDash()
-  const editable = me.writes && can(me.role, 'admin')
-  const [status, setStatus] = useState(edgeText(edge))
+  const editable = me.writes
+  const [live, setLive] = useState(edge)
   const [waiting, setWaiting] = useState(false)
   const saved = useRef(onSaved)
   saved.current = onSaved
 
-  useEffect(() => { setStatus(edgeText(edge)) }, [edge])
+  useEffect(() => { setLive(edge) }, [edge])
 
   useEffect(() => {
     if (!waiting) return undefined
@@ -239,7 +357,7 @@ function EdgeCard({ edge, onSaved }) {
       ticks += 1
       client.api('hub/config').then((body) => {
         const next = (body && body.edge) || {}
-        setStatus(edgeText(next))
+        setLive(next)
         if (next.status === 'active' || next.status === 'failed' || ticks > 40) {
           setWaiting(false)
           if (next.status === 'failed') showError(next.detail || 'The public edge could not be applied.')
@@ -254,29 +372,32 @@ function EdgeCard({ edge, onSaved }) {
   if (!editable) {
     return (
       <section className="panel">
-        <h2>Public access</h2>
-        <p className="note">{status}</p>
-        {edge.peerNote ? <p className="note">{edge.peerNote}</p> : null}
+        <header className="cfg-head">
+          <h2>Public access</h2>
+          <p className="note">How peers reach this Hub from outside the local network.</p>
+        </header>
+        <EdgeStatus edge={live} />
+        {live.peerNote ? <p className="note">{live.peerNote}</p> : null}
       </section>
     )
   }
 
   return (
     <>
-      <EdgeForm edge={edge} status={status} waiting={waiting} onStart={() => setWaiting(true)} />
+      <EdgeForm edge={live} waiting={waiting} onStart={() => setWaiting(true)} />
       <PolicyForm onSaved={onSaved} />
     </>
   )
 }
 
-function EdgeForm({ edge, status, waiting, onStart }) {
+function EdgeForm({ edge, waiting, onStart }) {
   const { client, showError, showOk } = useDash()
   const [mode, setMode] = useState(edge.mode || 'ngrok')
   const [domain, setDomain] = useState(edge.domain || '')
   const [token, setToken] = useState('')
   const [busy, setBusy] = useState(false)
   const [ask, setAsk] = useState(false)
-  const dirty = mode !== (edge.mode || 'ngrok') || domain.trim() !== (edge.domain || '').trim() || token !== ''
+  const dirty = mode !== (edge.mode || 'ngrok') || cleanDomain(domain) !== (edge.domain || '').trim() || token !== ''
 
   function submit(event) {
     event.preventDefault()
@@ -291,7 +412,7 @@ function EdgeForm({ edge, status, waiting, onStart }) {
     setBusy(true)
     client.post('hub/edge', {
       mode,
-      domain: domain.trim(),
+      domain: cleanDomain(domain),
       token,
       password,
     }).then((body) => {
@@ -305,7 +426,11 @@ function EdgeForm({ edge, status, waiting, onStart }) {
   return (
     <>
       <form className="panel" onSubmit={submit}>
-        <h2>Public access</h2>
+        <header className="cfg-head">
+          <h2>Public access</h2>
+          <p className="note">How peers reach this Hub from outside the local network.</p>
+        </header>
+        <EdgeStatus edge={edge} />
         <div className="grid">
           <Field label="Mode">
             <select value={mode} onChange={(event) => setMode(event.target.value)}>
@@ -314,13 +439,13 @@ function EdgeForm({ edge, status, waiting, onStart }) {
             </select>
           </Field>
           <Field label="Domain">
-            <input value={domain} maxLength={253} onChange={(event) => setDomain(event.target.value)} />
-          </Field>
-          <Field label="ngrok token">
-            <input type="password" autoComplete="off" maxLength={255} value={token} placeholder={edge.tokenConfigured ? 'leave empty to keep the current token' : 'ngrok token'} onChange={(event) => setToken(event.target.value)} />
+            <input value={domain} maxLength={253} placeholder="name.ngrok-free.app" onChange={(event) => setDomain(event.target.value)} onBlur={() => setDomain(cleanDomain(domain))} />
           </Field>
         </div>
-        <p className="note">{status}</p>
+        <Field label="ngrok token">
+          <input type="password" autoComplete="off" maxLength={255} value={token} placeholder={edge.tokenConfigured ? 'Leave empty to keep the current token' : 'ngrok token'} onChange={(event) => setToken(event.target.value)} />
+        </Field>
+        <p className="note">Domain is the name only, without https://, a port or a path (for example name.ngrok-free.app). In ngrok mode it is the reserved ngrok domain and may be left empty for a random one.</p>
         {waiting ? <Pending label="The edge is still applying the change. Status updates automatically." /> : null}
         {edge.peerNote ? <p className="note">{edge.peerNote}</p> : null}
         <div className="actions">
@@ -441,9 +566,12 @@ function PolicyForm({ onSaved }) {
   return (
     <>
       <form className="panel" onSubmit={submit}>
-        <h2>Operational policy</h2>
+        <header className="cfg-head">
+          <h2>Operational policy <HelpTip label="About this section" text="Read, write, ping, and ACK limits, message size, and per-peer QPS and burst are used on the next frame or attempt. A handshake that has already completed is not repeated. Connection-count and receive-rate limits apply to new connections. The unit next to each number is fixed and cannot be changed." /></h2>
+          <p className="note">Timeouts, size limits, and delivery behavior used by the Hub.</p>
+        </header>
         {groups.map((group) => (
-          <section key={group.name} className="stack">
+          <section key={group.name} className="cfg-group">
             <h3>{group.name}</h3>
             <div className="grid">
               {group.fields.map((field) => {
@@ -472,7 +600,6 @@ function PolicyForm({ onSaved }) {
             </div>
           </section>
         ))}
-        <HelpTip label="About this section" text={'Read, write, ping, and ACK limits, message size, and per-peer QPS and burst are used on the next frame or attempt. A handshake that has already completed is not repeated. Connection-count and receive-rate limits apply to new connections. The unit next to each number is fixed and cannot be changed.'} />
         {busy ? <Pending label="Saving policy…" /> : null}
         <div className="actions">
           <button type="submit" className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save policy'}</button>

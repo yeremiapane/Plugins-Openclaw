@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	protocolv1 "github.com/openclaw/superlink/protocol/v1"
 )
 
 const (
@@ -40,6 +42,9 @@ type skillRequest struct {
 
 // validSkillSource mirrors the Hub's domain.ValidSkillSource.
 func validSkillSource(s string) bool {
+	if strings.HasPrefix(s, packageSourcePrefix) {
+		return protocolv1.ValidPackageSource(s)
+	}
 	if len(s) < 8 || len(s) > 2048 {
 		return false
 	}
@@ -54,26 +59,21 @@ func validSkillSource(s string) bool {
 	return true
 }
 
-// mountSkills registers remote skill management (operators and admins).
+// mountSkills registers remote skill management.
 func (s *server) mountSkills(mux *http.ServeMux) {
-	// The command list carries skill bodies read back from machines, so it is operator-only.
-	mux.HandleFunc("GET /api/hub/skill-commands", s.requireSession(s.requireRole(roleOperator, func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/hub/skill-commands", s.requireSession(func(w http.ResponseWriter, r *http.Request) {
 		s.forward(w, r, "/v1/skill-commands")
-	})))
-	mux.HandleFunc("GET /api/hub/skills/{id}/events", s.requireSession(s.requireRole(roleOperator, s.handleSkillEvents)))
-	mux.HandleFunc("POST /api/hub/skills", s.requireSession(s.requireRole(roleOperator, s.handleSkillWrite)))
+	}))
+	mux.HandleFunc("GET /api/hub/skills/{id}/events", s.requireSession(s.handleSkillEvents))
+	mux.HandleFunc("POST /api/hub/skills", s.requireSession(s.handleSkillWrite))
 }
 
 func (s *server) handleSkillWrite(w http.ResponseWriter, r *http.Request) {
-	if !s.writes.allow() {
-		w.Header().Set("Retry-After", "60")
-		problem(w, http.StatusTooManyRequests, "too many write actions, slow down")
+	hold := s.openWrite(w, r)
+	if hold == nil {
 		return
 	}
-	if !sameOrigin(r) {
-		problem(w, http.StatusForbidden, "cross-origin request refused")
-		return
-	}
+	defer hold.refund()
 	var req skillRequest
 	r.Body = http.MaxBytesReader(w, r.Body, maxConfigRaw+maxSkillBody)
 	dec := json.NewDecoder(r.Body)
@@ -85,14 +85,6 @@ func (s *server) handleSkillWrite(w http.ResponseWriter, r *http.Request) {
 	if (req.Op != "put" && req.Op != "delete" && req.Op != "get" && req.Op != "install" && req.Op != "inspect" && req.Op != "config-get" && req.Op != "config-put" && req.Op != "config-models" && req.Op != "config-raw-get" && req.Op != "config-raw-put" && req.Op != "secret-key" && req.Op != "model-install" && req.Op != "model-login" && req.Op != "agent-add" && req.Op != "agent-update" && req.Op != "agent-delete" && req.Op != "ext-get" && req.Op != "ext-act") || !skillNameRe.MatchString(req.Skill) {
 		problem(w, http.StatusBadRequest, "invalid op or skill name")
 		return
-	}
-	// These ops run code or delete data on a machine, so they are admin-only, not operator.
-	switch req.Op {
-	case "install", "config-raw-put", "agent-delete", "ext-act":
-		if roleRank(currentUser(r).Role) < roleRank(roleAdmin) {
-			problem(w, http.StatusForbidden, "your role ("+currentUser(r).Role+") may not do this; it needs admin")
-			return
-		}
 	}
 	if req.PeerID != "" && !idRe.MatchString(req.PeerID) {
 		problem(w, http.StatusBadRequest, "invalid peerId")
@@ -182,6 +174,7 @@ func (s *server) handleSkillWrite(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, "invalid skill content")
 		return
 	}
+	hold.keep()
 	proof, err := s.signer.prove(skillAction, skillGuardResource(req.PeerID, req.AgentID, req.Op, req.Skill, req.Content))
 	if err != nil {
 		problem(w, http.StatusInternalServerError, "signing failed")
@@ -226,7 +219,7 @@ func (s *server) handleSkillWrite(w http.ResponseWriter, r *http.Request) {
 
 // handleSkillEvents relays the Hub's server-sent status stream for one skill
 // command, so the browser waits for the answer instead of polling. It carries
-// the same data as GET /api/hub/skill-commands, so it has the same role gate.
+// the same data as GET /api/hub/skill-commands.
 func (s *server) handleSkillEvents(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if !idRe.MatchString(id) {

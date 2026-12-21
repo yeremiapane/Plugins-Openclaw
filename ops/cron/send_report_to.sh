@@ -5,9 +5,15 @@
 # PDF disalin dulu ke <state>/media/outbound karena `openclaw message send --media` hanya mengizinkan direktori media tertentu.
 T="$1"; PAT="$2"; MIN="${3:-60}"
 [ -z "$T" ] || [ -z "$PAT" ] && { echo "usage: $0 <target> <pattern> [minutes]"; exit 2; }
-DIR=/data/workspaces/ws-superuser/superlink-answers/attachments
+DIR=${SUPERLINK_REPORT_DIR:-/data/workspaces/ws-superuser/reports}
+case "$PAT" in
+  *..*|*/*) echo "pattern must stay a file name"; exit 2 ;;
+  "Management Report"*) ;;
+  *) echo "pattern must stay under Management Report"; exit 2 ;;
+esac
 F=$(find "$DIR" -type f -name "$PAT" -mmin -"$MIN" -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)
-[ -z "$F" ] && { echo "no fresh report"; exit 0; }
+[ -z "$F" ] || [ -L "$F" ] && { echo "no fresh report"; exit 0; }
+head -c 5 "$F" | grep -q '%PDF' || { echo "not a pdf"; exit 1; }
 SENT=/data/workspaces/ws-superuser/.sent
 mkdir -p "$SENT"
 K="$SENT/$(printf '%s_%s' "$T" "$(basename "$F")" | tr -c 'A-Za-z0-9._-' '_')"

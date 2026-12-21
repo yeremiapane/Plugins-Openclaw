@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { can, fmt } from './api.js'
+import { fmt } from './api.js'
 import { Pill, Skeleton, useDash } from './ui.jsx'
 import { FactList, useNames } from './widgets.jsx'
 import { HelpTip } from './widgets'
@@ -9,13 +9,12 @@ const PAGE = 10
 const MAX_SEEK_PAGES = 10
 
 // PeerThread shows every conversation with one peer as a single chat. Message
-// text is fetched only for admins (each conversation read is audited); other
-// roles see the same thread with the text hidden. Peer info, deliveries, audit
-// and per-conversation metadata sit in a side panel that starts closed.
+// text is fetched with the content view (each conversation read is audited).
+// Peer info, deliveries, audit and per-conversation metadata sit in a side
+// panel that starts closed.
 export function PeerThread({ peerId, focusId }) {
   const { client, me } = useDash()
   const names = useNames()
-  const canChat = can(me.role, 'admin')
   const [convs, setConvs] = useState([])
   const [details, setDetails] = useState({})
   const [cursor, setCursor] = useState('')
@@ -31,12 +30,12 @@ export function PeerThread({ peerId, focusId }) {
 
   const loadDetail = useCallback((conv) => {
     const base = 'hub/conversations/' + encodeURIComponent(conv.id)
-    return client.api(canChat ? base + '/content' : base).then((body) => {
+    return client.api(base + '/content').then((body) => {
       setDetails((current) => ({ ...current, [conv.id]: body }))
     }).catch((err) => {
       setDetails((current) => ({ ...current, [conv.id]: { error: err.message } }))
     })
-  }, [client, canChat])
+  }, [client])
 
   const loadPage = useCallback(async (from) => {
     setLoading(true)
@@ -149,7 +148,7 @@ export function PeerThread({ peerId, focusId }) {
         messages: picked.map((message) => {
           const delivery = deliveryOf[message.id] || null
           return {
-            message: canChat ? message : { ...message, text: undefined, attachmentRefs: undefined },
+            message,
             delivery,
             audit: relatedAudit(audit, message.id, delivery),
           }
@@ -157,7 +156,7 @@ export function PeerThread({ peerId, focusId }) {
       })
     })
     return out
-  }, [ordered, details, selected, infoConv, deliveryOf, side.audit, canChat])
+  }, [ordered, details, selected, infoConv, deliveryOf, side.audit])
   const chosen = Object.keys(selected).length
 
   function flash(label) {
@@ -210,7 +209,6 @@ export function PeerThread({ peerId, focusId }) {
           ))}
         </div>
       </header>
-      {!canChat ? <HelpTip label="Access" text="Conversation content is visible to admins only; your role sees the outline only." /> : null}
       <div className="thread-body">
         <div className="chat" role="log" aria-label="Conversation with peer">
           {cursor ? <button type="button" className="ghost" disabled={loading} onClick={() => loadPage(cursor)}>Load older conversations</button> : null}
@@ -228,7 +226,6 @@ export function PeerThread({ peerId, focusId }) {
               </div>
               <Bubbles
                 detail={details[conv.id]}
-                canChat={canChat}
                 selected={selected}
                 onToggle={toggleMessage}
               />
@@ -243,7 +240,6 @@ export function PeerThread({ peerId, focusId }) {
               <button type="button" className="tab" onClick={() => { setSelected({}); setInfoConv('') }} disabled={!groups.length}>Clear</button>
               {copied ? <span className="note">{copied}</span> : null}
             </div>
-            {!canChat ? <HelpTip label="More information" text={<>The export does not include message content for your role.</>} /> : null}
             <ScopePane tab={panel} groups={groups} loading={!side.deliveries || !side.audit} onRemove={toggleMessage} />
           </aside>
         ) : null}
@@ -252,7 +248,7 @@ export function PeerThread({ peerId, focusId }) {
   )
 }
 
-function Bubbles({ detail, canChat, selected, onToggle }) {
+function Bubbles({ detail, selected, onToggle }) {
   if (!detail) return <Skeleton rows={2} cols={1} />
   if (detail.error) return <p className="note">{detail.error}</p>
   const messages = detail.messages || []
@@ -280,8 +276,7 @@ function Bubbles({ detail, canChat, selected, onToggle }) {
               </label>
               <span>{message.kind} · {fmt(message.createdAt)}</span>
             </div>
-            {canChat && message.text ? <p className="bubble-t">{message.text}</p> : null}
-            {!canChat ? <p className="bubble-t muted">Content hidden · {message.sizeBytes} B</p> : null}
+            {message.text ? <p className="bubble-t">{message.text}</p> : null}
             {(message.attachmentRefs || []).map((ref, index) => (
               <p className="note" key={index}>Attachments: {ref.name || ref.id}{ref.mimeType ? ' (' + ref.mimeType + ')' : ''}</p>
             ))}

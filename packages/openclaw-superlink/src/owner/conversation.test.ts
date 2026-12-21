@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { HubClient, type FetchLike } from "../hub-client/client.js";
-import { OwnerConversations } from "./conversation.js";
+import { OwnerConversations, turnResource } from "./conversation.js";
 import { LiveGuardSigner } from "./guard.js";
 import { ownerIdentityFromSeed } from "./identity.js";
 import { verify } from "../crypto/keys.js";
@@ -62,7 +62,7 @@ function convos(fetch: FetchLike): OwnerConversations {
   return new OwnerConversations({ client, guard });
 }
 
-test("initiate POSTs /v1/conversations with a conversation.initiate guard (resourceID=peerId)", async () => {
+test("initiate POSTs /v1/conversations with a conversation.initiate guard bound to the question", async () => {
   const { fetch, seen } = fakeFetch(201, { conversationId: "c", turnId: "t", remoteContextId: "r", status: "active" });
   await convos(fetch).initiate({ peerId: "peer-7", question: "status?" });
 
@@ -73,7 +73,7 @@ test("initiate POSTs /v1/conversations with a conversation.initiate guard (resou
 
   const lg = call.body.liveGuard;
   assert.equal(lg.issuedAt, 3);
-  const msg = guardMessage("conversation.initiate", "peer-7", new Uint8Array(Buffer.from(lg.nonce, "base64url")), lg.issuedAt);
+  const msg = guardMessage("conversation.initiate", turnResource("peer-7", "status?", undefined, undefined), new Uint8Array(Buffer.from(lg.nonce, "base64url")), lg.issuedAt);
   assert.ok(verify(identity.publicKey, msg, new Uint8Array(Buffer.from(lg.signature, "base64url"))));
 });
 

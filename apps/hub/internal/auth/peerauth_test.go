@@ -142,6 +142,27 @@ func TestPeerAuthenticatorRejectsARewrittenRuntimeQuery(t *testing.T) {
 	}
 }
 
+type readFlag struct{ read bool }
+
+func (r *readFlag) Read([]byte) (int, error) {
+	r.read = true
+	return 0, io.EOF
+}
+
+func TestPeerAuthenticatorDoesNotReadTheBodyForAnUnknownPeer(t *testing.T) {
+	f := newPeerAuthFixture(t, domain.PeerActive)
+	r := f.signedRequest(t, http.MethodPost, "/v1/peer/agents", []byte(`{"agents":[]}`), f.clock.Now())
+	r.Header.Set(HeaderPeerID, "peer_missing")
+	body := &readFlag{}
+	r.Body = io.NopCloser(body)
+	if _, err := f.auth.Authenticate(r); err != ErrPeerUnauthenticated {
+		t.Fatalf("err = %v", err)
+	}
+	if body.read {
+		t.Fatal("unknown peer caused the body to be read")
+	}
+}
+
 func TestPeerAuthenticatorAcceptsAFreshValidRequestAndRestoresBody(t *testing.T) {
 	f := newPeerAuthFixture(t, domain.PeerActive)
 	body := []byte(`{"hello":"world"}`)

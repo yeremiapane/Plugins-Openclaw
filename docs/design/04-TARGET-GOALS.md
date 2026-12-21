@@ -1,7 +1,9 @@
 # 04 — Target, Goals, KPI & Acceptance Criteria
 
-**Status:** Target perencanaan untuk disepakati sebelum sprint implementasi.  
+**Status (desain asli):** Target perencanaan untuk disepakati sebelum sprint implementasi.  
 **Semua angka dalam dokumen ini adalah target desain/usulan pengujian, bukan hasil pengukuran yang sudah tercapai.**
+
+> **Status implementasi (diperbarui 2026-12-16):** dokumen ini adalah **desain asli** dan dipertahankan sebagai catatan keputusan. Sistemnya sudah dibangun (Hub Go, dashboard, konsol peer, plugin TypeScript, migrasi 0001–0025). Untuk keadaan terkini baca [installation](../installation.md), [configuration](../configuration.md), [architecture](../architecture.md), [upgrading](../upgrading.md) dan [CHANGELOG](../../CHANGELOG.md). Angka di sini tetap **target**, bukan hasil pengukuran. Hasil pengujian yang sudah ada ada di [COMPATIBILITY](../policies/COMPATIBILITY.md).
 
 ## 1. Product goals
 

@@ -1,5 +1,7 @@
 import { execFile } from "node:child_process";
-import { chmod, mkdir, stat } from "node:fs/promises";
+import { fastStartEnv } from "./cliEnv.js";
+import { stat } from "node:fs/promises";
+import { tightenDirectory, tightenFile } from "./dirlock.js";
 import { basename, dirname, join } from "node:path";
 import type { AgentRuntime } from "../hub-client/types.js";
 import { writeAgentConfig, type ConfigResult } from "./agentconfig.js";
@@ -26,7 +28,7 @@ interface Listed {
 
 function cli(cmd: string, args: string[], timeoutMs: number): Promise<{ code: number; out: string; err: string }> {
   return new Promise((resolve) => {
-    execFile(cmd, args, { timeout: timeoutMs, maxBuffer: 8 << 20, windowsHide: true }, (e, out, err) => {
+    execFile(cmd, args, { timeout: timeoutMs, maxBuffer: 8 << 20, windowsHide: true, env: fastStartEnv() }, (e, out, err) => {
       const code = e === null ? 0 : typeof (e as { code?: unknown }).code === "number" ? (e as { code: number }).code : 1;
       resolve({ code, out: String(out), err: String(err) });
     });
@@ -116,14 +118,17 @@ async function deleteAgent(configFile: string, agentId: string, req: Record<stri
   for (const o of all) if (o.id !== agentId && (dirs.includes(o.workspace ?? "\u0000") || dirs.includes(o.agentDir ?? "\u0000"))) return { ok: false, message: `its folder is shared with agent ${o.id}; deleting would remove ${o.id}'s data too` };
   // Archive first; delete only once the archive exists and is not empty.
   const dir = join(dirname(configFile), "archive");
-  await mkdir(dir, { recursive: true, mode: 0o700 });
-  await chmod(dir, 0o700).catch(() => undefined);
+  try {
+    await tightenDirectory(dir);
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : "archive path is not a directory" };
+  }
   const stamp = new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14);
   const file = join(dir, `${agentId}-${stamp}.tgz`);
   const tar = await cli("tar", ["-czf", file, "-C", "/", ...dirs.map((d) => d.replace(/^\/+/, ""))], 300_000);
   const size = tar.code === 0 ? (await stat(file).catch(() => undefined))?.size ?? 0 : 0;
   if (size === 0) return { ok: false, message: `the backup archive could not be made, so nothing was deleted: ${tidy(tar.err)}` };
-  await chmod(file, 0o600).catch(() => undefined);
+  if (!(await tightenFile(file))) return { ok: false, message: "the backup archive is not a regular file, so nothing was deleted" };
   const del = await cli("openclaw", ["--no-color", "agents", "delete", agentId, "--force"], 120_000);
   if (del.code !== 0) return { ok: false, message: `delete failed (archive kept at ${file}): ${tidy(del.err || del.out)}` };
   if ((await listAgents()).some((x) => x.id === agentId)) return { ok: false, message: `OpenClaw still lists the agent (archive kept at ${file})` };

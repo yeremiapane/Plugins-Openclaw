@@ -725,3 +725,37 @@ test("claimSkillCommands and finishSkillCommand carry a skill.exec proof", async
   assert.equal(typeof body.liveGuard.signature, "string");
   assert.equal(seen[1]!.headers["X-SuperLink-Live-Guard"], undefined);
 });
+
+test("reportOwnerAgents signs agents.report over the runtime and sorted ids", async () => {
+  const { fetch, seen } = fakeFetch(200, { count: 2 });
+  const identity = ownerIdentityFromSeed(new Uint8Array(32).fill(4));
+  const signer = new LiveGuardSigner({ signer: identity, now: () => 1_700_000_000_000 });
+  let signed: { action: string; resource: string } | undefined;
+  const client = new HubClient({
+    baseUrl: BASE,
+    bearer: "tok",
+    fetch,
+    guard: (action, resource) => {
+      signed = { action, resource };
+      return signer.mint(action as GuardAction, resource).token;
+    },
+  });
+  await client.reportOwnerAgents([
+    { id: "Superuser", name: "B" },
+    { id: "Main", name: "A" },
+    { id: "main", name: "dup" },
+  ]);
+  assert.equal(signed?.action, "agents.report");
+  assert.equal(signed?.resource, createHash("sha256").update("openclaw\nmain\nsuperuser").digest("hex"));
+  const body = seen[0]!.body as { runtime?: string; agents: unknown[]; liveGuard: { nonce: string; signature: string } };
+  assert.equal(body.runtime, undefined);
+  assert.equal(body.agents.length, 3);
+  assert.equal(typeof body.liveGuard.nonce, "string");
+  assert.equal(typeof body.liveGuard.signature, "string");
+  await client.reportOwnerAgents([], "claude");
+  assert.equal(signed?.resource, createHash("sha256").update("claude").digest("hex"));
+  await assert.rejects(
+    () => new HubClient({ baseUrl: BASE, bearer: "tok", fetch }).reportOwnerAgents([]),
+    /owner key is required to report agents/,
+  );
+});

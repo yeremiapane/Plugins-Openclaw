@@ -149,6 +149,9 @@ func TestRevokePeer(t *testing.T) {
 	if got.RevokedAt == nil || !got.RevokedAt.Equal(now) {
 		t.Fatalf("RevokedAt = %v, want %v", got.RevokedAt, now)
 	}
+	if err := st.Peers().UpdatePeerStatus(ctx, "peer_1", domain.PeerPendingA); !errors.Is(err, domain.ErrInvalidState) {
+		t.Fatalf("update after revoke = %v, want invalid state", err)
+	}
 }
 
 func TestRevokePeerClosesAccess(t *testing.T) {
@@ -176,6 +179,12 @@ func TestRevokePeerClosesAccess(t *testing.T) {
 		ID: "del_1", MessageID: "msg_1", TargetPeerID: "peer_1", State: domain.DeliveryPending, CreatedAt: now,
 	}); err != nil {
 		t.Fatalf("seed delivery: %v", err)
+	}
+	if err := st.CreateSkillCommand(ctx, domain.SkillCommand{
+		ID: "skc_p", OwnerID: "own_1", PeerID: "peer_1", Runtime: "hermes", Op: "config-raw-put", Skill: "s",
+		Content: "api_key=secret", Status: domain.SkillPending, CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("seed command: %v", err)
 	}
 
 	if err := st.Peers().RevokePeer(ctx, "peer_1", now); err != nil {
@@ -205,6 +214,9 @@ func TestRevokePeerClosesAccess(t *testing.T) {
 	if err != nil || delivery.State != domain.DeliveryDeadLetter {
 		t.Fatalf("delivery = %+v err=%v, want dead letter", delivery, err)
 	}
+	if st.skillCmds["skc_p"].Content != "" || st.skillCmds["skc_p"].Status != domain.SkillExpired {
+		t.Fatalf("queued command after revoke: %+v", st.skillCmds["skc_p"])
+	}
 
 	if err := st.Peers().PurgeRevokedPeer(ctx, "peer_1"); err != nil {
 		t.Fatalf("purge: %v", err)
@@ -217,6 +229,9 @@ func TestRevokePeerClosesAccess(t *testing.T) {
 	}
 	if _, err := st.Deliveries().GetDelivery(ctx, "del_1"); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("delivery after purge = %v, want not found", err)
+	}
+	if _, ok := st.skillCmds["skc_p"]; ok {
+		t.Fatal("purged peer command still stored")
 	}
 }
 

@@ -1,8 +1,8 @@
 // Run the peer at boot / logon through the operating system's own service manager.
 //
-//   Windows  Scheduled Task (at logon, restarted on failure)
+//   Windows  Scheduled Task (at logon, restarted on failure, re-checked every 5 minutes and after wake from sleep)
 //   macOS    LaunchAgent    (RunAtLoad + KeepAlive)
-//   Linux    systemd --user (Restart=always, plus loginctl enable-linger)
+//   Linux    systemd --user (Restart=always with no start limit, plus loginctl enable-linger)
 //
 // Settings (including the A2A bearer) live in a 0600 env file inside the peer's config dir, never
 // in the unit definition or on a command line. Installing does NOT start a second copy by default:
@@ -150,6 +150,28 @@ export function loadEnvFileFromArgv(argv: readonly string[], env: Record<string,
   return path;
 }
 
+/** The local-agent settings the installer saves in the peer config dir (0600). Read by every peer command. */
+export const AGENT_ENV_FILE = "agent.env";
+
+/** Same as `--env-file`, for a file that may not exist. Never overrides what is already set. */
+export function loadEnvFileIfPresent(path: string, env: Record<string, string | undefined>): boolean {
+  if (!existsSync(path)) return false;
+  for (const [k, v] of Object.entries(parseEnvFile(readFileSync(path, "utf8")))) if (env[k] === undefined || env[k] === "") env[k] = v;
+  return true;
+}
+
+/** Save the local agent's settings so no `.env` has to be written by hand. */
+export function saveAgentEnv(configDir: string, vars: Record<string, string>): string {
+  const path = join(configDir, AGENT_ENV_FILE);
+  const lines = ["# Written by `superlink install`. Contains the agent token: keep it private."];
+  for (const k of Object.keys(vars).sort()) {
+    assertClean(vars[k]!, k);
+    lines.push(`${k}=${vars[k]}`);
+  }
+  writePrivate(path, `${lines.join("\n")}\n`);
+  return path;
+}
+
 // ---- unit definitions -----------------------------------------------------------------------
 
 const xmlEscape = (s: string): string =>
@@ -162,6 +184,17 @@ export interface Spec {
   unit: Buffer;
 }
 
+/**
+ * Windows only. A task that died with a console exit code (Ctrl+C, closed console: 0xC000013A, usually after sleep or
+ * a logoff) is not a "failure" to Task Scheduler, so RestartOnFailure never fires. A time trigger with a start in the
+ * past therefore repeats every 5 minutes from the moment the task is registered (a repeat on the logon trigger would
+ * only begin at the next logon). MultipleInstancesPolicy=IgnoreNew makes a repeat a no-op while the peer runs, and the
+ * system's "resumed from sleep" event starts it straight away.
+ */
+const WATCHDOG_INTERVAL = "PT5M";
+const RESUME_QUERY =
+  `<QueryList><Query Id="0" Path="System"><Select Path="System">*[System[Provider[@Name='Microsoft-Windows-Power-Troubleshooter'] and EventID=1]]</Select></Query></QueryList>`;
+
 export function buildSpec(ctx: ServiceCtx): Spec {
   for (const [k, v] of Object.entries({ nodePath: ctx.nodePath, cliPath: ctx.cliPath, configDir: ctx.configDir, home: ctx.home })) assertClean(v, k);
   const name = serviceName(ctx.peerId);
@@ -173,6 +206,8 @@ export function buildSpec(ctx: ServiceCtx): Spec {
       `Description=SuperLink peer (${name})`,
       "After=network-online.target",
       "Wants=network-online.target",
+      // Never give up restarting: the default limit (5 starts in 10 s) would leave a flapping peer dead for good.
+      "StartLimitIntervalSec=0",
       "",
       "[Service]",
       `ExecStart=${q(ctx.nodePath)} ${q(ctx.cliPath)} run --env-file ${q(envFile)}`,
@@ -216,6 +251,15 @@ ${args}
   <RegistrationInfo><Description>SuperLink peer (${xmlEscape(name)})</Description></RegistrationInfo>
   <Triggers>
     <LogonTrigger><Enabled>true</Enabled><UserId>${xmlEscape(account)}</UserId></LogonTrigger>
+    <TimeTrigger>
+      <Repetition><Interval>${WATCHDOG_INTERVAL}</Interval></Repetition>
+      <StartBoundary>2024-01-01T00:00:00</StartBoundary>
+      <Enabled>true</Enabled>
+    </TimeTrigger>
+    <EventTrigger>
+      <Enabled>true</Enabled>
+      <Subscription>${xmlEscape(RESUME_QUERY)}</Subscription>
+    </EventTrigger>
   </Triggers>
   <Principals>
     <Principal id="Author"><UserId>${xmlEscape(account)}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal>
@@ -287,6 +331,25 @@ function commands(ctx: ServiceCtx, spec: Spec): {
     stop: [{ file: "schtasks", args: ["/End", "/TN", spec.name] }],
     query: { file: "schtasks", args: ["/Query", "/TN", spec.name] },
   };
+}
+
+/**
+ * Bring an installed definition up to date without touching the settings file or the running peer: only the
+ * unit/plist/task XML is rewritten and re-registered. Returns true when something changed.
+ */
+export async function refreshService(ctx: ServiceCtx, io: ServiceIO): Promise<boolean> {
+  const spec = buildSpec(ctx);
+  let current: Buffer | undefined;
+  try {
+    current = readFileSync(spec.unitPath);
+  } catch {
+    current = undefined;
+  }
+  if (current !== undefined && current.equals(spec.unit)) return false;
+  writePrivate(spec.unitPath, spec.unit);
+  // macOS: re-registering would stop the running peer, so the new plist is picked up at the next login.
+  await must(io, commands(ctx, spec).install, "refresh");
+  return true;
 }
 
 /** Is the autostart registered? macOS counts the plist file (the job itself may be unloaded until next login). */
@@ -420,6 +483,7 @@ export function createReconciler(d: ReconcileDeps): (want: boolean) => Promise<v
       }
       if (want && st === "not-installed") d.log(`autostart on: ${await installService(ctx, d.env, d.io)}`);
       else if (!want && st === "installed") d.log(`autostart off: ${await uninstallService(ctx, d.io)}`);
+      else if (want && st === "installed" && (await refreshService(ctx, d.io))) d.log("autostart: service definition updated (settings and the running peer untouched)");
       say(want ? "installed" : "removed");
     } catch (e) {
       d.log(`autostart: ${e instanceof Error ? e.message : "failed"}`);

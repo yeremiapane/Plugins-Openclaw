@@ -1,6 +1,7 @@
 // Normalizes untrusted paths and requires them to remain under an allowed root.
 // This is lexical confinement only: writable in-root symlinks can still escape.
 
+import { realpathSync } from "node:fs";
 import { resolve, sep } from "node:path";
 
 export class PathSafetyError extends Error {
@@ -40,4 +41,24 @@ export function resolveWithinAnyWorkspace(roots: readonly string[], relativePath
     }
   }
   throw new PathSafetyError("resolveWithinAnyWorkspace: path escapes every configured workspace root");
+}
+
+/** The real path of a file that stays inside one real workspace root. A symlink that leaves the root is refused. */
+export function realpathWithinWorkspace(lexicalPath: string, roots: readonly string[]): string {
+  let real: string;
+  try {
+    real = realpathSync(lexicalPath);
+  } catch {
+    throw new PathSafetyError("resolveWithinWorkspace: path rejected");
+  }
+  for (const root of roots) {
+    let realRoot: string;
+    try {
+      realRoot = realpathSync(root);
+    } catch {
+      continue;
+    }
+    if (real === realRoot || real.startsWith(realRoot + sep)) return real;
+  }
+  throw new PathSafetyError("resolveWithinWorkspace: path escapes the workspace root");
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,38 +14,15 @@ import (
 	"time"
 )
 
-// Roles, lowest to highest privilege.
-//
-//	viewer   read everything (including per-peer logs), change nothing
-//	operator viewer + invite / revoke / edit peer profile / decline pairing
-//	admin    operator + approve pairings + manage dashboard users
-const (
-	roleViewer   = "viewer"
-	roleOperator = "operator"
-	roleAdmin    = "admin"
-)
-
-func roleRank(r string) int {
-	switch r {
-	case roleViewer:
-		return 1
-	case roleOperator:
-		return 2
-	case roleAdmin:
-		return 3
-	}
-	return 0
-}
-
-func validRole(r string) bool { return roleRank(r) > 0 }
+// The dashboard has a single account: the admin named by DASH_ADMIN_USER.
+// There are no other users and no roles.
 
 var (
 	userNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{2,31}$`)
 
-	errUserExists   = errors.New("user already exists")
 	errUserNotFound = errors.New("user not found")
-	errLastAdmin    = errors.New("at least one enabled admin must remain")
-	errNoUserStore  = errors.New("user management is not configured (DASH_USERS_FILE)")
+	errNoUserStore  = errors.New("password change is not configured (DASH_USERS_FILE)")
+	errStepUpStale  = errors.New("account changed; repeat the action")
 )
 
 const (
@@ -57,16 +35,17 @@ func validPassword(p string) bool { return len(p) >= minPasswordLen && len(p) <=
 // user is one dashboard login. Hash is a PBKDF2 string (see hashPassword).
 type user struct {
 	Name     string    `json:"name"`
-	Role     string    `json:"role"`
 	Hash     string    `json:"hash"`
 	Disabled bool      `json:"disabled,omitempty"`
 	Created  time.Time `json:"created"`
+	// Gen changes whenever the hash or the disabled flag changes. A step-up
+	// proof is the gen observed at verification and is rejected once it moves.
+	Gen uint64 `json:"gen,omitempty"`
 }
 
 // userView is the safe projection returned to the browser (never the hash).
 type userView struct {
 	Name     string    `json:"name"`
-	Role     string    `json:"role"`
 	Disabled bool      `json:"disabled"`
 	Created  time.Time `json:"created"`
 }
@@ -84,32 +63,40 @@ type userStore struct {
 // newStaticUsers is the legacy mode: one admin from DASH_PASSWORD_HASH.
 func newStaticUsers(name, hash string) *userStore {
 	return &userStore{
-		users: map[string]*user{name: {Name: name, Role: roleAdmin, Hash: hash, Created: time.Now()}},
+		users: map[string]*user{name: {Name: name, Hash: hash, Created: time.Now()}},
 		dummy: hash,
 	}
 }
 
-// openUsers loads path, or creates it seeded with one admin built from
-// seedHash (the DASH_PASSWORD_HASH bootstrap) when it does not exist yet.
+// openUsers loads path, or creates it seeded with the admin built from
+// seedHash (the DASH_PASSWORD_HASH bootstrap) when it does not exist yet. Only
+// the account named seedName is kept; any other entry in an older file is
+// ignored and cannot sign in.
 func openUsers(path, seedName, seedHash string) (*userStore, error) {
 	us := &userStore{path: path, users: map[string]*user{}, dummy: seedHash}
 	raw, err := os.ReadFile(path)
 	switch {
 	case err == nil:
 		var list []user
+		ignored := map[string]bool{}
 		if err := json.Unmarshal(raw, &list); err != nil {
 			return nil, fmt.Errorf("users file %s: %w", path, err)
 		}
 		for i := range list {
 			u := list[i]
-			if !userNameRe.MatchString(u.Name) || !validRole(u.Role) {
+			if !userNameRe.MatchString(u.Name) {
 				return nil, fmt.Errorf("users file: invalid entry %q", u.Name)
 			}
 			if _, _, _, err := parseHash(u.Hash); err != nil {
 				return nil, fmt.Errorf("users file: user %q: %w", u.Name, err)
 			}
-			if us.users[u.Name] != nil {
+			if us.users[u.Name] != nil || (u.Name != seedName && ignored[u.Name]) {
 				return nil, fmt.Errorf("users file: duplicate user %q", u.Name)
+			}
+			if u.Name != seedName {
+				ignored[u.Name] = true
+				slog.Warn("users file: ignoring an account other than the admin", "user", u.Name)
+				continue
 			}
 			us.users[u.Name] = &u
 		}
@@ -117,7 +104,7 @@ func openUsers(path, seedName, seedHash string) (*userStore, error) {
 		if !userNameRe.MatchString(seedName) {
 			return nil, fmt.Errorf("DASH_ADMIN_USER %q is not a valid user name", seedName)
 		}
-		us.users[seedName] = &user{Name: seedName, Role: roleAdmin, Hash: seedHash, Created: time.Now()}
+		us.users[seedName] = &user{Name: seedName, Hash: seedHash, Created: time.Now()}
 		if err := us.saveLocked(); err != nil {
 			return nil, err
 		}
@@ -125,7 +112,7 @@ func openUsers(path, seedName, seedHash string) (*userStore, error) {
 		return nil, err
 	}
 	if !us.hasEnabledAdminLocked() {
-		return nil, errors.New("users file has no enabled admin; fix it or remove it to re-seed from DASH_PASSWORD_HASH")
+		return nil, errors.New("users file has no enabled admin account; fix it or remove it to re-seed from DASH_PASSWORD_HASH")
 	}
 	if us.dummy == "" {
 		for _, u := range us.users {
@@ -140,7 +127,7 @@ func (s *userStore) managed() bool { return s.path != "" }
 
 func (s *userStore) hasEnabledAdminLocked() bool {
 	for _, u := range s.users {
-		if u.Role == roleAdmin && !u.Disabled {
+		if !u.Disabled {
 			return true
 		}
 	}
@@ -193,16 +180,16 @@ func randBytes(n int) []byte {
 	return b
 }
 
-// lookup returns the stored hash and role for a login attempt. Unknown and
+// lookup returns the stored hash for a login attempt. Unknown and
 // disabled users yield the dummy hash so the caller's PBKDF2 time is the same.
-func (s *userStore) credentials(name string) (hash, role string, ok bool) {
+func (s *userStore) credentials(name string) (hash string, ok bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	u := s.users[name]
 	if u == nil || u.Disabled {
-		return s.dummy, "", false
+		return s.dummy, false
 	}
-	return u.Hash, u.Role, true
+	return u.Hash, true
 }
 
 func (s *userStore) get(name string) (userView, bool) {
@@ -216,18 +203,7 @@ func (s *userStore) get(name string) (userView, bool) {
 }
 
 func viewOf(u *user) userView {
-	return userView{Name: u.Name, Role: u.Role, Disabled: u.Disabled, Created: u.Created}
-}
-
-func (s *userStore) list() []userView {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := make([]userView, 0, len(s.users))
-	for _, u := range s.users {
-		out = append(out, viewOf(u))
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out
+	return userView{Name: u.Name, Disabled: u.Disabled, Created: u.Created}
 }
 
 // mutate runs f on a copy-on-fail basis: if f or the save fails, the previous
@@ -253,10 +229,7 @@ func (s *userStore) mutate(f func() error) error {
 		restore()
 		return err
 	}
-	if !s.hasEnabledAdminLocked() {
-		restore()
-		return errLastAdmin
-	}
+	s.bumpCreds(snap)
 	if err := s.saveLocked(); err != nil {
 		restore()
 		return err
@@ -264,33 +237,60 @@ func (s *userStore) mutate(f func() error) error {
 	return nil
 }
 
-func (s *userStore) add(name, hash, role string) error {
-	return s.mutate(func() error {
-		if s.users[name] != nil {
-			return errUserExists
+// bumpCreds advances Gen for a new user or for a hash or disabled-flag change.
+// Callers hold s.mu. snap is the state from before the mutation.
+func (s *userStore) bumpCreds(snap map[string]user) {
+	for name, u := range s.users {
+		old, ok := snap[name]
+		if !ok || old.Hash != u.Hash || old.Disabled != u.Disabled {
+			u.Gen++
 		}
-		s.users[name] = &user{Name: name, Role: role, Hash: hash, Created: time.Now()}
-		return nil
-	})
+	}
 }
 
-func (s *userStore) update(name string, f func(u *user)) error {
+// credentialProof is the hash and generation step-up verifies. Disabled and
+// unknown users return the dummy hash and ok false, like credentials.
+func (s *userStore) credentialProof(name string) (hash string, gen uint64, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u := s.users[name]
+	if u == nil || u.Disabled {
+		return s.dummy, 0, false
+	}
+	return u.Hash, u.Gen, true
+}
+
+// proofOK reports whether actor still has the generation step-up verified.
+// Callers hold s.mu.
+func (s *userStore) proofOK(actor string, gen uint64) error {
+	u := s.users[actor]
+	if u == nil || u.Disabled || u.Gen != gen {
+		return errStepUpStale
+	}
+	return nil
+}
+
+// whileCurrent runs commit while actor's step-up proof still matches.
+// commit must not lock s.mu.
+func (s *userStore) whileCurrent(actor string, gen uint64, commit func() error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.proofOK(actor, gen); err != nil {
+		return err
+	}
+	return commit()
+}
+
+func (s *userStore) updateAs(actor string, gen uint64, name string, f func(u *user)) error {
 	return s.mutate(func() error {
+		if err := s.proofOK(actor, gen); err != nil {
+			return err
+		}
 		u := s.users[name]
 		if u == nil {
 			return errUserNotFound
 		}
 		f(u)
-		return nil
-	})
-}
-
-func (s *userStore) remove(name string) error {
-	return s.mutate(func() error {
-		if s.users[name] == nil {
-			return errUserNotFound
-		}
-		delete(s.users, name)
 		return nil
 	})
 }

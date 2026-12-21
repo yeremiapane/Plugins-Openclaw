@@ -12,6 +12,7 @@ import { startSkillPoller, writeOverride, type SkillPoller, type SkillTarget } f
 import { listProfiles } from "../inventory/hermesprofiles.js";
 import { collectOwnerAgents, freshConfig, workspaceSkillsDir } from "../owner/agent-report.js";
 import { scanSkillsDir } from "../inventory/skills.js";
+import { HealthCollector, HealthReporter } from "../health/collect.js";
 import { PeerAgentReporter } from "./agent-report.js";
 import { createReconciler, currentCtx, defaultExec, type ServiceCtx, type ServiceIO } from "./autostart.js";
 
@@ -115,6 +116,18 @@ export function startPeerSession(opts: {
   });
   reporter.start();
 
+  // Tell the admin when this machine's channels or model logins break.
+  const healthCollector = new HealthCollector({ runtime: env["SUPERLINK_RUNTIME"] ?? "", env });
+  const healthHub = opts.makeHub(opts.hubBaseUrl);
+  const healthReporter = healthCollector.supported
+    ? new HealthReporter({
+        collector: healthCollector,
+        send: (issues) => healthHub.reportPeerHealth({ peerId: opts.peerId, privateKey: opts.privateKey, issues }),
+        log: (l) => opts.err(l),
+      })
+    : undefined;
+  healthReporter?.start();
+
   const hub = opts.makeHub(opts.hubBaseUrl);
   const rt = env["SUPERLINK_RUNTIME"];
   const dir = env["SUPERLINK_SKILLS_DIR"];
@@ -179,6 +192,7 @@ export function startPeerSession(opts: {
       {
         claim: (runtime) => spaced(() => hub.claimPeerSkillCommands({ ...base, runtime })),
         finish: (id, ok, message, content) => spaced(() => hub.finishPeerSkillCommand({ ...base, id, ok, message, content })),
+        fetchPackage: (id) => spaced(() => hub.downloadPeerSkillPackage({ ...base, id })),
       },
       () => buildTargets(),
       (l) => opts.err(l),
@@ -193,6 +207,7 @@ export function startPeerSession(opts: {
     stop: () => {
       skillPoller?.stop();
       reporter.stop();
+      healthReporter?.stop();
     },
   };
 }

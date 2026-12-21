@@ -2,14 +2,17 @@
 
 import { createHash } from "node:crypto";
 import type { KeyObject } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { basename } from "node:path";
 import type { OpenClawHost, OwnerIdentityProvider, ToolDefinition } from "../sdk/adapter.js";
 import { MAX_INLINE_ATTACHMENT_BYTES, type AttachmentRef } from "../protocol/attachment.js";
 import type { AttachStore } from "./attach-store.js";
-import { resolveWithinAnyWorkspace } from "./path-safety.js";
+import { realpathWithinWorkspace, resolveWithinAnyWorkspace } from "./path-safety.js";
 
 export const ATTACH_TOOL_NAME = "superlink_attach";
+
+/** Same ceiling as the Hub's default attachment body. */
+export const MAX_ATTACH_BYTES = 25 * 1024 * 1024;
 
 export interface PeerAttachmentUploader {
   uploadPeerAttachment(params: {
@@ -98,13 +101,25 @@ export function createAttachTool(deps: AttachToolDeps): ToolDefinition {
     // Peer-side tools have no owner identity to gate on.
     handler: async (raw: unknown, _owner: OwnerIdentityProvider): Promise<AttachToolResult> => {
       const input = parseAttachToolInput(raw);
-      const resolvedPath = resolveWithinAnyWorkspace(deps.workspaceRoots, input.path);
+      const lexicalPath = resolveWithinAnyWorkspace(deps.workspaceRoots, input.path);
+      let resolvedPath: string;
+      try {
+        resolvedPath = realpathWithinWorkspace(lexicalPath, deps.workspaceRoots);
+      } catch {
+        throw new Error("superlink_attach: could not read the file at the given path");
+      }
 
       let bytes: Uint8Array;
       try {
+        const info = statSync(resolvedPath);
+        if (!info.isFile()) throw new Error("not a file");
+        if (info.size > MAX_ATTACH_BYTES) throw new Error("too large");
         bytes = readFileSync(resolvedPath);
-      } catch {
+      } catch (err) {
         // Secret/path-free: never echo the resolved (or input) path back.
+        if (err instanceof Error && err.message === "too large") {
+          throw new Error("superlink_attach: the file is larger than the attachment limit");
+        }
         throw new Error("superlink_attach: could not read the file at the given path");
       }
 

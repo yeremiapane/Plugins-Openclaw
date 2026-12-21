@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HubClient, type FetchLike } from "../hub-client/client.js";
@@ -11,7 +11,7 @@ import type { Envelope } from "../protocol/envelope.js";
 import type { PeerConnection, PeerConnectionConfig } from "./wss-client.js";
 import { ENV_A2A_BASE_URL } from "./a2a-adapter.js";
 import { ENV_A2A_BEARER } from "./run-config.js";
-import { parseFlags, runCli, shouldStartRunAfterJoin, type CliDeps } from "./cli.js";
+import { holderIsPeer, parseFlags, runCli, shouldStartRunAfterJoin, type CliDeps } from "./cli.js";
 
 function tmpStore(): { store: PeerIdentityStore; dir: string } {
   const dir = mkdtempSync(join(tmpdir(), "superlink-cli-"));
@@ -359,6 +359,34 @@ test("a second run does not open another connection while the first is alive", a
     release();
     assert.equal(await first, 0);
     assert.deepEqual(firstConn.calls, ["start", "stop"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("holderIsPeer: a reused process number that belongs to something else is not a running peer", () => {
+  assert.equal(holderIsPeer("/package/admin/s6/command/s6-ipcserverd\0-1\0--", "/opt/x/superlink/dist/peer/cli.js"), false);
+  assert.equal(holderIsPeer("node\0node_modules/@openclaw/superlink/dist/peer/cli.js\0run", undefined), true);
+  assert.equal(holderIsPeer("node\0/srv/custom/entry.js\0run", "/srv/custom/entry.js"), true);
+  assert.equal(holderIsPeer("", undefined), false);
+});
+
+test("run: a pid file left by a container restart (its number reused by another process) does not block the peer", { skip: process.platform !== "linux" }, async () => {
+  const { store, dir } = tmpStore();
+  try {
+    pairedStore(store);
+    // Process 1 always exists and is never a SuperLink peer, which is what the supervisor's number looks like after a restart.
+    writeFileSync(join(store.configDir, "peer.run.pid"), "1", { mode: 0o600 });
+    const fake = makeFakeConnection();
+    const { d, out } = deps(store, {
+      makeConnection: fake.makeConnection,
+      waitForShutdown: () => Promise.resolve(),
+      reportFetch: async () => new Response(JSON.stringify({ name: "Hermes" }), { status: 200, headers: { "content-type": "application/json" } }),
+      env: { [ENV_A2A_BEARER]: "secret-token", ...HUB_PIN, SUPERLINK_AUTOSTART: "0" },
+    });
+    assert.equal(await runCli(["run", "--a2a-url", "http://127.0.0.1:4000"], d), 0);
+    assert.doesNotMatch(out.join("\n"), /already running/);
+    assert.deepEqual(fake.calls, ["start", "stop"]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

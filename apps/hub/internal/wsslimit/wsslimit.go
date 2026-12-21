@@ -28,26 +28,23 @@
 // It never logs tokens or keys; a rejection logs only the remote IP and a
 // generic reason.
 //
-// Phase 1 trusts RemoteAddr for the client IP. X-Forwarded-For is deliberately
-// NOT consulted: without a trusted-proxy allow-list it is attacker-spoofable and
-// would let a single origin evade the per-IP cap. Note the corollary: behind a
-// single-IP reverse proxy or an ngrok-style tunnel, every peer arrives with the
-// same RemoteAddr, so BOTH the per-IP concurrency cap and the per-IP accept rate
-// collapse to effectively global limits for that deployment. The
-// HUB_WSS_MAX_CONNECTIONS registry cap remains the backstop in that case; a
-// trusted-proxy allow-list (to recover the true client IP) is future hardening.
+// The bucket is the TCP peer when that peer is a public address, so a client
+// cannot choose its own key. X-Forwarded-For is read only for a loopback or
+// private peer (the edge container). IPv6 addresses share a /64. The registry
+// cap HUB_WSS_MAX_CONNECTIONS remains the backstop for sockets that are already
+// authenticated.
 package wsslimit
 
 import (
 	"context"
 	"log/slog"
-	"net"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/openclaw/superlink/hub/internal/metrics"
 	"github.com/openclaw/superlink/hub/internal/ratelimit"
+	"github.com/openclaw/superlink/hub/internal/sourceaddr"
 )
 
 // Options configures a Limiter. MaxPerIP and the accept-rate parameters come
@@ -131,7 +128,7 @@ func (l *Limiter) SetAdmission(maxPerIP int, qps float64, burst int) {
 // before delegating to the wrapped handler. The per-IP slot is released when the
 // (long-lived) handler returns, i.e. when the connection closes.
 func (l *Limiter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	ip := clientIP(r.RemoteAddr)
+	ip := sourceaddr.Key(r)
 
 	switch l.admit(ip) {
 	case rejectConc:
@@ -245,15 +242,4 @@ func (l *Limiter) newBucket() *ratelimit.TokenBucket {
 		return nil
 	}
 	return ratelimit.NewWithClock(l.acceptQPS, l.acceptBurst, l.now)
-}
-
-// clientIP strips the port from RemoteAddr. A value without a port (or an
-// unparseable one) is returned as-is so the cap still groups by whatever
-// identity is present (fail-closed: never a wildcard key).
-func clientIP(remoteAddr string) string {
-	host, _, err := net.SplitHostPort(remoteAddr)
-	if err != nil {
-		return remoteAddr
-	}
-	return host
 }

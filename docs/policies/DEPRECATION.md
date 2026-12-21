@@ -1,16 +1,16 @@
-# Kebijakan Penghentian Fitur
+# Deprecation Policy
 
-## Prosedur
+## Procedure
 
-1. **Umumkan** pada rilis MINOR: tandai di dokumentasi, tulis di CHANGELOG bagian *Deprecated*, dan bila
-   memungkinkan keluarkan peringatan satu kali di log (tanpa membocorkan nilai).
-2. **Masa tenggang:** minimal **dua rilis MINOR** *dan* **90 hari**, mana yang lebih lama.
-3. **Hapus** hanya pada rilis MAJOR berikutnya, tercatat di *Removed* dan [upgrading](../upgrading.md).
-4. Penghentian yang diminta keamanan boleh dipercepat; alasannya dicatat di bagian *Security*.
+1. **Announce** in a MINOR release: mark it in the documentation, list it in the CHANGELOG *Deprecated* section, and where
+   possible emit a one-time log warning (without leaking values).
+2. **Grace period:** at least **two MINOR releases** *and* **90 days**, whichever is longer.
+3. **Remove** only in the next MAJOR release, recorded under *Removed* and in [upgrading](../upgrading.md).
+4. A deprecation required for security may be accelerated; the reason is recorded under *Security*.
 
-## Daftar saat ini
+## Current list
 
-| Fitur | Pengganti | Status |
+| Feature | Replacement | Status |
 |---|---|---|
-| Variabel `OPENCLAW_SUPERLINK_*` | `SUPERLINK_*` (peer: `SUPERLINK_PEER_CONFIG_DIR`, `SUPERLINK_PEER_HUB_URL`) | *Deprecated* sejak 1.27.0, masih dibaca; dihapus paling cepat di 2.0.0 |
-| `superlink-peer join --token <T> --hub <URL>` | `superlink-peer join <KODE sl1>` dari dashboard | masih didukung; belum dijadwalkan dihapus |
+| `OPENCLAW_SUPERLINK_*` variables | `SUPERLINK_*` (peer: `SUPERLINK_PEER_CONFIG_DIR`, `SUPERLINK_PEER_HUB_URL`) | *Deprecated* since 1.27.0, still read; removed in 2.0.0 at the earliest |
+| `superlink-peer join --token <T> --hub <URL>` | `superlink-peer join <sl1 CODE>` from the dashboard | still supported; no removal scheduled |

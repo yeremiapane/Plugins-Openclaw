@@ -21,6 +21,12 @@ const (
 	ScopeConversationSubscribe Scope = "conversation.subscribe"
 	ScopeBindingRead           Scope = "binding.read"
 	ScopeBindingWrite          Scope = "binding.write"
+	ScopeLinkRead              Scope = "link.read"
+	ScopeLinkWrite             Scope = "link.write"
+	ScopeGovernanceRead        Scope = "governance.read"
+	ScopeGovernanceWrite       Scope = "governance.write"
+	ScopeHealthRead            Scope = "health.read"
+	ScopeHealthWrite           Scope = "health.write"
 	ScopeAgentRead             Scope = "agent.read"
 	ScopeAgentWrite            Scope = "agent.write"
 	ScopeSkillRead             Scope = "skill.read"
@@ -45,7 +51,10 @@ var allOwnerScopes = []Scope{
 	ScopeMessageRead,
 	ScopePeerDescribe,
 	ScopeConversationSubscribe,
-	ScopeBindingRead, ScopeBindingWrite, ScopeAgentRead, ScopeAgentWrite,
+	ScopeBindingRead, ScopeBindingWrite,
+	ScopeLinkRead, ScopeLinkWrite, ScopeGovernanceRead, ScopeGovernanceWrite,
+	ScopeHealthRead, ScopeHealthWrite,
+	ScopeAgentRead, ScopeAgentWrite,
 	ScopeSkillRead, ScopeSkillWrite, ScopeSkillExec,
 	ScopeInviteRead, ScopeConversationRead, ScopeDeliveryRead,
 	ScopeAuditRead, ScopeConfigRead,

@@ -21,3 +21,24 @@ test("OwnerAgentReporter reports from the service context config", async () => {
   await r.stop();
   assert.deepEqual(got, [{ id: "main", name: "" }]);
 });
+
+test("agents report their model: own setting, object form, then the default", () => {
+  const config = {
+    agents: {
+      defaults: { model: { primary: "claude-sonnet-5-5" } },
+      list: [
+        { id: "own", model: "gpt-4o" },
+        { id: "obj", model: { primary: "claude-opus-5-5", fallbacks: ["x"] } },
+        { id: "plain" },
+        { id: "bad", model: "has spaces; rm" },
+      ],
+    },
+  };
+  assert.deepEqual(agentsFromConfig(config), [
+    { id: "own", name: "", model: "gpt-4o" },
+    { id: "obj", name: "", model: "claude-opus-5-5" },
+    { id: "plain", name: "", model: "claude-sonnet-5-5" },
+    { id: "bad", name: "", model: "claude-sonnet-5-5" },
+  ]);
+  assert.deepEqual(agentsFromConfig({ agents: { list: [{ id: "a" }] } }), [{ id: "a", name: "" }]);
+});

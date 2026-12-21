@@ -1,10 +1,10 @@
-# Dukungan
+# Support
 
-| Kebutuhan | Tempat |
+| Need | Where |
 |---|---|
-| Bug | Issues → Laporan bug |
-| Ide fitur | Issues → Permintaan fitur |
-| Pertanyaan | Discussions |
-| Kerentanan | lihat [SECURITY.md](SECURITY.md) |
+| Bug | Issues → Bug report |
+| Feature idea | Issues → Feature request |
+| Question | Discussions |
+| Vulnerability | see [SECURITY.md](SECURITY.md) |
 
-Sertakan versi (`VERSION`), OS, jalur instalasi, dan log yang sudah dibersihkan dari rahasia.
+Include the version (`VERSION`), OS, install path, and logs scrubbed of secrets.

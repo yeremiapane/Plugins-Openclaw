@@ -83,11 +83,11 @@ func saveDashSettings(path string, v dashSettings) error {
 }
 
 func (s *server) mountDashSettings(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/settings/dashboard", s.requireSession(s.requireRole(roleAdmin, func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/settings/dashboard", s.requireSession(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, http.StatusOK, s.dashSettingsView())
-	})))
-	mux.HandleFunc("POST /api/settings/dashboard", s.userWrite(roleAdmin, s.handleDashSettings))
+	}))
+	mux.HandleFunc("POST /api/settings/dashboard", s.userWrite(s.handleDashSettings))
 }
 
 func (s *server) dashSettingsView() map[string]any {
@@ -109,17 +109,29 @@ func (s *server) handleDashSettings(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, fmt.Sprintf("idle timeout must be %d-%d minutes", minIdleMinutes, s.maxIdleMinutes()))
 		return
 	}
-	if !s.confirm(w, r, b.Current) {
+	keepWrite(r)
+	gen, ok := s.confirm(w, r, b.Current)
+	if !ok {
 		return
 	}
-	if path := settingsFilePath(s.cfg.UsersFile); path != "" {
-		if err := saveDashSettings(path, dashSettings{IdleMinutes: b.IdleMinutes, HiddenAgents: s.hidden.list()}); err != nil {
-			slog.Error("dashboard settings save", "error", err)
-			problem(w, http.StatusInternalServerError, "could not save settings")
+	actor := currentUser(r).Name
+	if err := s.users.whileCurrent(actor, gen, func() error {
+		if path := settingsFilePath(s.cfg.UsersFile); path != "" {
+			if err := saveDashSettings(path, dashSettings{IdleMinutes: b.IdleMinutes, HiddenAgents: s.hidden.list()}); err != nil {
+				return err
+			}
+		}
+		s.sess.setIdle(time.Duration(b.IdleMinutes) * time.Minute)
+		return nil
+	}); err != nil {
+		if errors.Is(err, errStepUpStale) {
+			s.userErr(w, err)
 			return
 		}
+		slog.Error("dashboard settings save", "error", err)
+		problem(w, http.StatusInternalServerError, "could not save settings")
+		return
 	}
-	s.sess.setIdle(time.Duration(b.IdleMinutes) * time.Minute)
 	s.audit(r, "settings.idle", fmt.Sprint(b.IdleMinutes))
 	writeJSON(w, http.StatusOK, s.dashSettingsView())
 }

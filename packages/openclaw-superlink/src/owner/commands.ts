@@ -1,5 +1,6 @@
 // Owner mutations use fresh guards and local identity only.
 
+import { createHash } from "node:crypto";
 import type { HubClient } from "../hub-client/client.js";
 import type {
   DownloadAttachmentResult,
@@ -14,6 +15,10 @@ import type {
 import type { OwnerIdentity } from "./identity.js";
 import type { LiveGuardSigner } from "./guard.js";
 import { approvalMessage } from "../crypto/messages.js";
+
+function contentResource(...parts: string[]): string {
+  return createHash("sha256").update(parts.join("\n")).digest("hex");
+}
 
 export interface OwnerCommandsDeps {
   client: HubClient;
@@ -45,7 +50,7 @@ export class OwnerCommands {
   }
 
   async invite(label: string): Promise<MintInviteResponse> {
-    const lg = this.#guard.mint("peer.invite", "");
+    const lg = this.#guard.mint("peer.invite", contentResource(label));
     return this.#client.mintInvite({ label, liveGuard: lg.proof });
   }
 

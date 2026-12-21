@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	_ "time/tzdata" // link policies name time zones; a slim image has no zoneinfo
 
 	"github.com/openclaw/superlink/hub/internal/admincfg"
 	"github.com/openclaw/superlink/hub/internal/adminguard"
@@ -119,7 +120,7 @@ func serveDegraded(rootCtx context.Context, cfg config.Config, log *slog.Logger)
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", httpx.Healthz())
 	mux.Handle("GET /readyz", httpx.Readyz(nil, readyzTimeout)) // nil store => 503
-	if cfg.MetricsEnabled {
+	if cfg.MetricsOnPublic() && cfg.MetricsToken != "" {
 		mux.Handle("GET "+cfg.MetricsPath, metrics.Handler(cfg.MetricsToken))
 	}
 
@@ -174,6 +175,7 @@ func serveFull(rootCtx context.Context, cfg config.Config, log *slog.Logger, log
 
 	// Blob data is local; metadata and replay nonces remain durable.
 	blobs := blobstore.NewLocalDisk(cfg.AttachmentStorageDir)
+	enrollSvc.SetBlobCleaner(blobs)
 	attachSvc, err := attachment.NewService(store, clock, blobs, cfg)
 	if err != nil {
 		return err
@@ -196,6 +198,7 @@ func serveFull(rootCtx context.Context, cfg config.Config, log *slog.Logger, log
 		Enrollment:      enrollSvc,
 		Conversation:    convSvc,
 		Peers:           store.Peers(),
+		Presence:        func(id string) bool { _, ok := reg.Lookup(id); return ok },
 		Pairings:        store.Pairings(),
 		Pinger:          store,
 		ReadyzTimeout:   readyzTimeout,
@@ -216,9 +219,22 @@ func serveFull(rootCtx context.Context, cfg config.Config, log *slog.Logger, log
 	if ar, ok := any(store).(domain.AgentDirRepo); ok {
 		apiDeps.Agents = ar
 	}
+	if lr, ok := any(store).(domain.LinkRepo); ok {
+		apiDeps.Links = lr
+	}
+	if gr, ok := any(store).(domain.GovernanceRepo); ok {
+		apiDeps.Governance = gr
+	}
+	if hr, ok := any(store).(domain.HealthRepo); ok {
+		apiDeps.Health = hr
+	}
 	if sr, ok := any(store).(domain.SkillCommandRepo); ok {
 		apiDeps.SkillCommands = sr
 		apiDeps.Waker = reg
+	}
+	if pr, ok := any(store).(domain.SkillPackageRepo); ok {
+		apiDeps.SkillPackages = pr
+		apiDeps.SkillBlobs = blobs
 	}
 	// With the admin listener on, owner routes may be withdrawn from the
 	// public (tunnelled) listener; they stay on the private one.
@@ -229,8 +245,15 @@ func serveFull(rootCtx context.Context, cfg config.Config, log *slog.Logger, log
 		return err
 	}
 	if cfg.MetricsOnPublic() {
-		// Metrics use an independent optional token on the existing listener.
-		apiMux.Handle("GET "+cfg.MetricsPath, metrics.Handler(cfg.MetricsToken))
+		// The public listener is the one an edge exposes to the internet, so metrics
+		// there need their own bearer token. Without one they are not served at all;
+		// with the admin listener on they live there (mutual TLS) instead.
+		if cfg.MetricsToken == "" {
+			log.Warn("metrics are NOT served on the public listener: set HUB_METRICS_TOKEN to serve them there, or enable the admin listener",
+				"path", cfg.MetricsPath)
+		} else {
+			apiMux.Handle("GET "+cfg.MetricsPath, metrics.Handler(cfg.MetricsToken))
+		}
 	}
 	if cfg.AdminEnabled() && cfg.PublicOwnerRoutes {
 		if cfg.DashboardKeyEnabled() {
@@ -272,7 +295,17 @@ func serveFull(rootCtx context.Context, cfg config.Config, log *slog.Logger, log
 		MaxWait:      cfg.TurnTimeout + time.Minute,
 	})
 	if !publicDeps.DisableOwnerRoutes {
-		apiMux.Handle("GET /v1/conversations/{id}/subscribe", ownerSubHandler)
+		// The REST semaphore is released at the upgrade, so pre-auth sockets here
+		// need their own per-source cap. It is wider than the peer one because a
+		// dashboard may follow several conversations at once.
+		ownerSubLimited := wsslimit.New(ownerSubHandler, wsslimit.Options{
+			MaxPerIP:    ownerSubscribeMaxPerIP(cfg.WSSMaxConnPerIP),
+			AcceptQPS:   cfg.WSSAcceptQPS,
+			AcceptBurst: cfg.WSSAcceptBurst,
+			Logger:      log,
+		})
+		go ownerSubLimited.RunJanitor(rootCtx, wssLimiterCleanupInterval)
+		apiMux.Handle("GET /v1/conversations/{id}/subscribe", ownerSubLimited)
 	}
 
 	var adminSrv *http.Server
@@ -346,6 +379,12 @@ func serveFull(rootCtx context.Context, cfg config.Config, log *slog.Logger, log
 
 	// Reclaim abandoned uploads and expired blobs with their metadata.
 	go runAttachmentExpirySweep(rootCtx, attachSvc, cfg.AttachmentExpireInterval, log)
+	if apiDeps.Governance != nil {
+		go runRetentionSweep(rootCtx, apiDeps.Governance, apiDeps.Health, store.Audit(), apiDeps.SkillCommands, cfg.OwnerID, retentionInterval, log)
+	}
+	if apiDeps.SkillPackages != nil {
+		go runSkillPackageSweep(rootCtx, apiDeps.SkillPackages, blobs, cfg.AttachmentExpireInterval, log)
+	}
 
 	return serve(rootCtx, cfg, log, srv, reg, adminSrv)
 }
@@ -387,6 +426,22 @@ func runAttachmentExpirySweep(ctx context.Context, att *attachment.Service, inte
 			}
 			if n > 0 {
 				log.Info("attachment expiry sweep reclaimed expired attachments", "count", n)
+			}
+		}
+	}
+}
+
+// runSkillPackageSweep removes uploaded skill archives once they expire.
+func runSkillPackageSweep(ctx context.Context, repo domain.SkillPackageRepo, blobs blobstore.Blobstore, interval time.Duration, log *slog.Logger) {
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if n := api.SweepSkillPackages(ctx, repo, blobs); n > 0 {
+				log.Info("skill package sweep removed expired packages", "count", n)
 			}
 		}
 	}
@@ -443,6 +498,15 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger, srv *http.S
 }
 
 // seedOwnerKey idempotently provisions the startup-only live-guard key.
+// ownerSubscribeMaxPerIP sizes the owner-subscribe per-source cap: four times the
+// peer pre-auth cap, and never under 32.
+func ownerSubscribeMaxPerIP(peerCap int) int {
+	if n := peerCap * 4; n > 32 {
+		return n
+	}
+	return 32
+}
+
 func seedOwnerKey(ctx context.Context, store domain.Store, cfg config.Config, clock domain.Clock, log *slog.Logger) error {
 	pub, err := base64.RawURLEncoding.DecodeString(cfg.OwnerPublicKey)
 	if err != nil {
@@ -480,8 +544,23 @@ func seedOwnerKey(ctx context.Context, store domain.Store, cfg config.Config, cl
 		KeyFingerprint: fingerprint,
 		Active:         true,
 		CreatedAt:      clock.Now(),
-	}); err != nil && !errors.Is(err, domain.ErrConflict) {
+	}); err != nil {
+		if !errors.Is(err, domain.ErrConflict) {
+			return err
+		}
+		// The fingerprint was stored before and then retired. Inserting it again
+		// collides, and treating that collision as success would leave the newer
+		// key active. Put this fingerprint back in the same transaction.
+		if _, err := store.Owners().ActivateOwnerKey(ctx, cfg.OwnerID, fingerprint, clock.Now()); err != nil {
+			return err
+		}
+	}
+	active, err := store.Owners().GetActiveOwnerKey(ctx, cfg.OwnerID)
+	if err != nil {
 		return err
+	}
+	if active.KeyFingerprint != fingerprint {
+		return errors.New("seed owner key: configured public key is not the active key")
 	}
 	log.Info("owner live-guard key seeded", "owner_id", cfg.OwnerID)
 	return nil
@@ -563,7 +642,9 @@ var dashboardActions = map[string]bool{
 	"invite.revoke": true, "peer.purge": true,
 	"admin.policy": true, "admin.edge": true,
 	"binding.set": true, "binding.remove": true,
-	"skill.manage": true,
+	"skill.manage": true, "health.ack": true,
+	"link.set": true, "link.remove": true,
+	"link.policy": true, "governance.set": true,
 }
 
 type actionAllowlistGuard struct{ inner api.LiveGuard }

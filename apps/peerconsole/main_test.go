@@ -93,8 +93,11 @@ func TestAuditNewestFirstAndLockout(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		do(h, "POST", "/api/login", `{"code":"bad"}`, "localhost:8099", nil, nil)
 	}
-	if w := do(h, "POST", "/api/login", `{"code":"right-code"}`, "localhost:8099", nil, nil); w.Code != 429 {
+	if w := do(h, "POST", "/api/login", `{"code":"still-wrong"}`, "localhost:8099", nil, nil); w.Code != 429 {
 		t.Fatalf("lockout = %d", w.Code)
+	}
+	if w := do(h, "POST", "/api/login", `{"code":"right-code"}`, "localhost:8099", nil, nil); w.Code != 200 {
+		t.Fatalf("the right code must still open the console, got %d", w.Code)
 	}
 }
 

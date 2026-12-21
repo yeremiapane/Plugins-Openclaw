@@ -46,6 +46,11 @@ type Store struct {
 	ownerAgents   map[string][]domain.AgentInfo
 	peerAgents    map[string][]domain.AgentInfo
 	skillCmds     map[string]domain.SkillCommand
+	skillPkgs     map[string]domain.SkillPackage
+	health        map[string]healthRow
+	links         map[string]domain.PeerLink   // key: owner|id
+	linkConvs     map[string]linkConvRow       // key: conversation id
+	govs          map[string]domain.Governance // key: owner id
 }
 
 // New returns an empty in-memory store.
@@ -156,6 +161,30 @@ func (s *Store) AddOwnerKey(_ context.Context, k domain.OwnerKey) (domain.OwnerK
 	}
 	s.ownerKeys[k.ID] = k
 	s.ownerKeyByFP[fpKey] = k.ID
+	return k, nil
+}
+
+// ActivateOwnerKey re-enables a stored fingerprint and retires whichever other
+// key is active. The row is not inserted here; a missing fingerprint is not found.
+func (s *Store) ActivateOwnerKey(_ context.Context, ownerID, fingerprint string, at time.Time) (domain.OwnerKey, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id, ok := s.ownerKeyByFP[ownerID+"|"+fingerprint]
+	if !ok {
+		return domain.OwnerKey{}, fmt.Errorf("owner %s key %s: %w", ownerID, fingerprint, domain.ErrNotFound)
+	}
+	if prevID, active := s.ownerActive[ownerID]; active && prevID != id {
+		prev := s.ownerKeys[prevID]
+		prev.Active = false
+		retired := at
+		prev.RetiredAt = &retired
+		s.ownerKeys[prevID] = prev
+	}
+	k := s.ownerKeys[id]
+	k.Active = true
+	k.RetiredAt = nil
+	s.ownerKeys[id] = k
+	s.ownerActive[ownerID] = id
 	return k, nil
 }
 
@@ -296,6 +325,9 @@ func (s *Store) UpdatePeerStatus(_ context.Context, id string, status domain.Pee
 	if !ok {
 		return fmt.Errorf("peer %s: %w", id, domain.ErrNotFound)
 	}
+	if p.Status == domain.PeerRevoked {
+		return fmt.Errorf("peer %s: %w", id, domain.ErrInvalidState)
+	}
 	p.Status = status
 	s.peers[id] = p
 	return nil
@@ -375,7 +407,18 @@ func (s *Store) PurgeRevokedPeer(_ context.Context, id string) error {
 		}
 	}
 	s.dropBindingsForPeer(id)
+	s.dropLinksForPeer(id)
 	delete(s.peerAgents, id)
+	for cid, cmd := range s.skillCmds {
+		if cmd.PeerID == id {
+			delete(s.skillCmds, cid)
+		}
+	}
+	for hid, row := range s.health {
+		if row.issue.PeerID == id {
+			delete(s.health, hid)
+		}
+	}
 	delete(s.peers, id)
 	return nil
 }
@@ -392,6 +435,24 @@ func (s *Store) RevokePeer(_ context.Context, id string, at time.Time) error {
 	p.RevokedAt = &t
 	p.PublicKey = make([]byte, 32)
 	s.peers[id] = p
+	for pid, pairing := range s.pairings {
+		if pairing.ProposedPeerID != id || pairing.State.Terminal() {
+			continue
+		}
+		pairing.State = domain.PairingRevoked
+		pairing.RevokedAt = &t
+		s.pairings[pid] = pairing
+	}
+	for cid, cmd := range s.skillCmds {
+		if cmd.PeerID != id {
+			continue
+		}
+		if cmd.Status != domain.SkillPending && cmd.Status != domain.SkillClaimed {
+			continue
+		}
+		cmd.Status, cmd.Content, cmd.UpdatedAt = domain.SkillExpired, "", at
+		s.skillCmds[cid] = cmd
+	}
 	closed := map[string]struct{}{}
 	for cid, conv := range s.conversations {
 		if conv.PeerID != id {
@@ -1126,6 +1187,34 @@ func (s *Store) ListExpiredAttachments(_ context.Context, now time.Time, limit i
 	return out, nil
 }
 
+func (s *Store) ListPeerBlobKeys(_ context.Context, peerID string) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	convs := map[string]struct{}{}
+	for cid, conv := range s.conversations {
+		if conv.PeerID == peerID {
+			convs[cid] = struct{}{}
+		}
+	}
+	var keys []string
+	seen := map[string]struct{}{}
+	for _, a := range s.attachments {
+		if a.BlobKey == "" {
+			continue
+		}
+		_, onConv := convs[a.ConversationID]
+		if a.PeerID != peerID && !onConv {
+			continue
+		}
+		if _, ok := seen[a.BlobKey]; ok {
+			continue
+		}
+		seen[a.BlobKey] = struct{}{}
+		keys = append(keys, a.BlobKey)
+	}
+	return keys, nil
+}
+
 func (s *Store) DeleteAttachment(_ context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1159,6 +1248,8 @@ type snapshot struct {
 	guardNonces   map[string]time.Time
 	attachments   map[string]domain.Attachment
 	bindings      map[string]domain.Binding
+	links         map[string]domain.PeerLink
+	linkConvs     map[string]linkConvRow
 }
 
 func (s *Store) snapshot() snapshot {
@@ -1182,6 +1273,8 @@ func (s *Store) snapshot() snapshot {
 		audits:        append([]domain.AuditEvent(nil), s.audits...),
 		guardNonces:   cloneMap(s.guardNonces),
 		attachments:   cloneMap(s.attachments),
+		links:         cloneMap(s.links),
+		linkConvs:     cloneMap(s.linkConvs),
 	}
 }
 
@@ -1205,6 +1298,8 @@ func (s *Store) restore(snap snapshot) {
 	s.audits = snap.audits
 	s.guardNonces = snap.guardNonces
 	s.attachments = snap.attachments
+	s.links = snap.links
+	s.linkConvs = snap.linkConvs
 }
 
 func cloneMap[K comparable, V any](m map[K]V) map[K]V {

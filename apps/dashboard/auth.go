@@ -174,7 +174,14 @@ func (s *sessions) idleTTL() time.Duration {
 func (s *sessions) setIdle(d time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	now := s.now()
+	for k, v := range s.m {
+		if s.expired(v, now) {
+			delete(s.m, k)
+		}
+	}
 	s.idle = d
+	s.persist()
 }
 
 // expired must be called with s.mu held.
@@ -222,7 +229,7 @@ func (s *sessions) get(cookie string) (csrf, user string, ok bool) {
 }
 
 // destroyUser ends every session of a user, except the one whose cookie is
-// keep (empty = none). Used on disable, delete, role change and password change.
+// keep (empty = none). Used on password change.
 func (s *sessions) destroyUser(name, keep string) {
 	var keepKey [32]byte
 	if keep != "" {

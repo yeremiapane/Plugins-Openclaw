@@ -302,3 +302,30 @@ func TestParallelGuessesCannotBypassLockout(t *testing.T) {
 		t.Fatalf("%d guesses were evaluated, want exactly 3", ok)
 	}
 }
+
+func TestHealthNotificationsAreProxiedReadOnly(t *testing.T) {
+	body := `{"issues":[],"open":0,"unacked":0}`
+	hub := newFakeHub(t, 200, body)
+	s := testServer(t, hub.srv.URL)
+	if c := do(s, "GET", "/api/hub/health", "", nil).Code; c != 401 {
+		t.Fatalf("no session = %d, want 401", c)
+	}
+	ck, _ := login(t, s)
+	w := do(s, "GET", "/api/hub/health", "", nil, ck)
+	if w.Code != 200 || hub.last == nil || hub.last.URL.Path != "/v1/health" || hub.last.Method != "GET" {
+		t.Fatalf("health read = %d, upstream %v", w.Code, hub.last)
+	}
+}
+
+func TestLinksAreProxiedReadOnly(t *testing.T) {
+	hub := newFakeHub(t, 200, `{"links":[]}`)
+	s := testServer(t, hub.srv.URL)
+	if c := do(s, "GET", "/api/hub/links", "", nil).Code; c != 401 {
+		t.Fatalf("no session = %d, want 401", c)
+	}
+	ck, _ := login(t, s)
+	w := do(s, "GET", "/api/hub/links", "", nil, ck)
+	if w.Code != 200 || hub.last == nil || hub.last.URL.Path != "/v1/links" || hub.last.Method != "GET" {
+		t.Fatalf("links read = %d, upstream %v", w.Code, hub.last)
+	}
+}

@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -29,20 +31,16 @@ func (s *server) mountSettings(mux *http.ServeMux) {
 	if s.signer == nil {
 		return
 	}
-	mux.HandleFunc("POST /api/hub/policy", s.requireSession(s.requireRole(roleAdmin, s.handlePolicy)))
-	mux.HandleFunc("POST /api/hub/edge", s.requireSession(s.requireRole(roleAdmin, s.handleEdge)))
+	mux.HandleFunc("POST /api/hub/policy", s.requireSession(s.handlePolicy))
+	mux.HandleFunc("POST /api/hub/edge", s.requireSession(s.handleEdge))
 }
 
 func (s *server) handlePolicy(w http.ResponseWriter, r *http.Request) {
-	if !s.writes.allow() {
-		w.Header().Set("Retry-After", "60")
-		problem(w, http.StatusTooManyRequests, "too many write actions, slow down")
+	hold := s.openWrite(w, r)
+	if hold == nil {
 		return
 	}
-	if !sameOrigin(r) {
-		problem(w, http.StatusForbidden, "cross-origin request refused")
-		return
-	}
+	defer hold.refund()
 	var body map[string]any
 	if !decodeObject(w, r, &body, maxWriteBody) {
 		return
@@ -53,7 +51,8 @@ func (s *server) handlePolicy(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, "password is required")
 		return
 	}
-	if !s.stepUp(w, currentUser(r).Name, pw) {
+	gen, ok := s.stepUp(w, currentUser(r).Name, pw)
+	if !ok {
 		return
 	}
 	allowed := map[string]bool{}
@@ -86,19 +85,20 @@ func (s *server) handlePolicy(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	s.forwardSigned(w, r, "admin.policy", "policy", "/v1/admin/policy", http.MethodPut, out)
+	if err := s.users.whileCurrent(currentUser(r).Name, gen, func() error { return nil }); err != nil {
+		s.userErr(w, err)
+		return
+	}
+	hold.keep()
+	s.forwardSigned(w, r, "admin.policy", policyResource(out), "/v1/admin/policy", http.MethodPut, out)
 }
 
 func (s *server) handleEdge(w http.ResponseWriter, r *http.Request) {
-	if !s.writes.allow() {
-		w.Header().Set("Retry-After", "60")
-		problem(w, http.StatusTooManyRequests, "too many write actions, slow down")
+	hold := s.openWrite(w, r)
+	if hold == nil {
 		return
 	}
-	if !sameOrigin(r) {
-		problem(w, http.StatusForbidden, "cross-origin request refused")
-		return
-	}
+	defer hold.refund()
 	var body struct {
 		Mode     string `json:"mode"`
 		Domain   string `json:"domain"`
@@ -112,7 +112,8 @@ func (s *server) handleEdge(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, "password is required")
 		return
 	}
-	if !s.stepUp(w, currentUser(r).Name, body.Password) {
+	gen, ok := s.stepUp(w, currentUser(r).Name, body.Password)
+	if !ok {
 		return
 	}
 	if body.Mode != "ngrok" && body.Mode != "domain" {
@@ -131,7 +132,29 @@ func (s *server) handleEdge(w http.ResponseWriter, r *http.Request) {
 	if body.Token != "" {
 		out["token"] = body.Token
 	}
-	s.forwardSigned(w, r, "admin.edge", "edge", "/v1/admin/edge", http.MethodPut, out)
+	if err := s.users.whileCurrent(currentUser(r).Name, gen, func() error { return nil }); err != nil {
+		s.userErr(w, err)
+		return
+	}
+	hold.keep()
+	s.forwardSigned(w, r, "admin.edge", contentResource(body.Mode, body.Domain, body.Token), "/v1/admin/edge", http.MethodPut, out)
+}
+
+func policyResource(out map[string]any) string {
+	parts := make([]string, len(policyFields))
+	for i, k := range policyFields {
+		switch n := out[k].(type) {
+		case string:
+			parts[i] = n
+		case float64:
+			if n == math.Trunc(n) {
+				parts[i] = strconv.FormatInt(int64(n), 10)
+			} else {
+				parts[i] = strconv.FormatFloat(n, 'f', -1, 64)
+			}
+		}
+	}
+	return contentResource(parts...)
 }
 
 func tokenText(v string) bool {

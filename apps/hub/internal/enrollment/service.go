@@ -74,6 +74,22 @@ type Service struct {
 	challenges *challengeStore
 	grants     *grantStore
 	conns      ConnectionCloser // optional; nil until SetConnectionCloser is called
+	blob       *blobSlot        // shared with WithOwnerAuth copies
+}
+
+// BlobCleaner deletes attachment bytes after a purge removes their rows.
+type BlobCleaner interface {
+	Delete(ctx context.Context, key string) error
+}
+
+type blobSlot struct{ c BlobCleaner }
+
+// SetBlobCleaner makes PurgePeer delete the peer's attachment blobs. It may be nil.
+func (s *Service) SetBlobCleaner(c BlobCleaner) {
+	if s == nil || s.blob == nil {
+		return
+	}
+	s.blob.c = c
 }
 
 // SetConnectionCloser enables immediate socket revocation; it may be nil in tests.
@@ -106,6 +122,7 @@ func NewService(
 		ttls:       &enrollTTL{invite: cfg.InviteTTL, pairing: cfg.PairingTTL},
 		challenges: newChallengeStore(cfg.ChallengeTTL),
 		grants:     grants,
+		blob:       &blobSlot{},
 	}, nil
 }
 
@@ -397,6 +414,10 @@ func (s *Service) ApproveLocalB(ctx context.Context, pairingID, expectedAFingerp
 	if err != nil {
 		return fmt.Errorf("approve-local peer: %w", err)
 	}
+	if peer.Status != domain.PeerPendingB && peer.Status != domain.PeerPendingA {
+		s.audit(ctx, actor, actionBApprovalVerified, ptr(pairingID), decisionDeny, reasonPairingState, nil)
+		return fmt.Errorf("approve-local peer status: %w", domain.ErrInvalidState)
+	}
 	if !s.verifier.Verify(peer.PublicKey, approvalMessage(p, domain.ActorOwnerB), bSignature) {
 		s.audit(ctx, actor, actionBApprovalVerified, ptr(pairingID), decisionDeny, reasonSignatureInvalid, nil)
 		return fmt.Errorf("approve-local signature: %w", domain.ErrUnauthorized)
@@ -416,7 +437,10 @@ func (s *Service) ApproveLocalB(ctx context.Context, pairingID, expectedAFingerp
 		s.audit(ctx, actor, actionBApprovalVerified, ptr(pairingID), decisionDeny, reasonPairingState, nil)
 		return fmt.Errorf("approve-local record: %w", err)
 	}
-	_ = s.store.Peers().UpdatePeerStatus(ctx, p.ProposedPeerID, domain.PeerPendingA)
+	if err := s.store.Peers().UpdatePeerStatus(ctx, p.ProposedPeerID, domain.PeerPendingA); err != nil {
+		s.audit(ctx, actor, actionBApprovalVerified, ptr(pairingID), decisionDeny, reasonPairingState, nil)
+		return fmt.Errorf("approve-local status: %w", err)
+	}
 
 	s.audit(ctx, actor, actionBApprovalVerified, ptr(pairingID), decisionAllow, reasonOK,
 		map[string]string{"ownerAFingerprint": p.OwnerAKeyFingerprint, "peerBFingerprint": p.PeerBKeyFingerprint})
@@ -553,9 +577,18 @@ func (s *Service) PurgePeer(ctx context.Context, ownerID, peerID, reason string)
 	if peer.OwnerID != ownerID {
 		return fmt.Errorf("purge peer: %w", domain.ErrNotFound)
 	}
+	keys, err := s.store.Attachments().ListPeerBlobKeys(ctx, peerID)
+	if err != nil {
+		return fmt.Errorf("purge peer: %w", err)
+	}
 	if err := s.store.Peers().PurgeRevokedPeer(ctx, peerID); err != nil {
 		s.audit(ctx, ownerID, actionPeerPurged, ptr(peerID), decisionDeny, safeReason(reason), nil)
 		return fmt.Errorf("purge peer: %w", err)
+	}
+	if s.blob != nil && s.blob.c != nil {
+		for _, key := range keys {
+			_ = s.blob.c.Delete(ctx, key)
+		}
 	}
 	s.audit(ctx, ownerID, actionPeerPurged, ptr(peerID), decisionAllow, safeReason(reason), nil)
 	return nil

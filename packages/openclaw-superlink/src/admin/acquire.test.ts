@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { releaseAssetName, sha256Hex, verifyAgainstSums, acquireSource } from "./acquire.js";
+import { releaseAssetName, sha256Hex, verifyAgainstSums, acquireSource, acquireRelease } from "./acquire.js";
 
 test("verifyAgainstSums accepts a match and rejects tampering or a missing entry", () => {
   const data = Buffer.from("binary");
@@ -22,4 +22,14 @@ test("a tampered source tarball is refused before anything is built", async () =
     acquireSource({ ref: "v1", outDir: "x", tarballSha256: "0".repeat(64), fetchBytes: async () => Buffer.from("evil") }),
     /does not match|needs Go/,
   );
+});
+
+test("acquireRelease refuses a tag or repo that could move the download path", async () => {
+  const never = async (): Promise<Buffer> => { throw new Error("must not download"); };
+  for (const tag of ["../../evil", "v1.2.3/../x", "v1.2", "latest", "v1.2.3?x=1", "v1.2.3#frag", ""]) {
+    await assert.rejects(acquireRelease({ tag, fetchBytes: never }), /release tag must look like/, tag);
+  }
+  for (const repo of ["a", "a/b/c", "../x", "a b/c", "a/b?x"]) {
+    await assert.rejects(acquireRelease({ tag: "v1.2.3", repo, fetchBytes: never }), /repository must look like/, repo);
+  }
 });

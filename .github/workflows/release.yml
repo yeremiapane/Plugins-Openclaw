@@ -6,21 +6,33 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Tag commit is on main
+        env:
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: http.extraheader
+          GIT_CONFIG_VALUE_0: "AUTHORIZATION: bearer ${{ github.token }}"
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD
       - name: Version consistency
         run: bash scripts/check-version.sh "$GITHUB_REF_NAME"
       - name: Release notes from CHANGELOG
         run: bash scripts/release-notes.sh "${GITHUB_REF_NAME#v}" > release-notes.md
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: "1.26"
-      - uses: actions/setup-node@v4
+          check-latest: true
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
@@ -32,13 +44,13 @@ jobs:
         run: |
           mkdir -p out
           cd packages/openclaw-superlink
-          npm ci
+          npm ci --ignore-scripts
           npm pack --pack-destination ../../out
 
       - name: Dashboard UI (embedded into the binary)
         run: |
           cd apps/dashboard/ui
-          npm ci
+          npm ci --ignore-scripts
           npm run build
 
       - name: Go binaries
@@ -59,7 +71,28 @@ jobs:
 
       - name: Checksums
         run: cd out && sha256sum * > SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-out
+          path: |
+            out
+            release-notes.md
 
+  publish:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-out
+          path: .
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: out/*
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}

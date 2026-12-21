@@ -4,10 +4,14 @@ import remarkGfm from 'remark-gfm'
 import { Modal, useDash } from './ui.jsx'
 import { ExtView } from './ext.jsx'
 import { HelpTip } from './widgets'
+import { fmt } from './api.js'
+import { InstallView } from './install.jsx'
+import { SKILL_NAME, STATUS_ID, useSkillApi, watchSkillCommand } from './skill-api.js'
+import { FailedLoad, SkillProgress } from './skill-progress.jsx'
+import { OpenableAddress } from './safe-url.jsx'
 
-export const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/
+export { SKILL_NAME, useSkillApi, watchSkillCommand }
 const MAX_CONTENT = 16384
-const STATUS_ID = { pending: 'waiting', claimed: 'processing', done: 'done', failed: 'failed', expired: 'expired' }
 const OP_ID = { put: 'save', delete: 'delete', get: 'read', install: 'install', 'config-put': 'change configuration', 'config-raw-put': 'replace the configuration file', 'ext-act': 'tools/plugin', 'model-login': 'login' }
 
 const template = (name, description) => '---\nname: ' + name + '\ndescription: ' + (description || 'Describe when this skill is used') + '\n---\n\n# ' + name + '\n\nWrite the skill instructions here.\n'
@@ -47,50 +51,19 @@ const TOOLS = [
   ['🔗', 'Link', (s) => ({ before: '[', after: '](https://)', ph: s || 'text' })],
 ]
 
-// Wait for one queued command. Several installs can be queued first, then watched,
-// so the target machine claims them together instead of once per round trip.
-export async function watchSkillCommand(client, queued, { onStage, timeoutMs = 60000 } = {}) {
-  onStage?.('pending')
-  const final = (c) => c && (c.status === 'done' || c.status === 'failed' || c.status === 'expired')
-  const limit = Date.now() + timeoutMs
-  const once = () => new Promise((resolve) => {
-    if (typeof EventSource === 'undefined') { resolve(null); return }
-    const es = new EventSource('/api/hub/skills/' + encodeURIComponent(queued.id) + '/events')
-    const stop = (v) => { clearTimeout(timer); es.close(); resolve(v) }
-    const timer = setTimeout(() => stop(undefined), Math.max(0, limit - Date.now()))
-    es.addEventListener('status', (ev) => {
-      let c
-      try { c = JSON.parse(ev.data) } catch { return }
-      if (c.status === 'claimed') onStage?.('claimed')
-      if (final(c)) stop(c)
-    })
-    es.addEventListener('timeout', () => stop(undefined))
-    es.onerror = () => stop(null)
-  })
-  let pushed
-  do { pushed = await once() } while (pushed === undefined && Date.now() < limit)
-  if (pushed) return pushed
-  if (pushed === null) {
-    let tries = 0
-    while (Date.now() < limit) {
-      await new Promise((r) => setTimeout(r, tries++ < 12 ? 500 : 1500))
-      const body = await client.api('hub/skill-commands')
-      const c = (body.commands || []).find((x) => x.id === queued.id)
-      if (c && c.status === 'claimed') onStage?.('claimed')
-      if (final(c)) return c
-    }
-  }
-  throw new Error('The target machine has not answered. Make sure skill management is enabled there.')
-}
-
-export function useSkillApi(agentId, peerId) {
+// The Hub knows whether a peer holds a live connection. When it does not, every read from or change on its machine
+// waits for a command nobody collects, so say so at once instead of leaving a spinner running.
+export function PeerOfflineNote({ peerId }) {
   const { client } = useDash()
-  return useCallback(async (op, skill, content, { wait = true, onStage, timeoutMs = 60000 } = {}) => {
-    onStage?.('send')
-    const queued = await client.post('hub/skills', { peerId: peerId || '', agentId, op, skill, content: content || '' })
-    if (!wait) return queued
-    return watchSkillCommand(client, queued, { onStage, timeoutMs })
-  }, [client, agentId, peerId])
+  const [peer, setPeer] = useState(null)
+  useEffect(() => {
+    if (!peerId) return undefined
+    let live = true
+    client.api('hub/peers/' + encodeURIComponent(peerId)).then((body) => { if (live) setPeer(body) }).catch(() => {})
+    return () => { live = false }
+  }, [client, peerId])
+  if (!peer || peer.status !== 'offline') return null
+  return <p className="note err" role="status">This peer is offline{peer.lastSeenAt ? ' (last seen ' + fmt(peer.lastSeenAt) + ')' : ''}. Reading and changes on its machine will wait until it reconnects. Start the peer on that machine first.</p>
 }
 
 const MANUAL = '__manual__'
@@ -127,15 +100,6 @@ function WaitLine({ active, stage, label }) {
       <span className="spin" aria-hidden="true" />
       <span>{label} · {STATUS_ID[stage] || 'sending'} · {secs} s</span>
     </p>
-  )
-}
-
-function FailedLoad({ children, onRetry }) {
-  return (
-    <div className="load-fail" role="alert">
-      <p className="note err">{children}</p>
-      {onRetry ? <button type="button" className="ghost" onClick={onRetry}>Reload</button> : null}
-    </div>
   )
 }
 
@@ -350,10 +314,21 @@ function ConfigView({ agentId, peerId, runtime, canManage, onBack, initialTab, o
       setProv(cur)
     }).catch((e) => setState({ error: e && e.message ? e.message : String(e) }))
   }, [])
-  useEffect(() => { load() }, [load])
+  // The machine answers one read at a time, so the tab the user opened is read first and the others follow in the
+  // background: opened on "Full file" -> the file first, then the form and the lists; otherwise the form and the
+  // lists first, then the file (see `loadRaw` below).
+  const rawSettled = Boolean(raw.ok || raw.error)
+  const formGo = tab !== 'raw' || rawSettled
+  const formStarted = useRef(false)
+  useEffect(() => {
+    if (!formGo || formStarted.current) return
+    formStarted.current = true
+    load()
+  }, [formGo, load])
 
   const errText = (e) => (e && e.message ? e.message : String(e))
   useEffect(() => {
+    if (!formGo) return undefined
     let live = true
     setProviders((p) => ({ loading: true, options: p.options }))
     callRef.current('config-models', 'config', '', { timeoutMs: 90000 }).then((r) => {
@@ -361,7 +336,7 @@ function ConfigView({ agentId, peerId, runtime, canManage, onBack, initialTab, o
       setProviders({ loading: false, options: r.status === 'done' ? (JSON.parse(r.content || '{}').options || []) : [], note: r.status === 'done' ? '' : r.message || 'failed' })
     }).catch((e) => live && setProviders({ loading: false, options: [], note: errText(e) }))
     return () => { live = false }
-  }, [reloadN])
+  }, [reloadN, formGo])
   // Models load lazily, only for the provider in view, and are remembered per provider.
   useEffect(() => {
     if (!state.data) return undefined
@@ -399,7 +374,12 @@ function ConfigView({ agentId, peerId, runtime, canManage, onBack, initialTab, o
       setRawText(r.content || ''); setRawOk(false); setRaw({ ok: true, original: r.content || '' })
     }).catch((e) => setRaw({ error: e && e.message ? e.message : String(e) }))
   }, [])
-  useEffect(() => { if (tab === 'raw' && !raw.ok && !raw.loading && !raw.error) loadRaw() }, [tab])
+  // The file is read first when its tab is open, and otherwise in the background once the form and the lists are in.
+  const formSettled = Boolean(state.data || state.error)
+  useEffect(() => {
+    if (raw.ok || raw.loading || raw.error) return
+    if (tab === 'raw' || (formSettled && !providers.loading)) loadRaw()
+  }, [tab, formSettled, providers.loading, raw])
 
   const fields = state.data ? state.data.fields : []
   const patch = {}
@@ -542,6 +522,7 @@ function ConfigView({ agentId, peerId, runtime, canManage, onBack, initialTab, o
   return (
     <Modal title={'Configuration · ' + agentId} onClose={onBack} busy={busy} wide>
       <div className="stack">
+        <PeerOfflineNote peerId={peerId} />
         <div className="md-bar">
           <span className="tabs"><button type="button" className={tab === 'form' ? 'primary' : 'ghost'} onClick={() => pickTab('form')}>Form</button><button type="button" className={tab === 'route' ? 'primary' : 'ghost'} onClick={() => pickTab('route')}>Routing</button><button type="button" className={tab === 'raw' ? 'primary' : 'ghost'} onClick={() => pickTab('raw')}>Full file</button><button type="button" className={tab === 'install' ? 'primary' : 'ghost'} onClick={() => pickTab('install')}>Install model</button></span>
         </div>
@@ -629,7 +610,7 @@ function ConfigView({ agentId, peerId, runtime, canManage, onBack, initialTab, o
                 {login.status === 'waiting' ? (
                   <>
                     <p>Open this address in your browser, then approve access{login.code ? <> with code <b>{login.code}</b></> : null}:</p>
-                    <p><a href={login.url} target="_blank" rel="noopener noreferrer">{login.url}</a></p>
+                    <p><OpenableAddress url={login.url} /></p>
                     {login.needsCode || login.hint === 'callback' || login.hint === 'code' ? (
                       <HelpTip label="More information" text={<>{login.hint === 'callback' || login.needsCode
                         ? 'If the browser fails to open 127.0.0.1, or the page shows a code, paste the full URL from the address bar, or that code, here. This applies to a Claude subscription and to other model logins whose callback is on the agent machine.'
@@ -746,30 +727,8 @@ function Editor({ agentId, peerId, runtime, initial, onBack, onSaved }) {
   )
 }
 
-const STEPS = [['send', 'Sending the command to the Hub'], ['pending', 'Waiting for the target machine'], ['claimed', 'Reading the skill'], ['done', 'Preparing the view']]
 const CONFIG_STEPS = [['send', 'Sending the request to the Hub'], ['pending', 'Waiting for the target machine'], ['claimed', 'Reading the configuration on the machine'], ['done', 'Preparing the form']]
 const RAW_STEPS = [['send', 'Sending the request to the Hub'], ['pending', 'Waiting for the target machine'], ['claimed', 'Reading the file on the machine'], ['done', 'Preparing the editor']]
-
-// Real stages of the request (no byte count exists: the body arrives in one piece).
-function SkillProgress({ stage, steps = STEPS }) {
-  const [secs, setSecs] = useState(0)
-  useEffect(() => {
-    const t0 = Date.now()
-    const t = setInterval(() => setSecs(Math.floor((Date.now() - t0) / 1000)), 500)
-    return () => clearInterval(t)
-  }, [])
-  const at = Math.max(0, steps.findIndex((x) => x[0] === stage))
-  return (
-    <div className="skill-progress" role="status" aria-live="polite">
-      <div className="bar"><span style={{ width: ((at + 1) / steps.length) * 100 + '%' }} /></div>
-      <ol>
-        {steps.map((x, i) => <li key={x[0]} className={i < at ? 'done' : i === at ? 'now' : ''}>{x[1]}{i === at ? ' … ' + secs + ' dtk' : ''}</li>)}
-      </ol>
-      {secs >= 8 ? <HelpTip label="About this section" text={'The target machine is slow to answer. Make sure skill management is enabled there.'} /> : null}
-      <div className="md-skeleton"><i /><i /><i /><i /></div>
-    </div>
-  )
-}
 
 function Viewer({ agentId, peerId, skill, canManage, onBack, onEdit, onDeleted }) {
   const { showError, showOk } = useDash()
@@ -830,258 +789,6 @@ function Viewer({ agentId, peerId, skill, canManage, onBack, onEdit, onDeleted }
   )
 }
 
-const SCAN_STEPS = [['send', 'Sending the command to the Hub'], ['pending', 'Waiting for the target machine'], ['claimed', 'Downloading and scanning the source'], ['done', 'Preparing the list']]
-const INSTALL_STEPS = [['send', 'Sending the command to the Hub'], ['pending', 'Waiting for the target machine'], ['claimed', 'Installing on the target machine'], ['done', 'Done']]
-
-// Guess a skill folder name from a title or path.
-function slug(x) {
-  return String(x || '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64)
-}
-
-function nameFromSource(src) {
-  const parts = src.replace(/^npm:/, '').split(/[/?#]/).filter(Boolean)
-  let last = parts[parts.length - 1] || ''
-  if (/^skill\.md$/i.test(last) || /^(tree|blob|main|master|HEAD)$/i.test(last)) last = parts[parts.length - 2] || last
-  return slug(last.replace(/\.(tgz|tar\.gz|md|git)$/i, '').replace(/@.*$/, ''))
-}
-
-function fmtBytes(n) {
-  if (n < 1024) return n + ' B'
-  if (n < 1048576) return (n / 1024).toFixed(1) + ' KB'
-  return (n / 1048576).toFixed(1) + ' MB'
-}
-
-// Pasang dari URL: (1) sumber, (2) pilih skill yang ada di dalamnya, (3) pasang satu per satu.
-function InstallView({ agentId, peerId, runtime, installed, onBack, onInstalled }) {
-  const { client } = useDash()
-  const call = useSkillApi(agentId, peerId)
-  const [step, setStep] = useState('source') // source | scanning | pick | installing | result
-  const [source, setSource] = useState('')
-  const [stage, setStage] = useState('send')
-  const [found, setFound] = useState(null) // { skills, total, bytes, links }
-  const [picked, setPicked] = useState({}) // path -> { on, name }
-  const [filter, setFilter] = useState('')
-  const [aware, setAware] = useState(false)
-  const [results, setResults] = useState([]) // { path, name, state, message }
-  const [scanError, setScanError] = useState('')
-  const src = source.trim().replace(/#.*$/, '')
-  const srcOk = /^(https?:\/\/|npm:)\S{3,}$/.test(src) && src.length <= 1900
-
-  async function scan() {
-    setScanError('')
-    setStep('scanning'); setStage('send')
-    try {
-      const c = await call('inspect', 'scan', src, { onStage: setStage, timeoutMs: 15 * 60000 })
-      if (c.status !== 'done') { setScanError(c.message || STATUS_ID[c.status] || c.status); setStep('source'); return }
-      const data = JSON.parse(c.content || '{}')
-      const list = data.skills || []
-      const only = list.length === 1
-      const next = {}
-      for (const sk of list) {
-        const base = slug(sk.path ? sk.path.split('/').pop() : '') || slug(sk.name) || nameFromSource(src)
-        next[sk.path] = { on: only && !installed.has(base), name: base }
-      }
-      setFound(data); setPicked(next); setStep('pick')
-    } catch (e) { setScanError(e && e.message ? e.message : String(e)); setStep('source') }
-  }
-
-  const skills = found ? found.skills : []
-  const shown = skills.filter((sk) => !filter || (sk.name + ' ' + sk.path + ' ' + sk.description).toLowerCase().includes(filter.toLowerCase()))
-  const chosen = skills.filter((sk) => picked[sk.path] && picked[sk.path].on)
-  const names = chosen.map((sk) => picked[sk.path].name)
-  const nameBad = (n) => !SKILL_NAME.test(n) || installed.has(n) || names.filter((x) => x === n).length > 1
-  const canInstall = chosen.length > 0 && chosen.every((sk) => !nameBad(picked[sk.path].name)) && aware
-  const totalBytes = chosen.reduce((a, sk) => a + sk.bytes, 0)
-  const setOne = (path, patch) => setPicked((p) => ({ ...p, [path]: { ...p[path], ...patch } }))
-  const setMany = (on) => setPicked((p) => {
-    const n = { ...p }
-    for (const sk of shown) if (!installed.has(n[sk.path].name)) n[sk.path] = { ...n[sk.path], on }
-    return n
-  })
-
-  async function install() {
-    const todo = chosen.map((sk) => ({ path: sk.path, name: picked[sk.path].name, state: 'wait', message: '' }))
-    setResults(todo); setStep('installing'); setStage('send')
-    const queued = []
-    for (let i = 0; i < todo.length; i++) {
-      const link = todo[i].path ? src + '#path=' + encodeURI(todo[i].path) : src
-      try {
-        queued.push(await call('install', todo[i].name, link, { wait: false }))
-      } catch (e) {
-        todo[i].state = 'fail'
-        todo[i].message = e && e.message ? e.message : String(e)
-        queued.push(null)
-      }
-    }
-    setResults([...todo])
-    let okCount = 0
-    for (let i = 0; i < todo.length; i++) {
-      if (!queued[i]) continue
-      todo[i].state = 'run'
-      setResults([...todo])
-      try {
-        const c = await watchSkillCommand(client, queued[i], { onStage: setStage, timeoutMs: 15 * 60000 })
-        todo[i].state = c.status === 'done' ? 'ok' : 'fail'
-        todo[i].message = c.message || STATUS_ID[c.status] || ''
-        if (c.status === 'done') okCount++
-      } catch (e) { todo[i].state = 'fail'; todo[i].message = e.message }
-      setResults([...todo])
-    }
-    setStep('result')
-    if (okCount > 0) onInstalled()
-  }
-
-  if (step === 'scanning') {
-    return (
-      <Modal title="Scanning the source" onClose={() => {}} busy wide>
-        <div className="stack">
-          <p className="note">{runtime ? runtime + ' · ' : ''}<code>{src}</code></p>
-          <SkillProgress stage={stage} steps={SCAN_STEPS} />
-        </div>
-      </Modal>
-    )
-  }
-  if (step === 'installing' || step === 'result') {
-    const done = step === 'result'
-    return (
-      <Modal title={done ? 'Installation result' : 'Installing skills…'} onClose={done ? onBack : () => {}} busy={!done} wide>
-        <div className="stack">
-          {done ? null : <SkillProgress stage={stage} steps={INSTALL_STEPS} />}
-          <ul className="list install-results">
-            {results.map((r) => (
-              <li key={r.path || r.name} className={'row res-' + r.state}>
-                <span className="res-icon" aria-hidden="true">{r.state === 'ok' ? '✓' : r.state === 'fail' ? '✕' : r.state === 'run' ? '…' : '·'}</span>
-                <span><strong>{r.name}</strong>{r.path ? <small> {r.path}</small> : null}
-                  <small> {r.state === 'wait' ? 'waiting' : r.state === 'run' ? 'downloading and installing…' : r.message}</small></span>
-              </li>
-            ))}
-          </ul>
-          {done ? <div className="actions"><button type="button" className="primary" onClick={onBack}>Done</button></div> : <p className="note">Do not close this window until it finishes.</p>}
-        </div>
-      </Modal>
-    )
-  }
-  if (step === 'pick') {
-    // Group by the first folder when the source has several; one flat list otherwise.
-    const top = (sk) => (sk.path.includes('/') ? sk.path.split('/')[0] : '')
-    const groups = []
-    for (const sk of shown) {
-      const g = top(sk)
-      let grp = groups.find((x) => x.name === g)
-      if (!grp) { grp = { name: g, items: [] }; groups.push(grp) }
-      grp.items.push(sk)
-    }
-    const grouped = groups.length > 1 || (groups.length === 1 && groups[0].name !== '')
-    const free = (sk) => !installed.has(picked[sk.path].name)
-    const toggleGroup = (items, on) => setPicked((p) => {
-      const n = { ...p }
-      for (const sk of items) if (!installed.has(n[sk.path].name)) n[sk.path] = { ...n[sk.path], on }
-      return n
-    })
-    const row = (sk) => {
-      const p = picked[sk.path]
-      const have = installed.has(p.name)
-      const bad = p.on && nameBad(p.name)
-      return (
-        <li key={sk.path || '.'} className={'pk-row' + (p.on ? ' on' : '') + (have ? ' have' : '')}>
-          <input type="checkbox" className="pk-check" checked={p.on} disabled={have} aria-label={'Select ' + sk.name}
-            onChange={(e) => setOne(sk.path, { on: e.target.checked })} />
-          <div className="pk-body" onClick={() => !have && setOne(sk.path, { on: !p.on })}>
-            <div className="pk-title">
-              <strong>{sk.name}</strong>
-              {have ? <span className="badge">Already installed</span> : null}
-            </div>
-            <p className="pk-desc">{sk.description || 'No description'}</p>
-            <div className="pk-meta">
-              <span>{sk.files} berkas</span><span>{fmtBytes(sk.bytes)}</span>
-              {sk.path ? <span title={sk.path}>{sk.path}</span> : null}
-            </div>
-          </div>
-          {p.on && !have ? (
-            <div className="pk-dest">
-              <label>
-                <span>Save as</span>
-                <input value={p.name} aria-invalid={bad} spellCheck={false} autoCapitalize="none" autoCorrect="off" autoComplete="off"
-                  onChange={(e) => setOne(sk.path, { name: e.target.value })} />
-              </label>
-              {bad
-                ? <small className="bad">{!SKILL_NAME.test(p.name) ? 'Lowercase letters, digits, hyphens' : have ? 'Already installed' : 'Duplicate name'}</small>
-                : <small>Lowercase letters, digits and hyphens.</small>}
-            </div>
-          ) : null}
-        </li>
-      )
-    }
-    return (
-      <Modal title="Choose the skills to install" onClose={onBack} wide>
-        <div className="pk">
-          <p className="note">{runtime ? runtime + ' · ' : ''}<strong>{found.total}</strong> skills found in <code>{src}</code> · download {fmtBytes(found.bytes)}{found.total > skills.length ? ' · ' + skills.length + ' first shown' : ''}</p>
-          <div className="pk-bar">
-            <input type="search" value={filter} aria-label="Search skills" placeholder={'Search in ' + skills.length + ' skills…'} onChange={(e) => setFilter(e.target.value)} />
-            <button type="button" className="ghost small" onClick={() => setMany(true)}>Select all{filter ? ' results' : ''}</button>
-            <button type="button" className="ghost small" onClick={() => setMany(false)}>Clear</button>
-          </div>
-          <div className="pk-scroll">
-            {groups.map((g) => (
-              <section key={g.name || '.'} className="pk-group">
-                {grouped ? (
-                  <header className="pk-ghead">
-                    <strong>{g.name || 'Other'}</strong>
-                    <span className="badge">{g.items.filter((sk) => picked[sk.path].on).length}/{g.items.length}</span>
-                    <span className="spacer" />
-                    <button type="button" className="link small" onClick={() => toggleGroup(g.items, true)}>All</button>
-                    <button type="button" className="link small" onClick={() => toggleGroup(g.items, false)}>None</button>
-                  </header>
-                ) : null}
-                <ul className="pk-list">{g.items.map(row)}</ul>
-              </section>
-            ))}
-            {shown.length === 0 ? <p className="note pk-empty">No skill matches “{filter}”.</p> : null}
-          </div>
-          <div className="callout warn" role="note">
-            <strong>Read before installing</strong>
-            <ul>
-              <li>A skill is a set of instructions (sometimes with scripts) that an agent reads and runs. An untrusted source can steer the agent into doing something harmful.</li>
-              <li>Only the chosen folders are copied. No install scripts are run, symlinks are skipped, and existing skills are not overwritten.</li>
-            </ul>
-            <label className="check"><input type="checkbox" checked={aware} onChange={(e) => setAware(e.target.checked)} /> I understand and trust this source</label>
-          </div>
-          <footer className="pk-foot">
-            <span className="pk-sum"><strong>{chosen.length}</strong> selected · {fmtBytes(totalBytes)}</span>
-            <span className="spacer" />
-            <button type="button" className="ghost" onClick={() => setStep('source')}>Back</button>
-            <button type="button" className="primary" disabled={!canInstall} onClick={install}
-              title={chosen.length === 0 ? 'Choose at least one skill' : !aware ? 'Tick the statement above' : ''}>
-              {chosen.length > 1 ? 'Install ' + chosen.length + ' skill' : 'Install skills'}
-            </button>
-          </footer>
-        </div>
-      </Modal>
-    )
-  }
-  return (
-    <Modal title="Install skills from a URL" onClose={onBack}>
-      <div className="stack">
-        <HelpTip label="More information" text={<>{runtime ? runtime + ' · ' : ''}The target machine downloads the source itself and then lists the skills inside. You choose which ones to install.</>} />
-        <label>Source
-          <input value={source} placeholder="https://github.com/owner/repo · npm:package-name · https://…/skill.tgz · https://…/SKILL.md" onChange={(e) => setSource(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter' && srcOk) scan() }} />
-        </label>
-        {scanError ? <FailedLoad onRetry={scan}>{scanError}</FailedLoad> : null}
-        <ul className="note src-help">
-          <li>GitHub repo (all skills inside) or folder: <code>…/tree/main/skills</code></li>
-          <li>npm package: <code>npm:package-name@version</code></li>
-          <li>Archive <code>.tgz</code> / <code>.tar.gz</code>, or a single file <code>SKILL.md</code></li>
-        </ul>
-        <div className="actions">
-          <button type="button" className="ghost" onClick={onBack}>Cancel</button>
-          <button type="button" className="primary" disabled={!srcOk} onClick={scan}>Check source</button>
-        </div>
-      </div>
-    </Modal>
-  )
-}
-
 // Add, rename and delete agents of the local OpenClaw gateway. The machine runs OpenClaw's own
 // commands; a delete archives the agent first, and only an agent with no routing rules can go.
 function AgentAdminView({ mode, agentId, peerId, runtime, onBack, onDone, onInstall }) {
@@ -1104,7 +811,7 @@ function AgentAdminView({ mode, agentId, peerId, runtime, onBack, onDone, onInst
   useEffect(() => {
     if (runtime !== 'hermes' || mode !== 'delete') return undefined
     let live = true
-    callRef.current('ext-get', 'ext', JSON.stringify({ action: 'list' }), { timeoutMs: 180000 }).then((r) => {
+    callRef.current('ext-get', 'ext', JSON.stringify({ action: 'list', scope: 'targets' }), { timeoutMs: 180000 }).then((r) => {
       if (live && r.status === 'done') setProfiles((JSON.parse(r.content || '{}').targets || []).map((x) => x.id).filter((x) => x !== 'default'))
     }).catch(() => undefined)
     return () => { live = false }

@@ -72,25 +72,21 @@ func (s *server) mountApprove(mux *http.ServeMux) {
 		return
 	}
 	mux.HandleFunc("POST /api/hub/pairings/{id}/approve",
-		s.requireSession(s.requireRole(roleAdmin, s.handleApprove)))
+		s.requireSession(s.handleApprove))
 }
 
 // handleApprove activates a pairing from the dashboard. It is the most
-// sensitive action the dashboard has, so on top of session + CSRF + role it
+// sensitive action the dashboard has, so on top of session + CSRF it
 // requires: the admin's password again (step-up), the peer's key fingerprint
 // typed by the admin (matched against the Hub's record, so a tampered or
 // swapped pairing cannot be approved blindly), and the pairing being in the
 // exact state the Hub requires.
 func (s *server) handleApprove(w http.ResponseWriter, r *http.Request) {
-	if !s.writes.allow() {
-		w.Header().Set("Retry-After", "60")
-		problem(w, http.StatusTooManyRequests, "too many write actions, slow down")
+	hold := s.openWrite(w, r)
+	if hold == nil {
 		return
 	}
-	if !sameOrigin(r) {
-		problem(w, http.StatusForbidden, "cross-origin request refused")
-		return
-	}
+	defer hold.refund()
 	id := r.PathValue("id")
 	if !idRe.MatchString(id) {
 		problem(w, http.StatusBadRequest, "invalid id")
@@ -112,8 +108,10 @@ func (s *server) handleApprove(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, "fingerprint and password are required")
 		return
 	}
+	hold.keep()
 	me := currentUser(r)
-	if !s.stepUp(w, me.Name, body.Password) {
+	gen, ok := s.stepUp(w, me.Name, body.Password)
+	if !ok {
 		return
 	}
 
@@ -157,6 +155,10 @@ func (s *server) handleApprove(w http.ResponseWriter, r *http.Request) {
 		"signature":            base64.RawURLEncoding.EncodeToString(sig),
 		"liveGuard":            proof,
 	})
+	if err := s.users.whileCurrent(me.Name, gen, func() error { return nil }); err != nil {
+		s.userErr(w, err)
+		return
+	}
 	status, data, err = s.hubCall(r, http.MethodPost, "/v1/pairings/"+url.PathEscape(id)+"/approve-owner", out)
 	if err != nil {
 		slog.Warn("dashboard approve failed", "user", me.Name, "pairing", id, "error", "hub unreachable")

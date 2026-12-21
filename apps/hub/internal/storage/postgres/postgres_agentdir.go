@@ -42,8 +42,8 @@ func (s *Store) replaceAgents(ctx context.Context, table, col, subject, runtime 
 		}
 		for _, a := range agents {
 			if _, err := q.Exec(ctx,
-				`INSERT INTO `+table+` (`+col+`, agent_id, name, description, runtime, skills) VALUES ($1,$2,$3,$4,$5,$6::jsonb)`,
-				subject, a.ID, a.Name, a.Description, a.Runtime, string(skillsJSON(a))); err != nil {
+				`INSERT INTO `+table+` (`+col+`, agent_id, name, description, runtime, skills, model) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7)`,
+				subject, a.ID, a.Name, a.Description, a.Runtime, string(skillsJSON(a)), a.Model); err != nil {
 				return err
 			}
 		}
@@ -68,9 +68,9 @@ func scanAgent(row interface{ Scan(...any) error }, peer *string) (domain.AgentI
 	var raw []byte
 	var err error
 	if peer != nil {
-		err = row.Scan(peer, &a.ID, &a.Name, &a.Description, &a.Runtime, &raw)
+		err = row.Scan(peer, &a.ID, &a.Name, &a.Description, &a.Runtime, &raw, &a.Model)
 	} else {
-		err = row.Scan(&a.ID, &a.Name, &a.Description, &a.Runtime, &raw)
+		err = row.Scan(&a.ID, &a.Name, &a.Description, &a.Runtime, &raw, &a.Model)
 	}
 	if err != nil {
 		return a, err
@@ -83,7 +83,7 @@ func scanAgent(row interface{ Scan(...any) error }, peer *string) (domain.AgentI
 
 func (s *Store) ListOwnerAgents(ctx context.Context, owner string) ([]domain.AgentInfo, error) {
 	rows, err := s.q.Query(ctx,
-		`SELECT agent_id, name, description, runtime, skills FROM owner_agents WHERE owner_id=$1 ORDER BY agent_id`, owner)
+		`SELECT agent_id, name, description, runtime, skills, model FROM owner_agents WHERE owner_id=$1 ORDER BY agent_id`, owner)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -101,7 +101,7 @@ func (s *Store) ListOwnerAgents(ctx context.Context, owner string) ([]domain.Age
 
 func (s *Store) ListPeerAgents(ctx context.Context, owner string) (map[string][]domain.AgentInfo, error) {
 	rows, err := s.q.Query(ctx,
-		`SELECT pa.peer_id, pa.agent_id, pa.name, pa.description, pa.runtime, pa.skills
+		`SELECT pa.peer_id, pa.agent_id, pa.name, pa.description, pa.runtime, pa.skills, pa.model
 		   FROM peer_agents pa JOIN peers p ON p.id = pa.peer_id
 		  WHERE p.owner_id=$1 ORDER BY pa.peer_id, pa.agent_id`, owner)
 	if err != nil {

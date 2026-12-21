@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, readFileSync, statSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -129,6 +129,25 @@ test("write() keeps per-conversation caps independent across conversations", asy
     await sink.write("conv-1", "a.bin", "application/octet-stream", new Uint8Array(8));
     const { path } = await sink.write("conv-2", "b.bin", "application/octet-stream", new Uint8Array(8));
     assert.equal(path, join(root, "attachments", "conv-2", "b.bin"));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("write() enforces a cap across conversations and drops folders older than the age limit", async () => {
+  const root = tmp();
+  try {
+    const sink = new WorkspaceAttachmentSink({ workspaceRoot: root, maxTotalBytes: 10, maxTotalBytesPerConversation: 100, maxAgeMs: 60_000 });
+    await sink.write("conv-1", "a.bin", "application/octet-stream", new Uint8Array(8));
+    await assert.rejects(
+      () => sink.write("conv-2", "b.bin", "application/octet-stream", new Uint8Array(8)),
+      WorkspaceAttachmentSinkError,
+    );
+    const old = new Date(Date.now() - 120_000);
+    utimesSync(join(root, "attachments", "conv-1", "a.bin"), old, old);
+    const { path } = await sink.write("conv-2", "b.bin", "application/octet-stream", new Uint8Array(8));
+    assert.equal(path, join(root, "attachments", "conv-2", "b.bin"));
+    assert.equal(existsSync(join(root, "attachments", "conv-1")), false);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

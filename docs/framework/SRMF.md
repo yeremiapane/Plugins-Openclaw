@@ -1,73 +1,73 @@
 # SRMF: Software Release & Maintenance Framework
 
-Kerangka kerja ringan untuk mengelola siklus hidup rilis perangkat lunak secara konsisten. Dokumen ini adalah
-ringkasan terstruktur; catatan diskusi asli ada di [sumber-asli.txt](sumber-asli.txt). Template siap pakai ada di
+A lightweight framework for managing the software release lifecycle consistently. This document is a
+structured summary; the original discussion notes are in [sumber-asli.txt](sumber-asli.txt) (Indonesian). A ready-to-use template is in
 [`templates/srmf/`](../../templates/srmf/README.md).
 
-## Standar yang dipakai
+## Standards used
 
 [Semantic Versioning](https://semver.org) · [Keep a Changelog](https://keepachangelog.com) ·
 [Conventional Commits](https://www.conventionalcommits.org) · GitHub Releases, Actions, Issues, Projects, Discussions.
 
-## Enam pilar
+## Six pillars
 
-| Pilar | Pertanyaan yang dijawab | Artefak |
+| Pillar | Question it answers | Artifacts |
 |---|---|---|
-| Version management | versi berapa, dan apa artinya | `VERSION`, tag `vX.Y.Z`, `RELEASE_POLICY.md` |
-| Change management | apa yang berubah | `CHANGELOG.md`, Conventional Commits, PR template |
-| Quality management | apakah layak rilis | CI, checklist rilis, `CONTRIBUTING.md` |
-| Release management | bagaimana dirilis | workflow rilis, release notes, `scripts/` |
-| Compatibility management | siapa yang bisa terdampak | `COMPATIBILITY.md`, `API_VERSIONING.md`, `MIGRATION.md`, `DEPRECATION.md` |
-| Maintenance management | bagaimana didukung setelah rilis | `SUPPORT.md`, `SECURITY.md`, issue template |
+| Version management | which version, and what it means | `VERSION`, tag `vX.Y.Z`, `RELEASE_POLICY.md` |
+| Change management | what changed | `CHANGELOG.md`, Conventional Commits, PR template |
+| Quality management | is it fit to release | CI, release checklist, `CONTRIBUTING.md` |
+| Release management | how it is released | release workflow, release notes, `scripts/` |
+| Compatibility management | who can be affected | `COMPATIBILITY.md`, `API_VERSIONING.md`, `MIGRATION.md`, `DEPRECATION.md` |
+| Maintenance management | how it is supported after release | `SUPPORT.md`, `SECURITY.md`, issue templates |
 
-## Pemetaan commit ke versi
+## Mapping commits to versions
 
-| Commit | Dampak versi |
+| Commit | Version impact |
 |---|---|
 | `fix:` | PATCH |
 | `feat:` | MINOR |
 | `feat!:` / `BREAKING CHANGE:` | MAJOR |
-| `docs:`, `chore:`, `ci:`, `test:`, `refactor:` | tidak menaikkan versi sendiri |
+| `docs:`, `chore:`, `ci:`, `test:`, `refactor:` | do not bump the version on their own |
 
-## Lima tahap
+## Five stages
 
-1. **Development**: cabang kerja, commit konvensional, PR dengan template.
-2. **Validation**: CI hijau, review, pengecekan konsistensi versi (`scripts/check-version.sh`).
-3. **Release preparation**: pindahkan `[Unreleased]` ke versi baru di CHANGELOG, naikkan `VERSION` dan manifes, isi checklist.
-4. **Publication**: tag `vX.Y.Z`; workflow membangun artefak, `SHA256SUMS`, dan memakai catatan dari CHANGELOG.
-5. **Maintenance**: triase issue, patch keamanan, deprecation sesuai kebijakan, dukungan versi lama.
+1. **Development**: working branch, conventional commits, PR with a template.
+2. **Validation**: green CI, review, version consistency check (`scripts/check-version.sh`).
+3. **Release preparation**: move `[Unreleased]` to the new version in the CHANGELOG, bump `VERSION` and the manifests, fill in the checklist.
+4. **Publication**: tag `vX.Y.Z`; the workflow builds the artifacts and `SHA256SUMS`, and uses notes from the CHANGELOG.
+5. **Maintenance**: issue triage, security patches, deprecation per policy, support for older versions.
 
-## Tingkatan adopsi
+## Adoption levels
 
-| Tingkat | Isi | Cocok untuk |
+| Level | Contents | Suited to |
 |---|---|---|
-| Basic | README, LICENSE, CHANGELOG, VERSION, tag | proyek kecil/pribadi |
-| **Standard** (disarankan) | Basic + CONTRIBUTING, SECURITY, SUPPORT, `docs/` standar, issue/PR template, CI + workflow rilis, skrip versi | tim kecil-menengah |
-| Advanced | Standard + `docs/policies/` (RELEASE_POLICY, API_VERSIONING, DEPRECATION, COMPATIBILITY, MIGRATION) | produk dengan banyak pengguna atau API publik |
+| Basic | README, LICENSE, CHANGELOG, VERSION, tags | small/personal projects |
+| **Standard** (recommended) | Basic + CONTRIBUTING, SECURITY, SUPPORT, standard `docs/`, issue/PR templates, CI + release workflow, version scripts | small to medium teams |
+| Advanced | Standard + `docs/policies/` (RELEASE_POLICY, API_VERSIONING, DEPRECATION, COMPATIBILITY, MIGRATION) | products with many users or a public API |
 
-Proyek ini memakai tingkat **Advanced**.
+This project uses the **Advanced** level.
 
-## Checklist rilis (wajib)
+## Release checklist (mandatory)
 
-- [ ] CI hijau di commit yang akan ditandai
-- [ ] `VERSION`, manifes, dan CHANGELOG konsisten (`scripts/check-version.sh`)
-- [ ] **Kompatibilitas mundur**: perubahan yang memutus ditandai MAJOR atau dijelaskan sebagai pengetatan keamanan
-- [ ] **Migrasi konfigurasi/data**: dicatat di `docs/upgrading.md` dan `MIGRATION.md`; ada backup sebelum upgrade
-- [ ] **Rollback**: langkah dan batasannya (mis. migrasi tidak bisa diturunkan) tertulis
-- [ ] Catatan rilis memisahkan informasi untuk pengguna baru dan untuk yang meng-upgrade
-- [ ] Deprecation yang jatuh tempo sudah ditangani
+- [ ] CI is green on the commit to be tagged
+- [ ] `VERSION`, manifests, and CHANGELOG are consistent (`scripts/check-version.sh`)
+- [ ] **Backward compatibility**: breaking changes are marked MAJOR or explained as security tightening
+- [ ] **Configuration/data migration**: recorded in `docs/upgrading.md` and `MIGRATION.md`; a backup exists before upgrading
+- [ ] **Rollback**: the steps and their limits (e.g. migrations cannot be reversed) are written down
+- [ ] The release notes separate information for new users and for those upgrading
+- [ ] Deprecations that have come due have been handled
 
-## Templat catatan rilis
+## Release notes template
 
 ```
-## Ringkasan
-## Untuk pengguna baru   (instalasi, persyaratan)
-## Untuk yang upgrade    (perubahan yang memutus, migrasi, rollback)
-## Perubahan             (Added / Changed / Fixed / Security)
-## Artefak dan checksum
+## Summary
+## For new users    (installation, requirements)
+## For upgraders    (breaking changes, migration, rollback)
+## Changes          (Added / Changed / Fixed / Security)
+## Artifacts and checksums
 ```
 
-## Mengadopsi di repositori lain
+## Adopting in another repository
 
-Salin isi `templates/srmf/` ke repositori Anda (atau jadikan repositori tersebut GitHub Template Repository),
-ganti semua placeholder `{{...}}`, dan pilih tingkat yang sesuai.
+Copy the contents of `templates/srmf/` into your repository (or make that repository a GitHub Template Repository),
+replace all `{{...}}` placeholders, and pick the level that suits you.

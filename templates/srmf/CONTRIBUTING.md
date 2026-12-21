@@ -1,15 +1,15 @@
-# Berkontribusi ke {{PROJECT}}
+# Contributing to {{PROJECT}}
 
-1. Fork/buat cabang dari `main`: `feat/<topik>` atau `fix/<topik>`.
-2. Commit dengan [Conventional Commits](https://www.conventionalcommits.org): `feat(scope): ...`, `fix(scope): ...`, `docs:`, `chore:`, `ci:`, `test:`, `refactor:`. Perubahan yang memutus: `feat!:` atau footer `BREAKING CHANGE:`.
-3. Perbarui `CHANGELOG.md` bagian `[Unreleased]` dan dokumentasi terkait.
-4. Jalankan pengecekan lokal: `{{TEST_COMMAND}}` dan `bash scripts/check-links.sh`.
-5. Buka PR memakai template; CI harus hijau.
+1. Fork/branch from `main`: `feat/<topic>` or `fix/<topic>`.
+2. Commit with [Conventional Commits](https://www.conventionalcommits.org): `feat(scope): ...`, `fix(scope): ...`, `docs:`, `chore:`, `ci:`, `test:`, `refactor:`. Breaking changes: `feat!:` or a `BREAKING CHANGE:` footer.
+3. Update the `[Unreleased]` section of `CHANGELOG.md` and the related documentation.
+4. Run the local checks: `{{TEST_COMMAND}}` and `bash scripts/check-links.sh`.
+5. Open a PR using the template; CI must be green.
 
-| Commit | Dampak versi |
+| Commit | Version impact |
 |---|---|
 | `fix:` | PATCH |
 | `feat:` | MINOR |
 | `!` / `BREAKING CHANGE` | MAJOR |
 
-Jangan menaruh rahasia, token, atau data pribadi di commit, issue, atau log.
+Never put secrets, tokens, or personal data in commits, issues, or logs.

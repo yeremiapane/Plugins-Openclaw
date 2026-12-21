@@ -3,11 +3,13 @@
 
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { HubClient } from "../hub-client/client.js";
+import { applyOwnerLink } from "../admin/link.js";
+import { encodeInviteCode } from "../peer/invite-code.js";
 import { LiveGuardSigner } from "./guard.js";
 import { OwnerCommands } from "./commands.js";
 import { OwnerConversations } from "./conversation.js";
+import { isMainModule } from "../shared/main-module.js";
 import {
   loadOrCreateOwnerIdentity,
   ownerKeyPath,
@@ -23,16 +25,18 @@ interface Wiring {
   identity: OwnerIdentity;
   commands: OwnerCommands;
   conversations: OwnerConversations;
+  hubBaseUrl: string;
 }
 
 function wire(): Wiring {
-  const config = resolveOwnerConfig({ defaultConfigDir: defaultConfigDir() });
+  // On the admin machine `setup` left a link to the local Hub, so no environment variables are needed there.
+  const config = resolveOwnerConfig({ env: applyOwnerLink({ ...process.env }), defaultConfigDir: defaultConfigDir() });
   const identity = loadOrCreateOwnerIdentity(ownerKeyPath(config.configDir));
   const client = new HubClient({ baseUrl: config.hubBaseUrl, bearer: config.bearer });
   const guard = new LiveGuardSigner({ signer: identity });
   const commands = new OwnerCommands({ client, identity, guard });
   const conversations = new OwnerConversations({ client, guard });
-  return { identity, commands, conversations };
+  return { identity, commands, conversations, hubBaseUrl: config.hubBaseUrl };
 }
 
 function out(value: unknown): void {
@@ -42,7 +46,7 @@ function out(value: unknown): void {
 function usage(): string {
   return [
     "superlink owner CLI",
-    "  invite <label>",
+    "  invite <label> [--hub-url https://hub.example.com]   (prints inviteCode for `superlink install`)",
     "  peers",
     "  pairings [pairingId]",
     "  approve <pairingId> <expectedBFingerprint>",
@@ -64,8 +68,14 @@ export async function main(argv: string[]): Promise<void> {
   const [cmd, ...rest] = argv;
   switch (cmd) {
     case "invite": {
-      const { commands } = wire();
-      out(await commands.invite(requireArg(rest[0], "label")));
+      const { commands, hubBaseUrl } = wire();
+      const flag = rest.indexOf("--hub-url");
+      const hub = flag >= 0 ? requireArg(rest[flag + 1], "--hub-url") : hubBaseUrl;
+      const positional = flag >= 0 ? rest.filter((_, i) => i !== flag && i !== flag + 1) : rest;
+      const label = requireArg(positional[0], "label");
+      const minted = await commands.invite(label);
+      // The code a peer pastes into `superlink install`: the Hub address (as the peer will reach it) plus the one-time token.
+      out({ ...minted, inviteCode: encodeInviteCode({ hub, token: minted.token }) });
       return;
     }
     case "peers": {
@@ -136,8 +146,7 @@ export async function main(argv: string[]): Promise<void> {
   }
 }
 
-const invokedPath = process.argv[1];
-if (invokedPath && import.meta.url === pathToFileURL(invokedPath).href) {
+if (isMainModule(import.meta.url, process.argv[1])) {
   main(process.argv.slice(2)).catch((err: unknown) => {
     process.exitCode = 1;
     process.stderr.write(`${err instanceof Error ? err.message : "error"}\n`);

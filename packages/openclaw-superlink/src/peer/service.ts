@@ -13,17 +13,18 @@ import {
 } from "./identity.js";
 import { PeerConnection, type PeerConnectionConfig } from "./wss-client.js";
 import { createNativeAdapterDispatcher } from "./dispatch.js";
+import { createAgentRouter } from "./agent-route.js";
 import {
   A2aNativeAdapter,
   resolveA2aBaseUrl,
   staticBearer,
   ENV_A2A_BASE_URL,
   type FetchLike as A2aFetchLike,
-  type AttachmentDownloader,
 } from "./a2a-adapter.js";
 import { FileA2aContextStore } from "./a2a-context-store.js";
 import { FileAttachStore } from "./attach-store.js";
 import { WorkspaceAttachmentSink } from "./attachment-sink.js";
+import { HubAttachmentDownloader } from "./hub-downloader.js";
 import {
   resolveA2aBearer,
   resolveA2aTimeoutMs,
@@ -33,6 +34,7 @@ import {
   ENV_A2A_BEARER,
 } from "./run-config.js";
 import { runCli, stdinConfirm, stdoutDisplay } from "./cli.js";
+import { applyLocalPolicy } from "./local-policy.js";
 import { startPeerSession, type PeerSession } from "./session.js";
 
 export const PEER_SERVICE_NAME = "superlink-peer";
@@ -74,27 +76,6 @@ const defaultIntervals: IntervalApi = {
 
 const USAGE = `usage: openclaw ${PEER_COMMAND_NAME} join <KODE> | status | leave`;
 
-/** Downloads referenced attachments using fresh persisted peer identity. */
-class HubAttachmentDownloader implements AttachmentDownloader {
-  constructor(
-    private readonly store: PeerIdentityStore,
-    private readonly makeHub: (baseUrl: string) => HubClient,
-  ) {}
-
-  downloadAttachment(id: string): Promise<{ bytes: Uint8Array; mimeType: string; sizeBytes: number }> {
-    const meta = this.store.loadMetadata();
-    const keyPair = this.store.loadKeyPair();
-    if (meta === null || keyPair === null) {
-      throw new Error("superlink peer: not paired yet");
-    }
-    return this.makeHub(meta.hubBaseUrl).downloadAttachmentAsPeer({
-      id,
-      peerId: meta.peerId,
-      privateKey: keyPair.privateKey,
-    });
-  }
-}
-
 export class PeerRuntime implements BackgroundService {
   readonly name = PEER_SERVICE_NAME;
 
@@ -121,6 +102,7 @@ export class PeerRuntime implements BackgroundService {
   constructor(deps: PeerRuntimeDeps) {
     this.#store = deps.store;
     this.#env = deps.env ?? process.env;
+    applyLocalPolicy(this.#env, deps.store.configDir);
     this.#makeConnection = deps.makeConnection ?? ((cfg) => new PeerConnection(cfg));
     this.#a2aFetch = deps.a2aFetch;
     this.#makeHub = deps.makeHub ?? ((baseUrl) => new HubClient({ baseUrl }));
@@ -248,6 +230,12 @@ export class PeerRuntime implements BackgroundService {
       contextStore,
       ...(this.#a2aFetch ? { fetch: this.#a2aFetch } : {}),
       ...(a2aTimeoutMs !== undefined ? { timeoutMs: a2aTimeoutMs } : {}),
+      routeAgent: createAgentRouter({
+        runtime: this.#env["SUPERLINK_RUNTIME"],
+        baseUrl: a2aBaseUrl,
+        bearer: () => bearer,
+        fetch: this.#a2aFetch ?? ((input, init) => fetch(input, init)),
+      }),
       ...(workspaceRoot !== undefined
         ? {
             attachmentSink: new WorkspaceAttachmentSink({ workspaceRoot }),

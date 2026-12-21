@@ -1,8 +1,8 @@
-# Migrasi
+# Migration
 
-Untuk setiap rilis yang butuh tindakan: apa yang berubah, siapa yang terdampak, langkah, dan cara rollback.
-Rinciannya per versi ada di [upgrading](../upgrading.md).
+For every release that needs action: what changed, who is affected, the steps, and how to roll back.
+The per-version details are in [upgrading](../upgrading.md).
 
-| Versi | Perubahan | Tindakan | Reversibel |
+| Version | Change | Action | Reversible |
 |---|---|---|---|
-| 0.1.0 | rilis pertama | tidak ada | ya |
+| 0.1.0 | first release | none | yes |

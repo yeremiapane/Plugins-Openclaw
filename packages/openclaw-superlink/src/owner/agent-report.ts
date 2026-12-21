@@ -13,32 +13,42 @@ const REPORT_INTERVAL_MS = 10 * 60_000;
  * drop anything the Hub would reject, so one odd entry cannot hide the rest.
  */
 export function agentsFromConfig(config: unknown): ReportedAgent[] {
-  return agentEntriesFromConfig(config).map(({ id, name }) => ({ id, name }));
+  return agentEntriesFromConfig(config).map(({ id, name, model }) => ({ id, name, ...(model === undefined ? {} : { model }) }));
 }
 
 interface AgentEntry {
   id: string;
   name: string;
   workspace?: string;
+  model?: string;
+}
+
+/** A model setting is either a string or `{ primary }`. Anything else is not a model name. */
+export function modelName(value: unknown): string | undefined {
+  const raw = typeof value === "string" ? value : (value as { primary?: unknown } | null | undefined)?.primary;
+  if (typeof raw !== "string") return undefined;
+  const name = raw.trim();
+  return /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,119}$/.test(name) ? name : undefined;
 }
 
 export function agentEntriesFromConfig(config: unknown): AgentEntry[] {
   const agents = (config as { agents?: unknown } | null | undefined)?.agents;
   if (typeof agents !== "object" || agents === null) return [];
-  const { list, entries } = agents as { list?: unknown; entries?: unknown };
-  const found: Array<{ id: unknown; name: unknown; workspace?: unknown }> = [];
+  const { list, entries, defaults } = agents as { list?: unknown; entries?: unknown; defaults?: unknown };
+  const fallbackModel = modelName((defaults as { model?: unknown } | null | undefined)?.model);
+  const found: Array<{ id: unknown; name: unknown; workspace?: unknown; model?: unknown }> = [];
   if (Array.isArray(list)) {
     for (const a of list) {
       if (typeof a === "object" && a !== null) {
-        const r = a as { id?: unknown; name?: unknown; workspace?: unknown };
-        found.push({ id: r.id, name: r.name, workspace: r.workspace });
+        const r = a as { id?: unknown; name?: unknown; workspace?: unknown; model?: unknown };
+        found.push({ id: r.id, name: r.name, workspace: r.workspace, model: r.model });
       }
     }
   }
   if (typeof entries === "object" && entries !== null && !Array.isArray(entries)) {
     for (const [id, v] of Object.entries(entries)) {
-      const r = typeof v === "object" && v !== null ? (v as { name?: unknown; workspace?: unknown }) : {};
-      found.push({ id, name: r.name, workspace: r.workspace });
+      const r = typeof v === "object" && v !== null ? (v as { name?: unknown; workspace?: unknown; model?: unknown }) : {};
+      found.push({ id, name: r.name, workspace: r.workspace, model: r.model });
     }
   }
   const out = new Map<string, AgentEntry>();
@@ -48,7 +58,8 @@ export function agentEntriesFromConfig(config: unknown): AgentEntry[] {
     if (!OWNER_ID_RE.test(id) || out.has(id)) continue;
     const name = typeof f.name === "string" ? f.name.trim().slice(0, 80) : "";
     const workspace = typeof f.workspace === "string" && f.workspace !== "" ? f.workspace : undefined;
-    out.set(id, workspace === undefined ? { id, name } : { id, name, workspace });
+    const model = modelName(f.model) ?? fallbackModel;
+    out.set(id, { id, name, ...(workspace === undefined ? {} : { workspace }), ...(model === undefined ? {} : { model }) });
   }
   return [...out.values()].slice(0, 50);
 }
@@ -77,7 +88,7 @@ export async function collectOwnerAgents(config: unknown, fs: FsLike = nodeFs): 
     const skills = e.workspace === undefined ? [] : await scanSkillsDir(join(e.workspace, "skills"), fs);
     const known = new Set(skills.map((s) => s.name));
     for (const g of global) if (!known.has(g)) skills.push({ name: g });
-    out.push({ id: e.id, name: e.name, ...(skills.length > 0 ? { skills: skills.slice(0, 100) } : {}) });
+    out.push({ id: e.id, name: e.name, ...(e.model === undefined ? {} : { model: e.model }), ...(skills.length > 0 ? { skills: skills.slice(0, 100) } : {}) });
   }
   return out;
 }

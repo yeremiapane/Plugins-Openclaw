@@ -58,6 +58,12 @@ func writeError(w http.ResponseWriter, err error) {
 	}
 }
 
+// writeProblemBody writes the problem body for a status with a reason; the
+// caller has already set the headers and status.
+func writeProblemBody(w http.ResponseWriter, status int, reason string) {
+	_ = json.NewEncoder(w).Encode(problem{Status: status, Title: http.StatusText(status), Reason: reason})
+}
+
 // writeQuotaProblem writes the shared 429 body for a quota denial (both
 // conversation.QuotaError and attachment.QuotaError use the identical shape).
 func writeQuotaProblem(w http.ResponseWriter, reason string) {

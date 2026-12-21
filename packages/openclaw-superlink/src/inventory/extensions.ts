@@ -1,8 +1,11 @@
-import { chmod, chown, readFile, readdir, rename, stat, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { open, readFile, readdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { AgentRuntime } from "../hub-client/types.js";
-import type { ConfigResult } from "./agentconfig.js";
+import { redactSecrets, type ConfigResult } from "./agentconfig.js";
+import { publicHttpsUrlAllowed } from "./netguard.js";
 import { asOwner, clean, inPty, modelLogin, openSealed, run, tidy, type LoginSpec } from "./secrets.js";
+import { assertRegularFile, backupRegularFile, replaceRegularFile } from "./dirlock.js";
 
 /**
  * Tools, plugins, MCP servers and chat channels of an agent runtime.
@@ -566,7 +569,7 @@ export function mcpUrlAllowed(raw: string): boolean {
   } catch {
     return false;
   }
-  if (u.protocol !== "https:" || u.username !== "" || u.password !== "" || u.hostname === "") return false;
+  if (!publicHttpsUrlAllowed(raw)) return false;
   return !MCP_SECRET_QUERY.test(u.search);
 }
 
@@ -767,29 +770,34 @@ async function channelItems(runtime: AgentRuntime, configFile: string): Promise<
 // ---- reading --------------------------------------------------------------------------------
 
 /** ext-get: {action: "list" | "search" | "info", kind?, name?, query?} */
-const LIST_TTL_MS = 15_000;
+const LIST_TTL_MS = 120_000;
+/** "core": plugins, MCP, channels and profiles (no toolsets); "tool": toolsets only; "targets": the profile list only; unset: everything. */
+type ListScope = "all" | "core" | "tool" | "targets";
+const listScope = (v: unknown): ListScope => (v === "core" || v === "tool" || v === "targets" ? v : "all");
 const listCache = new Map<string, { at: number; p: Promise<ConfigResult> }>();
 /** Forget the saved lists: something was changed, so the next read must ask the machine. */
 export function clearExtCache(): void {
   listCache.clear();
 }
 
-async function extList(runtime: AgentRuntime, configFile: string): Promise<ConfigResult> {
+async function extList(runtime: AgentRuntime, configFile: string, scope: ListScope = "all"): Promise<ConfigResult> {
   try {
     let items: Item[] = [];
     let available: Item[] = [];
-    // Each Hermes CLI call takes seconds on slow disks, so the independent reads run side by side.
+    // Each Hermes CLI start costs seconds, so a panel asks only for the part it shows (scope).
+    const noMain = scope === "tool" || scope === "targets";
     const [main, channels, targets, toolsets] = await Promise.all([
       (async (): Promise<{ items: Item[]; available: Item[] }> => {
+        if (noMain) return { items: [], available: [] };
         if (runtime === "hermes") return { items: await listHermes(configFile), available: [] };
         if (runtime === "openclaw") return { items: await listOpenclaw(configFile), available: [] };
         if (runtime === "codex") return { items: await listCodex(configFile), available: [] };
         if (runtime === "claude") return await listClaude(configFile, false);
         return { items: [], available: [] };
       })(),
-      channelItems(runtime, configFile),
-      listTargets(runtime, configFile),
-      runtime === "hermes" ? listToolsets(configFile) : Promise.resolve([] as Item[]),
+      noMain ? Promise.resolve([] as Item[]) : channelItems(runtime, configFile),
+      scope === "tool" ? Promise.resolve([] as Target[]) : listTargets(runtime, configFile),
+      runtime === "hermes" && (scope === "all" || scope === "tool") ? listToolsets(configFile) : Promise.resolve([] as Item[]),
     ]);
     items = main.items;
     available = main.available;
@@ -808,10 +816,11 @@ export async function extGet(runtime: AgentRuntime, configFile: string | undefin
     if (q.action === "list") {
       // Each CLI start costs seconds, so a list asked again within a few seconds is answered from the last one;
       // "fresh" (the reload button) skips it, and any change clears it.
-      const key = `${runtime}|${configFile}`;
+      const scope = listScope(q.scope);
+      const key = `${runtime}|${configFile}|${scope}`;
       const hit = listCache.get(key);
       if (hit && q.fresh !== true && Date.now() - hit.at < LIST_TTL_MS) return await hit.p;
-      const entry = { at: Number.POSITIVE_INFINITY, p: extList(runtime, configFile) };
+      const entry = { at: Number.POSITIVE_INFINITY, p: extList(runtime, configFile, scope) };
       listCache.set(key, entry); // a second ask while this one runs shares it
       const r = await entry.p;
       entry.at = Date.now(); // the clock starts when the answer is ready, not when the work began
@@ -896,7 +905,7 @@ async function info(runtime: AgentRuntime, configFile: string, kind: ExtKind, na
   }
   const have = runtime === "hermes" ? await envNamesSet(hermesEnvFile(configFile)) : new Set<string>();
   const env = envHints(text).map((n) => ({ name: n, set: have.has(n) }));
-  return ok("details", { kind, name, detail: text.slice(0, 2500), env, canSetEnv: runtime === "hermes" });
+  return ok("details", { kind, name, detail: redactSecrets(text).slice(0, 2500), env, canSetEnv: runtime === "hermes" });
 }
 
 // ---- changing -------------------------------------------------------------------------------
@@ -995,7 +1004,7 @@ async function extActInner(runtime: AgentRuntime, configFile: string | undefined
       if (act === "remove-access" && kind === "channel") return await revokeAccess(runtime, configFile, name, q, profile);
       if (act === "probe" && kind === "mcp" && runtime === "hermes") {
         const r = await cli("hermes", hp(profile, ["mcp", "test", name]), configFile, 60_000, "");
-        const detail = cleanOut(r.out).slice(0, 2500);
+        const detail = redactSecrets(cleanOut(r.out)).slice(0, 2500);
         return r.code === 0 ? ok(`koneksi ${name} berhasil`, { detail }) : fail(detail || `uji koneksi gagal: exit ${String(r.code)}`);
       }
       if (act === "remove" || act === "enable" || act === "disable") return await toggle(runtime, configFile, kind, act, name, profile);
@@ -1210,7 +1219,7 @@ async function addMcp(runtime: AgentRuntime, configFile: string, q: Req, profile
   const url = typeof q.url === "string" && q.url !== "" ? q.url : undefined;
   const command = typeof q.command === "string" && q.command !== "" ? q.command : undefined;
   if ((url === undefined) === (command === undefined)) return fail("give either a web address or a command");
-  if (url !== undefined && !mcpUrlAllowed(url)) return fail("invalid web address: use https and do not put a credential in the address");
+  if (url !== undefined && !mcpUrlAllowed(url)) return fail("invalid web address: use https, no credential in the address, and not a local or private network (set SUPERLINK_ALLOW_PRIVATE_SOURCES=1 on this machine to allow one)");
   if (command !== undefined && !/^[A-Za-z0-9][\w./:@+-]{0,120}$/.test(command)) return fail("invalid command");
   const args = typeof q.args === "string" && q.args.trim() !== "" ? q.args.trim().split(/\s+/) : [];
   if (args.length > 20 || args.some((a) => a.length > 200 || /[\x00-\x1f]/.test(a))) return fail("invalid arguments");
@@ -1278,7 +1287,13 @@ async function grant(runtime: AgentRuntime, configFile: string, kind: ExtKind, a
   const tg = await targetsOf(runtime, configFile, q);
   if (typeof tg === "string") return fail(tg);
   const name = q.name;
-  const before = await readFile(configFile, "utf8");
+  const src = await open(configFile, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  let before: string;
+  try {
+    before = await src.readFile("utf8");
+  } finally {
+    await src.close();
+  }
   const doc = rec(JSON.parse(before.replace(/^\uFEFF/, "")));
   const entries = rec(rec(doc.agents).entries);
   const done: string[] = [];
@@ -1298,11 +1313,7 @@ async function grant(runtime: AgentRuntime, configFile: string, kind: ExtKind, a
   (rec(doc.agents) as Record<string, unknown>).entries = entries;
   const text = `${JSON.stringify(doc, null, 2)}\n`;
   JSON.parse(text);
-  const st = await stat(configFile);
-  await writeFile(`${configFile}.superlink-bak`, before, { mode: 0o600 });
-  const tmp = `${configFile}.superlink-tmp`;
-  await writeFile(tmp, text, { mode: st.mode & 0o777 });
-  await chown(tmp, st.uid, st.gid).catch(() => undefined);
-  await rename(tmp, configFile);
+  await backupRegularFile(configFile);
+  await replaceRegularFile(configFile, text, await assertRegularFile(configFile));
   return ok(`${name}: ${act === "grant" ? "allowed for" : "removed from"} ${done.join(", ")}`);
 }

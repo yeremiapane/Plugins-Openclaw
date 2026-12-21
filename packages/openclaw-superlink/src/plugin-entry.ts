@@ -29,10 +29,12 @@ import { registerAttachTool, type PeerAttachmentUploader } from "./peer/attach-t
 import type { OpenClawHost } from "./sdk/adapter.js";
 import { createOpenClawHost } from "./sdk/openclaw-binding.js";
 import { OwnerAgentReporter } from "./owner/agent-report.js";
+import { HealthCollector, HealthReporter } from "./health/collect.js";
 import { OwnerSkillExecutor } from "./owner/skill-exec.js";
 import { writeOverride } from "./inventory/executor.js";
 import type { OpenClawPluginApi, OpenClawPluginEntry } from "./sdk/openclaw-host-types.js";
 import { adoptLegacyEnv } from "./shared/env-compat.js";
+import { applyOwnerLink } from "./admin/link.js";
 
 export const PLUGIN_ID = "openclaw-superlink";
 
@@ -184,11 +186,18 @@ export function activate(host: OpenClawHost, env: Env = process.env): SuperlinkM
   const mode = resolveSuperlinkMode(env, store);
   if (mode === "owner") {
     const { conversations, commands, wssConfig, skillHub } = wireOwner(env);
-    const ownerReporter = new OwnerAgentReporter({ hub: ownerHub(env), ...((env["SUPERLINK_CONFIG_FILE"] ?? env["OPENCLAW_CONFIG_PATH"]) ? { configFile: (env["SUPERLINK_CONFIG_FILE"] ?? env["OPENCLAW_CONFIG_PATH"])! } : {}), log: (l) => console.warn(`superlink: ${l}`) });
+    const ownerReporter = new OwnerAgentReporter({ hub: skillHub, ...((env["SUPERLINK_CONFIG_FILE"] ?? env["OPENCLAW_CONFIG_PATH"]) ? { configFile: (env["SUPERLINK_CONFIG_FILE"] ?? env["OPENCLAW_CONFIG_PATH"])! } : {}), log: (l) => console.warn(`superlink: ${l}`) });
     host.services.registerService(ownerReporter);
+    // This machine's own dropped channels and expired model logins go to the admin notifications too.
+    const ownerHealth = new HealthReporter({
+      collector: new HealthCollector({ runtime: "openclaw", env }),
+      send: (issues) => ownerHub(env).reportOwnerHealth(issues),
+      log: (l) => console.warn(`superlink: ${l}`),
+    });
+    host.services.registerService({ name: "superlink-owner-health", start: async () => ownerHealth.start(), stop: async () => ownerHealth.stop() });
     // Changing skills follows the Hub's admin setting; SUPERLINK_SKILL_WRITE=0 vetoes it on this machine.
     host.services.registerService(
-      new OwnerSkillExecutor({ hub: skillHub, log: (l) => console.warn(`superlink: ${l}`), ...writeOverride(env), ...((env["OPENCLAW_CONFIG_PATH"] ?? env["SUPERLINK_CONFIG_FILE"]) ? { configFile: (env["SUPERLINK_CONFIG_FILE"] ?? env["OPENCLAW_CONFIG_PATH"])! } : {}), afterWrite: () => ownerReporter.reportOnce() }),
+      new OwnerSkillExecutor({ hub: skillHub, log: (l) => console.warn(`superlink: ${l}`), ...writeOverride(env), agentAdmin: env["SUPERLINK_AGENT_ADMIN"] === "1", ...((env["OPENCLAW_CONFIG_PATH"] ?? env["SUPERLINK_CONFIG_FILE"]) ? { configFile: (env["SUPERLINK_CONFIG_FILE"] ?? env["OPENCLAW_CONFIG_PATH"])! } : {}), afterWrite: () => ownerReporter.reportOnce() }),
     );
     const tracker = new ConversationTracker();
     registerAskTool(host, conversations, wssConfig, tracker);
@@ -215,7 +224,8 @@ export function activate(host: OpenClawHost, env: Env = process.env): SuperlinkM
 const pluginEntry: OpenClawPluginEntry = {
   id: PLUGIN_ID,
   register(api: OpenClawPluginApi): void {
-    activate(createOpenClawHost(api), resolvePluginEnvironment(api.pluginConfig));
+    // On a machine set up with `superlink-admin setup`, an unconfigured plugin becomes that Hub's owner.
+    activate(createOpenClawHost(api), applyOwnerLink(resolvePluginEnvironment(api.pluginConfig)));
   },
 };
 

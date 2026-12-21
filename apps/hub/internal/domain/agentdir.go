@@ -12,8 +12,10 @@ type AgentInfo struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 	// Runtime is the system the agent lives in (openclaw, hermes, claude, codex).
-	Runtime string      `json:"runtime,omitempty"`
-	Skills  []SkillInfo `json:"skills,omitempty"`
+	Runtime string `json:"runtime,omitempty"`
+	// Model is the model the agent runs on, as the plugin read it from its config.
+	Model  string      `json:"model,omitempty"`
+	Skills []SkillInfo `json:"skills,omitempty"`
 }
 
 // SkillInfo is the name and one-line description of a skill. Never its body.
@@ -30,6 +32,7 @@ const (
 	MaxSkillsPerAgent = 100
 	maxSkillNameLen   = 80
 	maxSkillDescLen   = 200
+	maxModelLen       = 120
 )
 
 // Runtimes an inventory may be attributed to.
@@ -64,6 +67,10 @@ func NormalizeAgents(in []AgentInfo, ownerSide bool) ([]AgentInfo, bool) {
 		}
 		if len(a.Name) > maxAgentNameLen || len(a.Description) > maxAgentDescLen {
 			return nil, false
+		}
+		a.Model = strings.TrimSpace(a.Model)
+		if len(a.Model) > maxModelLen || (a.Model != "" && !governanceItemRe.MatchString(a.Model)) {
+			a.Model = "" // an odd model string must not hide the agent itself
 		}
 		if len(a.Skills) > MaxSkillsPerAgent {
 			return nil, false

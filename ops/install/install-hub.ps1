@@ -32,7 +32,9 @@ function Lock($p) {
 }
 
 if ($OwnerPublicKey -notmatch '^[A-Za-z0-9_-]{43}$') { Fail 'OwnerPublicKey harus base64url 43 karakter (lihat: superlink-owner whoami).' }
-New-Item -ItemType Directory -Force -Path $Dir, "$Dir\bin", "$Dir\data" | Out-Null
+New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+Lock $Dir
+New-Item -ItemType Directory -Force -Path "$Dir\bin", "$Dir\data" | Out-Null
 
 # --- 1. binary Hub ---
 $exe = "$Dir\bin\superlink-hub.exe"

@@ -118,7 +118,7 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if ws.Subprotocol() != Subprotocol {
-		ws.Close(websocket.StatusPolicyViolation, "unsupported subprotocol")
+		ws.CloseNow()
 		return
 	}
 	// Reject oversized frames before decoding.
@@ -131,7 +131,7 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		metrics.WSSConnectionsRejectedTotal.WithLabelValues(metrics.ReasonHandshakeFailed).Inc()
 		rt.deps.Logger.Info("peer handshake rejected", "remote", r.RemoteAddr)
-		ws.Close(websocket.StatusPolicyViolation, "handshake failed")
+		ws.CloseNow()
 		return
 	}
 
@@ -142,7 +142,7 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		metrics.WSSConnectionsRejectedTotal.WithLabelValues(metrics.ReasonRegistryCapacity).Inc()
 		rt.deps.Logger.Warn("peer connection rejected: registry at capacity", "peer_id", peerID)
-		ws.Close(websocket.StatusTryAgainLater, "server at capacity")
+		ws.CloseNow()
 		return
 	}
 	if evicted != nil {
@@ -157,7 +157,7 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		cancel()
 		rt.deps.Registry.Remove(peerID, c)
 		metrics.WSSConnectionsActive.Dec()
-		c.Close("connection closed")
+		c.CloseNow()
 		rt.deps.Logger.Info("peer disconnected", "peer_id", peerID)
 	}()
 

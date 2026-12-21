@@ -1,7 +1,9 @@
 # 06 — Deployment, Ngrok, Installer & Operations
 
-**Status:** Deployment blueprint (belum dapat langsung dijalankan hingga kode Go Hub dan plugin dibangun).  
+**Status (desain asli):** Deployment blueprint (belum dapat langsung dijalankan hingga kode Go Hub dan plugin dibangun).  
 **Target:** Ubuntu/Linux + Docker Compose untuk Hub; OpenClaw di host/container pada Computer A/B/C/…; ngrok dengan **hostname tetap** mengekspos **Hub saja**; paired approval manusia A+B wajib.
+
+> **Status implementasi (diperbarui 2026-12-16):** dokumen ini adalah **desain asli** dan dipertahankan sebagai catatan keputusan. Sistemnya sudah dibangun (Hub Go, dashboard, konsol peer, plugin TypeScript, migrasi 0001–0025). Untuk keadaan terkini baca [installation](../installation.md), [configuration](../configuration.md), [architecture](../architecture.md), [upgrading](../upgrading.md) dan [CHANGELOG](../../CHANGELOG.md). Perintah di sini sebagian **sudah berlaku**; format `/superlink invite|approve|…` dan `approve-local` **tidak ada** (lihat [commands](../commands.md)); jalur terbaru (Docker Compose, native satu perintah `superlink-admin setup`, `install-hub.*`/`install-peer.*`) ada di [installation](../installation.md). Plugin dipasang dari `.tgz`, bukan dari npm.
 
 ## 1. Topologi deployment
 

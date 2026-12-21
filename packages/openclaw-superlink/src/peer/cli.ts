@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // Peer CLI with injected configuration and secret-free status output.
 
-import { pathToFileURL } from "node:url";
 import { spawn } from "node:child_process";
 import { closeSync, constants, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -22,6 +21,7 @@ import {
 } from "./identity.js";
 import { PeerConnection, type PeerConnectionConfig } from "./wss-client.js";
 import { createNativeAdapterDispatcher } from "./dispatch.js";
+import { createAgentRouter } from "./agent-route.js";
 import { appendAudit, applyLocalPolicy } from "./local-policy.js";
 import {
   A2aNativeAdapter,
@@ -37,6 +37,8 @@ import {
   defaultExec,
   installService,
   loadEnvFileFromArgv,
+  loadEnvFileIfPresent,
+  AGENT_ENV_FILE,
   serviceStatus,
   uninstallService,
   type ServiceCtx,
@@ -50,7 +52,12 @@ import {
   ENV_A2A_BEARER,
 } from "./run-config.js";
 import { adoptLegacyEnv } from "../shared/env-compat.js";
+import { isMainModule } from "../shared/main-module.js";
 import { decodeInviteCode } from "./invite-code.js";
+import { cmdAnswer, cmdAsk, cmdClarify, cmdLinks } from "./links.js";
+import { WorkspaceAttachmentSink } from "./attachment-sink.js";
+import { HubAttachmentDownloader } from "./hub-downloader.js";
+import { resolveWorkspaceRoot } from "./run-config.js";
 
 export interface CliDeps {
   store: PeerIdentityStore;
@@ -67,6 +74,14 @@ export interface CliDeps {
   /** Test seam: how autostart commands run and which machine they describe. */
   serviceIO?: ServiceIO;
   serviceCtx?: ServiceCtx;
+  /** Test seam: the pause between answer polls of `ask`. */
+  sleep?: (ms: number) => Promise<void>;
+}
+
+/** A flag repeated on the command line keeps every value (newline-joined) for the flags that take several. */
+const REPEATABLE_FLAGS = new Set(["attach"]);
+function addFlag(flags: Record<string, string>, key: string, value: string): void {
+  flags[key] = REPEATABLE_FLAGS.has(key) && flags[key] !== undefined ? `${flags[key]}\n${value}` : value;
 }
 
 /** Parse `--key value` / `--key=value` flags from argv (bare args ignored). */
@@ -77,11 +92,11 @@ export function parseFlags(argv: readonly string[]): Record<string, string> {
     if (a === undefined || !a.startsWith("--")) continue;
     const eq = a.indexOf("=");
     if (eq !== -1) {
-      flags[a.slice(2, eq)] = a.slice(eq + 1);
+      addFlag(flags, a.slice(2, eq), a.slice(eq + 1));
     } else {
       const next = argv[i + 1];
       if (next !== undefined && !next.startsWith("--")) {
-        flags[a.slice(2)] = next;
+        addFlag(flags, a.slice(2), next);
         i++;
       } else {
         flags[a.slice(2)] = "";
@@ -123,8 +138,13 @@ export async function runCli(argv: readonly string[], deps: CliDeps): Promise<nu
       return cmdRun(flags, deps);
     case "service":
       return cmdService(rest, deps);
+    case "links":
+    case "ask":
+    case "answer":
+    case "clarify":
+      return cmdLinkCommand(command, flags, positionalArgs(rest), deps);
     default:
-      deps.err(`usage: superlink-peer <join|status|leave|run|service>`);
+      deps.err(`usage: superlink-peer <join|status|leave|run|service|links|ask|answer|clarify>`);
       return 2;
   }
 }
@@ -148,6 +168,8 @@ async function cmdJoin(flags: Record<string, string>, positional: string[], deps
       return 2;
     }
   }
+  if (token === undefined || token === "") token = env["SUPERLINK_JOIN_TOKEN"];
+  if (hubBaseUrl === undefined || hubBaseUrl === "") hubBaseUrl = env["SUPERLINK_JOIN_HUB"];
   if (!token || !hubBaseUrl) {
     deps.err("join requires <KODE> or --token <token> --hub <url>");
     return 2;
@@ -183,6 +205,36 @@ async function cmdJoin(flags: Record<string, string>, positional: string[], deps
     deps.err(`join failed: ${e instanceof Error ? e.message : "unknown error"}`);
     return 1;
   }
+}
+
+/** `links`, `ask`, `answer`: talk to other peers the admin has linked to this one. */
+async function cmdLinkCommand(command: string, flags: Record<string, string>, positional: string[], deps: CliDeps): Promise<number> {
+  const meta = deps.store.loadMetadata();
+  const keyPair = deps.store.loadKeyPair();
+  if (meta === null || keyPair === null) {
+    deps.err("not paired; run `join` first");
+    return 1;
+  }
+  const env = deps.env ?? process.env;
+  // Same rule as `run`: never send a signed request to a Hub URL the operator has not pinned.
+  if (!isSecureHubUrl(meta.hubBaseUrl, { env }) || !hubUrlPinned(deps.store, meta.hubBaseUrl, env)) {
+    deps.err(`${command}: the saved Hub URL is not https or does not match this peer's pin; refusing to connect`);
+    return 1;
+  }
+  const d = {
+    hub: deps.makeHub(meta.hubBaseUrl),
+    peerId: meta.peerId,
+    privateKey: keyPair.privateKey,
+    out: deps.out,
+    err: deps.err,
+    // Files an answer carries are saved under the peer's own config folder, in a per-conversation directory.
+    sink: new WorkspaceAttachmentSink({ workspaceRoot: join(deps.store.configDir, "inbox") }),
+    ...(deps.sleep ? { sleep: deps.sleep } : {}),
+  };
+  if (command === "links") return cmdLinks(d);
+  if (command === "ask") return cmdAsk(flags, positional, d);
+  if (command === "clarify") return cmdClarify(flags, positional, d);
+  return cmdAnswer(positional, d);
 }
 
 function cmdStatus(deps: CliDeps): number {
@@ -312,6 +364,15 @@ async function cmdRun(flags: Record<string, string>, deps: CliDeps): Promise<num
     contextStore,
     ...(deps.a2aFetch ? { fetch: deps.a2aFetch } : {}),
     ...(a2aTimeoutMs !== undefined ? { timeoutMs: a2aTimeoutMs } : {}),
+    // Files that other agents send are saved under the workspace (or this peer's own inbox) and checked first.
+    attachmentSink: new WorkspaceAttachmentSink({ workspaceRoot: resolveWorkspaceRoot({ env }) ?? join(deps.store.configDir, "inbox") }),
+    attachmentDownloader: new HubAttachmentDownloader(deps.store, deps.makeHub),
+    routeAgent: createAgentRouter({
+      runtime: env["SUPERLINK_RUNTIME"],
+      baseUrl: a2aBaseUrl,
+      bearer: () => bearer,
+      fetch: deps.a2aFetch ?? ((input, init) => fetch(input, init)),
+    }),
   });
 
   const onInbound = createNativeAdapterDispatcher({
@@ -448,7 +509,7 @@ function acquireRunLock(dir: string): (() => void) | null {
   } catch {
     pid = 0;
   }
-  if (Number.isInteger(pid) && pid > 0 && pidAlive(pid)) return null;
+  if (Number.isInteger(pid) && pid > 0 && holderAlive(pid)) return null;
   try {
     unlinkSync(path);
   } catch {
@@ -466,7 +527,28 @@ function pidAlive(pid: number): boolean {
   }
 }
 
-function startRunInBackground(out: (line: string) => void, err: (line: string) => void): void {
+/**
+ * Process numbers are reused, most of all inside a container that was restarted: the pid file on the volume can name
+ * a number that now belongs to the supervisor. Where /proc exists, the holder must really be a SuperLink process.
+ */
+export function holderIsPeer(commandLine: string, ownScript: string | undefined): boolean {
+  const line = commandLine.replace(/\0/g, " ");
+  return /superlink/i.test(line) || (ownScript !== undefined && ownScript !== "" && line.includes(ownScript));
+}
+
+function holderAlive(pid: number): boolean {
+  if (pid === process.pid) return true;
+  if (!pidAlive(pid)) return false;
+  let line: string;
+  try {
+    line = readFileSync(`/proc/${pid}/cmdline`, "utf8");
+  } catch {
+    return true; // no /proc here (Windows, macOS): the pid check is all there is
+  }
+  return holderIsPeer(line, process.argv[1]);
+}
+
+export function startRunInBackground(out: (line: string) => void, err: (line: string) => void): void {
   const script = process.argv[1];
   if (!script) {
     err("join saved, but this process has no script path to start the connection");
@@ -477,7 +559,13 @@ function startRunInBackground(out: (line: string) => void, err: (line: string) =
   out("join saved; peer connection started in the background");
 }
 
-export async function main(argv: readonly string[], loc: ConfigLocationOptions = {}): Promise<number> {
+/** Lets a caller that already owns the terminal (the installer) answer the pairing check itself. */
+export interface MainIO {
+  confirm?: ConfirmFn;
+  display?: DisplayFn;
+}
+
+export async function main(argv: readonly string[], loc: ConfigLocationOptions = {}, io: MainIO = {}): Promise<number> {
   // `--env-file` (used by the autostart service) must be applied before the config dir and Hub URL are resolved.
   try {
     adoptLegacyEnv(process.env);
@@ -487,6 +575,8 @@ export async function main(argv: readonly string[], loc: ConfigLocationOptions =
     return 2;
   }
   const store = new PeerIdentityStore(resolveConfigDir(loc));
+  // The installer saves the local agent's URL and token here, so a later `run` needs no environment at all.
+  loadEnvFileIfPresent(join(store.configDir, AGENT_ENV_FILE), process.env);
   applyLocalPolicy(process.env, store.configDir); // the machine owner's local switches (see local-policy.ts)
   const out = (line: string): void => {
     process.stdout.write(`${line}\n`);
@@ -498,8 +588,8 @@ export async function main(argv: readonly string[], loc: ConfigLocationOptions =
   const code = await runCli(argv, {
     store,
     makeHub: (baseUrl) => new HubClient({ baseUrl: baseUrl || envHub || "" }),
-    confirm: stdinConfirm(),
-    display: stdoutDisplay(out),
+    confirm: io.confirm ?? stdinConfirm(),
+    display: io.display ?? stdoutDisplay(out),
     out,
     err,
   });
@@ -507,7 +597,7 @@ export async function main(argv: readonly string[], loc: ConfigLocationOptions =
   return code;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMainModule(import.meta.url, process.argv[1])) {
   void main(process.argv.slice(2)).then((code) => {
     process.exitCode = code;
   });

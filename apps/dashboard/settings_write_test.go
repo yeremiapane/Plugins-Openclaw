@@ -51,22 +51,6 @@ func TestEdgeWriteRejectsAWrongPassword(t *testing.T) {
 	}
 }
 
-func TestPolicyWriteRejectsANonAdmin(t *testing.T) {
-	hub, calls := writeHub(t, 200, `{"status":"ok"}`)
-	s, _ := writeServer(t, hub.URL)
-	ck, csrf := login(t, s)
-	s.users.mu.Lock()
-	s.users.users["admin"].Role = roleOperator
-	s.users.mu.Unlock()
-	w := post(s, "/api/hub/policy", `{}`, csrf, ck, true)
-	if w.Code != 403 {
-		t.Fatalf("code %d %s", w.Code, w.Body)
-	}
-	if len(*calls) != 0 {
-		t.Fatal("hub was called")
-	}
-}
-
 func TestEdgeWriteRejectsACrossOriginRequest(t *testing.T) {
 	hub, calls := writeHub(t, 200, `{"status":"pending"}`)
 	s, _ := writeServer(t, hub.URL)

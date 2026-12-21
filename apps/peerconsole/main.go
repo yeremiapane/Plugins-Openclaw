@@ -147,12 +147,15 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.Lock()
-	if time.Now().Before(s.lockedTo) {
-		s.mu.Unlock()
-		http.Error(w, "locked", http.StatusTooManyRequests)
-		return
-	}
-	if !constEq(in.Code, s.code) {
+	if constEq(in.Code, s.code) {
+		s.fails = 0
+		s.lockedTo = time.Time{}
+	} else {
+		if time.Now().Before(s.lockedTo) {
+			s.mu.Unlock()
+			http.Error(w, "locked", http.StatusTooManyRequests)
+			return
+		}
 		s.fails++
 		if s.fails >= 5 {
 			s.fails, s.lockedTo = 0, time.Now().Add(5*time.Minute)
@@ -161,7 +164,6 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "wrong code", http.StatusUnauthorized)
 		return
 	}
-	s.fails = 0
 	id, csrf := randToken(32), randToken(24)
 	s.sessions[id] = csrf
 	s.mu.Unlock()

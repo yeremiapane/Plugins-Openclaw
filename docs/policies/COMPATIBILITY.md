@@ -1,38 +1,39 @@
-# Kompatibilitas
+# Compatibility
 
-Hanya yang **sudah diuji** yang ditulis sebagai didukung. Sisanya ditandai jelas.
+Only what has been **tested** is listed as supported. Everything else is clearly marked.
 
-## Komponen
+## Components
 
-| Komponen | Teknologi | Syarat |
+| Component | Technology | Requirement |
 |---|---|---|
 | Hub | Go 1.26 | PostgreSQL 14+ |
-| Dashboard (BFF + UI) | Go 1.26, React/Vite (UI ditanam ke binary) | listener admin Hub dengan mTLS |
-| Konsol peer | Go 1.26, tanpa dependensi | berjalan di mesin peer, loopback |
-| Plugin `openclaw-superlink` | TypeScript, Node.js >= 22 | OpenClaw atau Hermes |
+| Dashboard (BFF + UI) | Go 1.26, React/Vite (UI embedded in the binary) | Hub admin listener with mTLS |
+| Peer console | Go 1.26, no dependencies | runs on the peer machine, loopback |
+| `openclaw-superlink` plugin | TypeScript, Node.js >= 22 | OpenClaw or Hermes |
 
 ## AI agent / runtime
 
-| Runtime | Status | Catatan |
+| Runtime | Status | Notes |
 |---|---|---|
-| OpenClaw (container resmi) | **diuji** end-to-end | A2A native di port internal 18789; pasang plugin sebagai user `openclaw` |
-| Hermes (Docker) | **diuji** | `SUPERLINK_RUNTIME=hermes`; peer dijalankan lewat skrip/ service s6 |
-| Server Linux biasa (tanpa agent bawaan) | diuji sebagian | lihat [installation 2.4c](../installation.md) |
-| Agent lain | tidak didukung | tambahkan lewat issue bila ada kebutuhan |
+| OpenClaw (official container) | **tested** end to end | native A2A on internal port 18789; install the plugin as the `openclaw` user |
+| Hermes (Docker) | **tested** | `SUPERLINK_RUNTIME=hermes`; the peer is run by a script / s6 service |
+| Plain Linux server (no bundled agent) | partly tested | see [installation 2.4c](../installation.md) |
+| Other agents with an A2A endpoint | mechanism exists, **not tested** | see [installation 2.4e](../installation.md) |
+| Claude Code, Codex | inventory only | cannot answer peer questions |
 
-## Sistem operasi
+## Operating systems
 
-| OS | Hub/dashboard | Peer/plugin | Catatan |
+| OS | Hub/dashboard | Peer/plugin | Notes |
 |---|---|---|---|
-| Linux (Debian, container) | **diuji**: `setup` penuh + Hub + dashboard | tes plugin lulus | systemd belum dijalankan sungguhan |
-| Windows 11 | **diuji**: `setup`, Hub, dashboard | diuji | autostart (kunci Run `HKCU`) belum diuji; 5 tes plugin gagal karena path |
-| macOS | **belum diuji** | **belum diuji** | file launchd dibangkitkan tetapi belum dijalankan |
+| Linux (Debian, container) | **tested**: full `setup` + Hub + dashboard | plugin tests pass | systemd has not been run for real |
+| Windows 11 | **tested**: `setup`, Hub, dashboard | tested | autostart (`HKCU` Run key) not tested; 5 plugin tests fail because of paths |
+| macOS | **not tested** | **not tested** | launchd files are generated but not run |
 
-## Matriks versi (diisi tiap rilis)
+## Version matrix (filled in each release)
 
-| Hub | Peer yang kompatibel | Migrasi DB terakhir |
+| Hub | Compatible peers | Latest DB migration |
 |---|---|---|
 | 1.27.0 | 1.27.x | 0025 |
-| Unreleased (1.28.0) | 1.27.x dan 1.28.x (diharapkan; verifikasi sebelum rilis) | 0025 |
+| 1.28.0 | 1.27.x and 1.28.x (expected; verify before release) | 0030 |
 
-Aturan: Hub baru melayani peer dalam MAJOR yang sama ([API_VERSIONING](API_VERSIONING.md)).
+Rule: a new Hub serves peers within the same MAJOR ([API_VERSIONING](API_VERSIONING.md)).

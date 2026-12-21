@@ -1,3 +1,8 @@
 #!/command/with-contenv sh
 # SuperLink peer, supervised so it survives container restarts.
-exec /opt/data/start-peer.sh
+# /opt/data is writable by the agent. Do not execute its launcher as root.
+if ! command -v s6-setuidgid >/dev/null 2>&1 || ! id hermes >/dev/null 2>&1; then
+  echo "superlink-peer: refusing to run /opt/data/start-peer.sh as root (need s6-setuidgid and user hermes)" >&2
+  exit 1
+fi
+exec s6-setuidgid hermes /opt/data/start-peer.sh

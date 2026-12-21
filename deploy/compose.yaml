@@ -35,7 +35,7 @@ services:
       HUB_PEER_QPS: ${HUB_PEER_QPS:-5}
       HUB_PEER_BURST: ${HUB_PEER_BURST:-10}
       HUB_PEER_MAX_CONCURRENT_TURNS: ${HUB_PEER_MAX_CONCURRENT_TURNS:-3}
-      HUB_BINDINGS_STRICT: ${HUB_BINDINGS_STRICT:-false}
+      HUB_BINDINGS_STRICT: ${HUB_BINDINGS_STRICT:-true}
       HUB_PEER_DAILY_REQUEST_CAP: ${HUB_PEER_DAILY_REQUEST_CAP:-1000}
       HUB_DELIVERY_RETRY_BASE_BACKOFF: ${HUB_DELIVERY_RETRY_BASE_BACKOFF:-1s}
       HUB_DELIVERY_RETRY_MAX_BACKOFF: ${HUB_DELIVERY_RETRY_MAX_BACKOFF:-5m}
@@ -88,6 +88,10 @@ services:
       postgres:
         condition: service_healthy
     networks: [superlink_internal]
+    # The entrypoint starts as root to prepare the volumes, then drops to the superlink user.
+    # cap_drop is not set here: that root step needs CHOWN, SETUID and DAC_OVERRIDE.
+    security_opt:
+      - no-new-privileges:true
 
   postgres:
     image: postgres:17-alpine
@@ -104,6 +108,9 @@ services:
       timeout: 3s
       retries: 5
     networks: [superlink_internal]
+    # Postgres' entrypoint needs a few capabilities at first start, so only this is set.
+    security_opt:
+      - no-new-privileges:true
 
   # Public edge. Ngrok is the helper mode and does not publish 80/443.
   # Domain mode needs deploy/compose.edge-domain.yaml so Caddy can obtain a
@@ -180,6 +187,11 @@ services:
       - dashboard-data:/data
     depends_on: [hub]
     networks: [superlink_internal]
+    # The BFF runs as an unprivileged user and binds a port above 1024: it needs no capability.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
 
 networks:
   superlink_internal:

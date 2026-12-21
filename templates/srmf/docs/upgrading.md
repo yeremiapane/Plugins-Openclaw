@@ -1,13 +1,13 @@
-# Panduan Upgrade
+# Upgrade Guide
 
-Urutan umum: cadangkan data → upgrade → verifikasi.
+General order: back up data → upgrade → verify.
 
 ## Rollback
 
-<!-- langkah dan batasan (mis. migrasi yang tidak bisa diturunkan) -->
+<!-- steps and limits (e.g. migrations that cannot be reversed) -->
 
-## Per versi
+## Per version
 
 ### 0.x → 0.1.0
 
-Tidak ada langkah khusus.
+No special steps.

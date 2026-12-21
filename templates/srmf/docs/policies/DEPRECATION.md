@@ -1,8 +1,8 @@
-# Kebijakan Deprecation
+# Deprecation Policy
 
-Fitur ditandai deprecated minimal **2 rilis MINOR dan 90 hari** sebelum dihapus (pada rilis MAJOR berikutnya).
-Setiap deprecation dicatat di CHANGELOG (Deprecated) dan tabel ini.
+A feature is marked deprecated at least **2 MINOR releases and 90 days** before it is removed (in the next MAJOR release).
+Every deprecation is recorded in the CHANGELOG (Deprecated) and in this table.
 
-| Fitur | Deprecated sejak | Pengganti | Dihapus paling cepat |
+| Feature | Deprecated since | Replacement | Earliest removal |
 |---|---|---|---|
-| (kosong) | | | |
+| (empty) | | | |

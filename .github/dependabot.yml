@@ -1,0 +1,26 @@
+# Keeps dependencies, base images and workflow actions current. Updates arrive as pull requests that
+# the CI (tests, govulncheck, npm audit) checks before anyone merges them.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directories: ["/apps/hub", "/apps/dashboard", "/apps/peerconsole", "/packages/protocol"]
+    schedule:
+      interval: weekly
+    groups:
+      go-minor-and-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: npm
+    directories: ["/packages/openclaw-superlink", "/apps/dashboard/ui"]
+    schedule:
+      interval: weekly
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: docker
+    directories: ["/apps/hub", "/apps/dashboard", "/deploy/edge", "/deploy/e2e-install"]
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly

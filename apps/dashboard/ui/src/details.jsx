@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from 'react'
-import { can, fmt } from './api.js'
+import { fmt } from './api.js'
 import { SOURCES, mergeEntries, peerRef, toEntry } from './integrate.js'
 import { LogList } from './logs.jsx'
 import { Field, Modal, Pending, Pill, Skeleton, useDash } from './ui.jsx'
@@ -61,7 +61,7 @@ export function PeerDialog({ id, seed, onClose, onChanged, onOpenLogs }) {
     return () => { alive = false }
   }, [client, id, seed, showError])
 
-  const writable = me.writes && can(me.role, 'operator') && peer && peer.status !== 'revoked'
+  const writable = me.writes && peer && peer.status !== 'revoked'
 
   return (
     <Modal title={(peer && (peer.displayName || peer.label || peer.id)) || 'Peer'} onClose={onClose} wide>
@@ -251,7 +251,7 @@ export function PairingDialog({ id, onClose, onChanged }) {
   }, [client, id, showError])
 
   const pending = item && item.state === 'pending_a_approval'
-  const actionable = item && me.writes && can(me.role, 'operator') && /^pending/.test(item.state)
+  const actionable = item && me.writes && /^pending/.test(item.state)
 
   function run(path, body, done) {
     setBusy(path)
@@ -273,7 +273,7 @@ export function PairingDialog({ id, onClose, onChanged }) {
           {actionable ? (
             <>
               <h3>Actions</h3>
-              {pending && can(me.role, 'admin') ? (
+              {pending ? (
                 <>
                   <HelpTip label="About this section" text={'Compare the peer fingerprint above with the one shown on the peer device, then type it again here.'} />
                   <Field label="Peer fingerprint">
@@ -298,7 +298,6 @@ export function PairingDialog({ id, onClose, onChanged }) {
               )}
                 </>
               ) : null}
-              {pending && !can(me.role, 'admin') ? <p className="note">Only admins can approve.</p> : null}
               <Field label="Rejection reason">
                 <input value={reason} maxLength={64} onChange={(event) => setReason(event.target.value)} />
               </Field>

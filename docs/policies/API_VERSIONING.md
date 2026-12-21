@@ -1,30 +1,30 @@
-# Kebijakan Versi API dan Protokol
+# API and Protocol Versioning Policy
 
-## Yang diversikan
+## What is versioned
 
-| Permukaan | Penanda versi | Lokasi |
+| Surface | Version marker | Location |
 |---|---|---|
-| Envelope pesan peer ↔ Hub (WSS) | `v1` pada skema/paket | `packages/protocol/schema/v1`, `packages/protocol/v1` |
-| REST Hub (peer, owner, admin) | prefiks path versi bila ada; selain itu mengikuti versi produk | `apps/hub` |
-| Empat konstruksi pesan bertanda tangan (signed message) | vektor kontrak | `tests/contract` |
-| Skema database | nomor migrasi `NNNN_*.sql` | `apps/hub/migrations` |
-| Konfigurasi | nama variabel lingkungan dan format file | [configuration.md](../configuration.md) |
+| Peer ↔ Hub message envelope (WSS) | `v1` in the schema/package | `packages/protocol/schema/v1`, `packages/protocol/v1` |
+| Hub REST (peer, owner, admin) | versioned path prefix where present; otherwise follows the product version | `apps/hub` |
+| The four signed-message constructions | contract vectors | `tests/contract` |
+| Database schema | migration number `NNNN_*.sql` | `apps/hub/migrations` |
+| Configuration | environment variable names and file formats | [configuration.md](../configuration.md) |
 
-## Aturan kompatibilitas
+## Compatibility rules
 
-1. **Penambahan** field/endpoint/kind bersifat kompatibel (MINOR). Penerima **harus** mengabaikan field yang tidak
-   dikenal, kecuali pada pesan bertanda tangan yang kanonikalisasinya sudah dibekukan.
-2. **Pengubahan makna, penghapusan, atau penajaman validasi** terhadap input yang sah adalah *breaking* (MAJOR),
-   kecuali [Pengetatan keamanan](RELEASE_POLICY.md#pengetatan-keamanan).
-3. Konstruksi pesan bertanda tangan **tidak boleh berubah** dalam satu MAJOR. Perubahan dilakukan dengan versi
-   konstruksi baru yang berjalan berdampingan dulu. Vektor di `tests/contract` adalah penjaganya; mengubah vektor
-   berarti MAJOR.
-4. **Hub baru harus melayani peer lama** dalam satu MAJOR yang sama. Peer baru terhadap Hub lama tidak dijamin;
-   upgrade Hub lebih dulu, lalu peer ([upgrading](../upgrading.md)).
-5. Migrasi database hanya bergerak maju dan aditif dalam satu MINOR (tambah tabel/kolom/indeks).
-   Penghapusan atau perubahan tipe kolom hanya di MAJOR, dengan tahap ganda (tambah → migrasi data → hapus).
+1. **Adding** a field/endpoint/kind is compatible (MINOR). Receivers **must** ignore unknown fields,
+   except in signed messages whose canonicalization is frozen.
+2. **Changing the meaning, removing, or tightening validation** of valid input is *breaking* (MAJOR),
+   except for [Security tightening](RELEASE_POLICY.md#security-tightening).
+3. Signed-message constructions **must not change** within one MAJOR. Changes are made with a new construction
+   version that runs side by side first. The vectors in `tests/contract` guard this; changing a vector
+   means MAJOR.
+4. **A new Hub must serve old peers** within the same MAJOR. A new peer against an old Hub is not guaranteed;
+   upgrade the Hub first, then peers ([upgrading](../upgrading.md)).
+5. Database migrations only move forward and are additive within one MINOR (add tables/columns/indexes).
+   Removing or changing a column type happens only in a MAJOR, in two stages (add → migrate data → remove).
 
-## Perubahan protokol
+## Protocol changes
 
-Perubahan protokol wajib: pembaruan skema JSON, vektor kontrak baru, tes di kedua sisi (Go dan TypeScript),
-dan entri di CHANGELOG. Perubahan yang breaking membutuhkan ADR singkat di `docs/design/`.
+A protocol change requires: an updated JSON schema, new contract vectors, tests on both sides (Go and TypeScript),
+and a CHANGELOG entry. A breaking change needs a short ADR in `docs/design/`.

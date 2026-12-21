@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Modal, useDash } from './ui.jsx'
-import { useSkillApi, useElapsed } from './skills.jsx'
+import { useSkillApi, useElapsed, PeerOfflineNote } from './skills.jsx'
 import { HelpTip } from './widgets'
+import { OpenableAddress } from './safe-url.jsx'
 
 // Spinner + seconds while something is being read from or done on the target machine.
 function Busy({ active, children }) {
@@ -43,39 +44,78 @@ export function ExtView({ agentId, peerId, runtime, canManage, initialTab, onTab
     return r
   }, [call, runtime, targetsStr])
 
-  const load = useCallback(async () => {
-    setData((d) => ({ ...d, loading: true, error: '' }))
-    try {
-      const r = await call('ext-get', 'ext', JSON.stringify({ action: 'list' }), { timeoutMs: 180000 })
+  // Hermes starts its CLI once per list (seconds each, one after another on the machine), so the list is read in two
+  // parts: "core" (plugins, MCP, channels, profiles) and "tool" (toolsets). The part of the tab the user is looking
+  // at is asked first; the other follows as soon as that one is back, so it is ready when its tab is opened.
+  // "fresh" (the Reload button) skips the machine's saved answer. Other runtimes have the one part.
+  const [tools, setTools] = useState({ state: 'idle', items: [], error: '' })
+  const [nonce, setNonce] = useState(0)
+  const gen = useRef(0)
+  const started = useRef({ core: false, tool: false })
+  const freshRef = useRef(false)
+  const startRef = useRef(null)
+  startRef.current = (part) => {
+    if (started.current[part] || (part === 'tool' && runtime !== 'hermes')) return
+    started.current[part] = true
+    const g = gen.current
+    const current = () => live.current && g === gen.current
+    const body = { action: 'list', ...(runtime === 'hermes' ? { scope: part } : {}), ...(freshRef.current ? { fresh: true } : {}) }
+    const message = (e) => (e && e.message ? e.message : String(e))
+    call('ext-get', 'ext', JSON.stringify(body), { timeoutMs: 180000 }).then((r) => {
       if (r.status !== 'done') throw new Error(r.message || 'Failed to read the list')
-      if (live.current) setData({ ...JSON.parse(r.content || '{}'), loading: false })
-    } catch (e) {
-      if (live.current) setData({ loading: false, error: e && e.message ? e.message : String(e) })
-    }
-  }, [call])
-  useEffect(() => { load() }, [load])
+      const res = JSON.parse(r.content || '{}')
+      if (!current()) return
+      if (part === 'core') setData({ ...res, loading: false })
+      else setTools({ state: 'done', items: res.items || [], error: '' })
+    }).catch((e) => {
+      if (!current()) return
+      if (part === 'core') setData({ loading: false, error: message(e) })
+      else setTools({ state: 'error', items: [], error: message(e) })
+    }).then(() => {
+      if (current()) startRef.current(part === 'core' ? 'tool' : 'core')
+    })
+    if (part === 'tool') setTools((t) => (t.state === 'idle' ? { ...t, state: 'loading' } : t))
+  }
+  const load = useCallback((fresh) => {
+    gen.current += 1
+    started.current = { core: false, tool: false }
+    freshRef.current = fresh === true
+    setData((d) => ({ ...d, loading: true, error: '' }))
+    setTools({ state: 'idle', items: [], error: '' })
+    setNonce((n) => n + 1)
+  }, [])
+  const wanted = tab === 'tool' ? 'tool' : 'core'
+  useEffect(() => { startRef.current(wanted) }, [wanted, nonce, call, runtime])
 
   async function run(fn, okText) {
     setBusy(true)
     try { const r = await fn(); showOk(okText || r.message); await load() } catch (e) { showError(e && e.message ? e.message : String(e)) } finally { if (live.current) setBusy(false) }
   }
 
-  const items = (data.items || []).filter((i) => i.kind === (tab === 'channel' ? '-' : tab))
+  // An older plugin ignores the scope and answers with everything, so the same toolset can arrive twice.
+  const seen = new Set()
+  const items = [...tools.items, ...(data.items || [])].filter((i) => i.kind === (tab === 'channel' ? '-' : tab) && !seen.has(i.kind + '/' + i.name) && seen.add(i.kind + '/' + i.name))
+  const partBusy = tab === 'tool' ? tools.state === 'idle' || tools.state === 'loading' : data.loading
+  const anyBusy = data.loading || tools.state === 'loading'
+  const shown = !partBusy
+  const coreErr = tab === 'tool' ? '' : data.error
   const targets = data.targets || []
   const tabs = runtime === 'hermes' ? ['plugin', 'tool', 'mcp', 'channel'] : ['plugin', 'mcp', 'channel']
   const tabName = { plugin: 'Plugin', tool: 'Toolset', mcp: 'MCP server', channel: 'Communication channels' }
   return (
     <Modal title={'Tools & plugin · ' + agentId} onClose={onBack} busy={busy} wide>
       <div className="stack">
+        <PeerOfflineNote peerId={peerId} />
         <div className="md-bar">
           <span className="tabs">{tabs.map((k) => <button key={k} type="button" className={tab === k ? 'primary' : 'ghost'} onClick={() => { setTab(k); setOpen(null); if (onTab) onTab(k) }}>{tabName[k]}</button>)}</span>
-          <button type="button" className="ghost" disabled={busy || data.loading} onClick={load}>Reload</button>
+          <button type="button" className="ghost" disabled={busy || anyBusy} onClick={() => load(true)}>Reload</button>
         </div>
-        {data.loading ? <><Busy active>Reading from the machine…</Busy><div className="skeleton" aria-hidden="true"><div className="skel-row"><span className="skel" /><span className="skel" /><span className="skel" /><span className="skel" /></div><div className="skel-row"><span className="skel" /><span className="skel" /><span className="skel" /><span className="skel" /></div></div></> : null}
-        {!data.loading && !data.error && tab !== 'channel' ? <StatusSummary tab={tab} items={items} /> : null}
-        {!data.loading && canManage && targets.length > 1 && tab !== 'channel' ? <TargetPicker runtime={runtime} targets={targets} sel={sel} setSel={setSel} /> : null}
-        {data.error ? <p className="note err">{data.error}</p> : null}
-        {!data.loading && !data.error && tab !== 'channel' ? (
+        {partBusy ? <><Busy active>Reading from the machine…</Busy><div className="skeleton" aria-hidden="true"><div className="skel-row"><span className="skel" /><span className="skel" /><span className="skel" /><span className="skel" /></div><div className="skel-row"><span className="skel" /><span className="skel" /><span className="skel" /><span className="skel" /></div></div></> : null}
+        {tab === 'tool' && tools.state === 'error' ? <p className="note err">{tools.error}</p> : null}
+        {shown && !coreErr && tab !== 'channel' ? <StatusSummary tab={tab} items={items} /> : null}
+        {shown && canManage && targets.length > 1 && tab !== 'channel' ? <TargetPicker runtime={runtime} targets={targets} sel={sel} setSel={setSel} /> : null}
+        {coreErr ? <p className="note err">{coreErr}</p> : null}
+        {shown && !coreErr && !(tab === 'tool' && tools.state === 'error') && tab !== 'channel' ? (
           <>
             {items.length === 0 ? <p className="note">None yet {KIND_ID[tab].toLowerCase()} installed.</p> : (
               <ul className="list">
@@ -106,7 +146,7 @@ export function ExtView({ agentId, peerId, runtime, canManage, initialTab, onTab
             {canManage && tab === 'mcp' ? <McpAdd runtime={runtime} act={act} run={run} busy={busy} /> : null}
           </>
         ) : null}
-        {!data.loading && !data.error && tab === 'channel' ? <Channels runtime={runtime} channels={data.channels || []} canManage={canManage} call={call} act={act} run={run} busy={busy} /> : null}
+        {!partBusy && !coreErr && tab === 'channel' ? <Channels runtime={runtime} channels={data.channels || []} canManage={canManage} call={call} act={act} run={run} busy={busy} /> : null}
         <div className="actions"><button type="button" className="ghost" onClick={onBack}>Back</button></div>
       </div>
     </Modal>
@@ -191,13 +231,13 @@ function Detail({ kind, name, runtime, signedIn, call, act, run, busy, canManage
       {canManage && d.canSetEnv && kind !== 'mcp' ? (
         <>
           {(d.env || []).map((e) => (
-            <div key={e.name} className="row">
+            <div key={e.name} className="ext-form-row ext-env">
               <label>{e.name} {e.set ? <small>(already filled)</small> : <small>(not filled)</small>}</label>
               <input type="password" autoComplete="off" placeholder={e.set ? 'fill in to replace' : 'paste key / token'} value={keys[e.name] || ''} onChange={(ev) => setKeys({ ...keys, [e.name]: ev.target.value })} />
               <button type="button" className="primary" disabled={busy || (keys[e.name] || '').length < 4} onClick={() => save(e.name, keys[e.name])}>Save</button>
             </div>
           ))}
-          <div className="row">
+          <div className="ext-form-row ext-env">
             <input placeholder="VARIABLE_NAME (optional)" value={extra.name} onChange={(e) => setExtra({ ...extra, name: e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '') })} />
             <input type="password" autoComplete="off" placeholder="value" value={extra.value} onChange={(e) => setExtra({ ...extra, value: e.target.value })} />
             <button type="button" className="ghost" disabled={busy || !/^[A-Z][A-Z0-9_]{2,63}$/.test(extra.name) || extra.value.length < 4} onClick={() => save(extra.name, extra.value).then(() => setExtra({ name: '', value: '' }))}>Save variable</button>
@@ -293,15 +333,15 @@ function McpAdd({ act, run, busy }) {
   const [f, setF] = useState({ name: '', mode: 'url', url: '', command: '', args: '', oauth: false })
   const ok = /^[A-Za-z0-9][\w.-]{0,63}$/.test(f.name) && (f.mode === 'url' ? mcpUrlOk(f.url) : /^[A-Za-z0-9][\w./:@+-]*$/.test(f.command))
   return (
-    <div className="field">
+    <div className="field ext-form">
       <span>Add MCP server</span>
-      <div className="row">
+      <div className="ext-form-row">
         <input placeholder="server name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value.trim() })} />
         <select value={f.mode} onChange={(e) => setF({ ...f, mode: e.target.value })}><option value="url">Web address (HTTPS)</option><option value="cmd">Local command (stdio)</option></select>
       </div>
       {f.mode === 'url'
-        ? <div className="row"><input placeholder="https://…/mcp" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value.trim() })} /><label className="check"><input type="checkbox" checked={f.oauth} onChange={(e) => setF({ ...f, oauth: e.target.checked })} /> OAuth login</label></div>
-        : <div className="row"><input placeholder="command, e.g. npx" value={f.command} onChange={(e) => setF({ ...f, command: e.target.value.trim() })} /><input placeholder="arguments separated by spaces" value={f.args} onChange={(e) => setF({ ...f, args: e.target.value })} /></div>}
+        ? <div className="ext-form-row"><input placeholder="https://…/mcp" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value.trim() })} /><label className="check"><input type="checkbox" checked={f.oauth} onChange={(e) => setF({ ...f, oauth: e.target.checked })} /> <span>OAuth login</span></label></div>
+        : <div className="ext-form-row"><input placeholder="command, e.g. npx" value={f.command} onChange={(e) => setF({ ...f, command: e.target.value.trim() })} /><input placeholder="arguments separated by spaces" value={f.args} onChange={(e) => setF({ ...f, args: e.target.value })} /></div>}
       <div className="actions"><button type="button" className="primary" disabled={busy || !ok} onClick={() => run(() => act({ action: 'install', kind: 'mcp', name: f.name, ...(f.mode === 'url' ? { url: f.url, auth: f.oauth ? 'oauth' : '' } : { command: f.command, args: f.args }) }))}>Add server</button></div>
     </div>
   )
@@ -322,22 +362,27 @@ function AllowEditor({ channel, ids, busy, onSave }) {
   return (
     <div className="stack">
       <span>Who may contact the bot {channel === 'whatsapp' ? 'WhatsApp' : channel}</span>
-      {list.length === 0 ? <p className="note">No IDs yet. The bot replies to no one until one is added.</p> : (
-        <ul className="list">
-          {list.map((id) => (
-            <li key={id} className="row ext-row">
-              <span><strong>{id === '*' ? 'Everyone (less safe)' : id}</strong></span>
-              <button type="button" className="ghost" disabled={busy} onClick={() => setList(list.filter((item) => item !== id))}>Delete</button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <div className="ext-allow-card">
+        {list.length === 0 ? <p className="note">No IDs yet. The bot replies to no one until one is added.</p> : (
+          <ul className="list">
+            {list.map((id) => (
+              <li key={id} className="row ext-row">
+                <span><strong>{id === '*' ? 'Everyone (less safe)' : id}</strong></span>
+                <button type="button" className="ghost" disabled={busy} onClick={() => setList(list.filter((item) => item !== id))}>Delete</button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <label className="check ext-everyone">
+          <input type="checkbox" checked={list.includes('*')} onChange={(e) => setList(e.target.checked ? ['*'] : list.filter((id) => id !== '*'))} />
+          <span>Open to everyone</span>
+        </label>
+      </div>
       <div className="ext-form-row">
         <input placeholder={channel === 'whatsapp' ? 'number with country code, without +' : 'user id'} value={draft} onChange={(e) => setDraft(e.target.value)} />
         <button type="button" className="ghost" disabled={busy || !draft.trim()} onClick={add}>Add</button>
         <button type="button" className="primary" disabled={busy} onClick={() => onSave(list)}>Save list</button>
       </div>
-      <label className="check"><input type="checkbox" checked={list.includes('*')} onChange={(e) => setList(e.target.checked ? ['*'] : list.filter((id) => id !== '*'))} /> Open to everyone</label>
     </div>
   )
 }
@@ -496,7 +541,7 @@ function Channels({ runtime, channels, canManage, call, act, run, busy }) {
             )
             : (
               <>
-                <div className="row">
+                <div className="ext-form-row">
                   <input type="password" autoComplete="off" placeholder="token / API key" value={token} onChange={(e) => setToken(e.target.value)} />
                   <button type="button" className="primary" disabled={busy || token.length < 4} onClick={() => run(() => act({ action: 'add', kind: 'channel', name: c.name, ...(account ? { account } : {}) }, { sealed: token }), label(c) + ' connected.').then(() => setToken(''))}>Save token</button>
                 </div>
@@ -599,13 +644,13 @@ function Login({ kind, name, account, call, disabled, label, extra }) {
         <div className="callout">
           {!st.screen && !st.url && !st.needsCode ? <Busy active>Preparing the connection on the machine… the QR code will appear here.</Busy> : null}
           {st.screen ? <><HelpTip label="About this section" text={'Open WhatsApp / the related app on the phone › Linked devices › Link a device, then scan this code (updates automatically):'} /><pre className="qr" style={inv ? { filter: 'invert(1)' } : undefined}>{st.screen}</pre><label className="check"><input type="checkbox" checked={inv} onChange={(e) => setInv(e.target.checked)} /> Invert colours if it cannot be read</label></> : null}
-          {st.url ? <p>Open <a href={st.url} target="_blank" rel="noreferrer noopener">{st.url}</a>{st.code ? <> and enter the code <strong>{st.code}</strong></> : null}</p> : null}
+          {st.url ? <p>Open <OpenableAddress url={st.url} />{st.code ? <> and enter the code <strong>{st.code}</strong></> : null}</p> : null}
           {st.hint === 'client' ? <HelpTip label="About this section" text={'This server does not register an OAuth app itself. Open Settings and save an access token, or your own client ID and client secret.'} /> : null}
           {st.hint === 'token' ? <HelpTip label="More information" text={<>This server asks for a token. Open Settings and save an access token.</>} /> : null}
           {st.needsCode || st.hint === 'callback' || st.hint === 'code' ? (
             <div className="stack">
               <HelpTip label="More information" text={<>{st.hint === 'code' && st.hint !== 'callback' ? 'Paste the code shown by the provider\'s page.' : 'If the browser fails to open 127.0.0.1, copy the whole URL from the address bar, or paste the code shown on the page. This step follows what the server asks for, not a fixed MCP list.'}</>} />
-              <div className="row"><input placeholder={st.hint === 'code' ? 'code from the page' : 'http://127.0.0.1:…/callback?code=… or the code'} value={code} onChange={(e) => setCode(e.target.value)} /><button type="button" className="primary" disabled={!code.trim() || code.trim().length < 4} onClick={sendCode}>Send</button></div>
+              <div className="ext-form-row"><input placeholder={st.hint === 'code' ? 'code from the page' : 'http://127.0.0.1:…/callback?code=… or the code'} value={code} onChange={(e) => setCode(e.target.value)} /><button type="button" className="primary" disabled={!code.trim() || code.trim().length < 4} onClick={sendCode}>Send</button></div>
             </div>
           ) : null}
         </div>

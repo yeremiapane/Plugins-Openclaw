@@ -6,7 +6,7 @@
 // this harness's reach.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -44,13 +44,13 @@ test("enrollment & pairing (ENR-01/02/04/06, PAIR-01/02/03/04/06/07)", async (t)
       async () => {
         const unauthenticatedClient = new HubClient({ baseUrl: env.hub.baseUrl });
         await assert.rejects(
-          unauthenticatedClient.mintInvite({ label: "x", liveGuard: env.guard.mint("peer.invite", "").proof }),
+          unauthenticatedClient.mintInvite({ label: "x", liveGuard: env.guard.mint("peer.invite", createHash("sha256").update("x").digest("hex")).proof }),
           (err: unknown) => err instanceof HubError && err.status === 401,
         );
 
         await assert.rejects(
           env.client.mintInvite(
-            { label: "x", liveGuard: env.guard.mint("peer.invite", "").proof },
+            { label: "x", liveGuard: env.guard.mint("peer.invite", createHash("sha256").update("x").digest("hex")).proof },
             "garbage-bearer-value",
           ),
           (err: unknown) => err instanceof HubError && err.status === 401,

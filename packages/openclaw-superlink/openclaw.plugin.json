@@ -1,7 +1,7 @@
 {
   "id": "openclaw-superlink",
   "name": "OpenClaw SuperLink",
-  "version": "1.27.0",
+  "version": "1.28.0",
   "description": "SuperLink: owner-mediated, cryptographically-paired peer messaging over the SuperLink Hub.",
   "configSchema": {
     "type": "object",
@@ -9,7 +9,10 @@
     "properties": {
       "role": {
         "type": "string",
-        "enum": ["owner", "peer"],
+        "enum": [
+          "owner",
+          "peer"
+        ],
         "description": "Explicitly select the owner or peer surface. Leave unset to configure this machine locally."
       },
       "hubUrl": {
@@ -24,7 +27,10 @@
       },
       "runtime": {
         "type": "string",
-        "enum": ["openclaw", "hermes"],
+        "enum": [
+          "openclaw",
+          "hermes"
+        ],
         "description": "Agent runtime exposed through this peer."
       },
       "configDir": {
@@ -46,26 +52,45 @@
     }
   },
   "contracts": {
-    "tools": ["superlink_ask", "superlink_attach", "superlink_peers", "superlink_check", "superlink_describe", "superlink_followup"]
+    "tools": [
+      "superlink_ask",
+      "superlink_attach",
+      "superlink_peers",
+      "superlink_check",
+      "superlink_describe",
+      "superlink_followup"
+    ]
   },
   "toolMetadata": {
     "superlink_ask": {
-      "profiles": ["full"]
+      "profiles": [
+        "full"
+      ]
     },
     "superlink_attach": {
-      "profiles": ["full"]
+      "profiles": [
+        "full"
+      ]
     },
     "superlink_peers": {
-      "profiles": ["full"]
+      "profiles": [
+        "full"
+      ]
     },
     "superlink_check": {
-      "profiles": ["full"]
+      "profiles": [
+        "full"
+      ]
     },
     "superlink_describe": {
-      "profiles": ["full"]
+      "profiles": [
+        "full"
+      ]
     },
     "superlink_followup": {
-      "profiles": ["full"]
+      "profiles": [
+        "full"
+      ]
     }
   },
   "activation": {

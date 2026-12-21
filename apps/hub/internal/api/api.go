@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/openclaw/superlink/hub/internal/auth"
+	"github.com/openclaw/superlink/hub/internal/blobstore"
 	"github.com/openclaw/superlink/hub/internal/config"
 	"github.com/openclaw/superlink/hub/internal/domain"
 	"github.com/openclaw/superlink/hub/internal/enrollment"
@@ -40,6 +41,9 @@ type Enroller interface {
 // Conversationer is the conversation surface required by the API.
 type Conversationer interface {
 	OpenConversation(ctx context.Context, ownerID, peerID, firstQuestion string, attachments []protocolv1.AttachmentRef) (domain.Conversation, domain.Turn, error)
+	// OpenLinkedConversation stores the conversation and the peer-link stamp
+	// as one unit, and does not deliver the question if the stamp is not stored.
+	OpenLinkedConversation(ctx context.Context, ownerID, peerID, firstQuestion string, attachments []protocolv1.AttachmentRef, stamp domain.LinkConversation) (domain.Conversation, domain.Turn, error)
 	AskFollowUp(ctx context.Context, ownerID, conversationID, question string, attachments []protocolv1.AttachmentRef) (domain.Turn, error)
 	AnswerClarification(ctx context.Context, ownerID, conversationID, clarificationMessageID, requestID, answer string) (domain.Message, error)
 	// ListMessages returns messages and their ownership context.
@@ -68,6 +72,9 @@ type Attachmenter interface {
 	BeginUpload(ctx context.Context, ownerID, peerID, conversationID string, direction domain.AttachmentDirection, mimeType, name string, declaredSize int64) (domain.Attachment, error)
 	CompleteUpload(ctx context.Context, actorID, attachmentID string, r io.Reader, expectedSHA256 []byte) (domain.Attachment, error)
 	OpenDownload(ctx context.Context, actorID, attachmentID string) (domain.Attachment, io.ReadCloser, error)
+	// Stat returns metadata for a participant. It does not open the blob and
+	// does not record a download.
+	Stat(ctx context.Context, actorID, attachmentID string) (domain.Attachment, error)
 }
 
 // PeerAuthenticator verifies signed peer REST requests.
@@ -91,6 +98,8 @@ type Deps struct {
 	Conversation Conversationer
 	Peers        PeerLister
 	Pairings     PairingReader
+	// Presence reports whether a peer holds a live connection; nil leaves "online" out of peer views.
+	Presence func(peerID string) bool
 
 	// Pinger backs /readyz; nil => readiness reports 503 (no datastore).
 	Pinger httpx.Pinger
@@ -127,6 +136,16 @@ type Deps struct {
 	Agents domain.AgentDirRepo
 	// SkillCommands enables remote skill management; nil leaves it off.
 	SkillCommands domain.SkillCommandRepo
+	// Health stores plugin-reported failures; nil disables the health routes.
+	Health domain.HealthRepo
+	// Links stores admin-authored peer-to-peer links; nil disables the link routes.
+	Links domain.LinkRepo
+	// Governance stores the owner-wide governance policy; nil disables its routes.
+	Governance domain.GovernanceRepo
+
+	// SkillPackages and SkillBlobs enable uploaded skill archives; both nil leaves them off.
+	SkillPackages domain.SkillPackageRepo
+	SkillBlobs    blobstore.Blobstore
 	// Waker nudges a connected peer so it polls for skill commands now. Optional.
 	Waker PeerWaker
 	// AuditLog records binding changes and denials. Nil skips the record.
@@ -141,6 +160,7 @@ type Router struct {
 	conv            Conversationer
 	peers           PeerLister
 	pairings        PairingReader
+	presence        func(peerID string) bool
 	maxRequestBytes int
 	live            *config.Slot
 	skillBus        skillBus
@@ -155,6 +175,12 @@ type Router struct {
 	bindingsStrict     bool
 	agents             domain.AgentDirRepo
 	skillCmds          domain.SkillCommandRepo
+	skillPkgs          domain.SkillPackageRepo
+	health             domain.HealthRepo
+	links              domain.LinkRepo
+	linkRate           *linkRate
+	governance         domain.GovernanceRepo
+	skillBlobs         blobstore.Blobstore
 	waker              PeerWaker
 	auditLog           AuditWriter
 }
@@ -221,7 +247,14 @@ func newRouter(d Deps) (*Router, error) {
 		bindings:           d.Bindings,
 		bindingsStrict:     d.BindingsStrict,
 		agents:             d.Agents,
+		presence:           d.Presence,
 		skillCmds:          d.SkillCommands,
+		skillPkgs:          d.SkillPackages,
+		health:             d.Health,
+		links:              d.Links,
+		linkRate:           newLinkRate(),
+		governance:         d.Governance,
+		skillBlobs:         d.SkillBlobs,
 		waker:              d.Waker,
 		auditLog:           d.AuditLog,
 	}
@@ -245,9 +278,25 @@ func (rt *Router) registerPublic(mux *http.ServeMux, d Deps) {
 		mux.HandleFunc("POST /v1/peer/agents", rt.handlePeerReportAgents)
 		mux.HandleFunc("POST /v1/peer/service-state", rt.handlePeerServiceState)
 	}
+	if rt.health != nil {
+		mux.HandleFunc("POST /v1/peer/health", rt.handlePeerReportHealth)
+	}
+	if rt.links != nil {
+		mux.HandleFunc("GET /v1/peer/links", rt.handlePeerListLinks)
+		mux.HandleFunc("POST /v1/peer/links/ask", rt.handlePeerLinkAsk)
+		mux.HandleFunc("GET /v1/peer/links/conversations", rt.handlePeerListLinkConversations)
+		mux.HandleFunc("POST /v1/peer/links/conversations/{id}/ask", rt.handlePeerLinkFollowUp)
+		mux.HandleFunc("GET /v1/peer/links/conversations/{id}", rt.handlePeerLinkMessages)
+		mux.HandleFunc("POST /v1/peer/links/conversations/{id}/clarify", rt.handlePeerLinkClarify)
+		mux.HandleFunc("POST /v1/peer/links/conversations/{id}/attachments", rt.handlePeerLinkUploadAttachment)
+		mux.HandleFunc("GET /v1/peer/links/conversations/{id}/attachments/{attId}", rt.handlePeerLinkDownloadAttachment)
+	}
 	if rt.skillCmds != nil {
 		mux.HandleFunc("GET /v1/peer/skill-commands/pending", rt.handlePeerClaimSkillCommands)
 		mux.HandleFunc("POST /v1/peer/skill-commands/{id}/result", rt.handlePeerSkillResult)
+	}
+	if rt.skillPackagesReady() {
+		mux.HandleFunc("GET /v1/peer/skill-packages/{id}", rt.handlePeerDownloadSkillPackage)
 	}
 	mux.HandleFunc("GET /v1/attachments/{id}", rt.handleDownloadAttachment)
 }
@@ -279,6 +328,22 @@ func (rt *Router) registerOwner(mux *http.ServeMux) {
 		mux.HandleFunc("GET /v1/agents", rt.requireScope(auth.ScopeAgentRead, rt.handleListAgents))
 		mux.HandleFunc("POST /v1/agents", rt.requireScope(auth.ScopeAgentWrite, rt.handleOwnerReportAgents))
 	}
+	if rt.health != nil {
+		mux.HandleFunc("GET /v1/health", rt.requireScope(auth.ScopeHealthRead, rt.handleListHealth))
+		mux.HandleFunc("POST /v1/health", rt.requireScope(auth.ScopeHealthWrite, rt.handleOwnerReportHealth))
+		mux.HandleFunc("POST /v1/health/{id}/ack", rt.requireScope(auth.ScopeHealthWrite, rt.handleAckHealth))
+	}
+	if rt.links != nil {
+		mux.HandleFunc("GET /v1/links", rt.requireScope(auth.ScopeLinkRead, rt.handleListLinks))
+		mux.HandleFunc("POST /v1/links", rt.requireScope(auth.ScopeLinkWrite, rt.handleSetLink))
+		mux.HandleFunc("POST /v1/links/{id}/remove", rt.requireScope(auth.ScopeLinkWrite, rt.handleRemoveLink))
+		mux.HandleFunc("POST /v1/links/{id}/policy", rt.requireScope(auth.ScopeLinkWrite, rt.handleSetLinkPolicy))
+	}
+	if rt.governance != nil {
+		mux.HandleFunc("GET /v1/governance", rt.requireScope(auth.ScopeGovernanceRead, rt.handleGetGovernance))
+		mux.HandleFunc("POST /v1/governance", rt.requireScope(auth.ScopeGovernanceWrite, rt.handleSetGovernance))
+		mux.HandleFunc("GET /v1/governance/drift", rt.requireScope(auth.ScopeGovernanceRead, rt.handleGovernanceDrift))
+	}
 	if rt.skillCmds != nil {
 		mux.HandleFunc("GET /v1/skill-commands", rt.requireScope(auth.ScopeSkillRead, rt.handleListSkillCommands))
 		mux.HandleFunc("POST /v1/skill-commands", rt.requireScope(auth.ScopeSkillWrite, rt.handleCreateSkillCommand))
@@ -286,6 +351,10 @@ func (rt *Router) registerOwner(mux *http.ServeMux) {
 		mux.HandleFunc("GET /v1/skill-commands/wake", rt.requireScope(auth.ScopeSkillExec, rt.handleSkillWake))
 		mux.HandleFunc("GET /v1/skill-commands/pending", rt.requireScope(auth.ScopeSkillExec, rt.handleOwnerClaimSkillCommands))
 		mux.HandleFunc("POST /v1/skill-commands/{id}/result", rt.requireScope(auth.ScopeSkillExec, rt.handleOwnerSkillResult))
+	}
+	if rt.skillPackagesReady() {
+		mux.HandleFunc("POST /v1/skill-packages", rt.requireScope(auth.ScopeSkillWrite, rt.handleUploadSkillPackage))
+		mux.HandleFunc("GET /v1/skill-packages/{id}", rt.requireScope(auth.ScopeSkillExec, rt.handleOwnerDownloadSkillPackage))
 	}
 	if rt.bindings != nil {
 		mux.HandleFunc("GET /v1/bindings", rt.requireScope(auth.ScopeBindingRead, rt.handleListBindings))
@@ -350,7 +419,9 @@ func (rt *Router) decodeJSONLimited(w http.ResponseWriter, r *http.Request, dst 
 	}
 	if rt.bodyReadTimeout > 0 {
 		controller := http.NewResponseController(w)
-		_ = controller.SetReadDeadline(time.Now().Add(rt.bodyReadTimeout))
+		if err := controller.SetReadDeadline(time.Now().Add(rt.bodyReadTimeout)); err != nil {
+			return fmt.Errorf("api: read deadline: %w", domain.ErrValidation)
+		}
 		defer func() { _ = controller.SetReadDeadline(time.Time{}) }()
 	}
 	if limit <= 0 {
@@ -414,4 +485,9 @@ func (rt *Router) requestLimit() int64 {
 		return 65536
 	}
 	return int64(rt.maxRequestBytes)
+}
+
+// skillPackagesReady reports whether uploaded skill archives are configured.
+func (rt *Router) skillPackagesReady() bool {
+	return rt.skillPkgs != nil && rt.skillBlobs != nil && rt.skillCmds != nil
 }

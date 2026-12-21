@@ -6,6 +6,17 @@ export class ApiError extends Error {
   }
 }
 
+// The Hub keeps a peer "active" until it is revoked, even after it went away. It also says whether the peer holds a
+// live connection (online). A peer that is active but not connected is shown as offline everywhere, so the map, the
+// lists and the counts agree. A Hub that does not send the flag leaves the status untouched.
+export function markOffline(body) {
+  const fix = (peer) => (peer && typeof peer === 'object' && peer.status === 'active' && peer.online === false ? { ...peer, status: 'offline' } : peer)
+  if (!body || typeof body !== 'object') return body
+  if (Array.isArray(body.peers)) return { ...body, peers: body.peers.map(fix) }
+  if (body.peer && typeof body.peer === 'object') return { ...body, peer: fix(body.peer) }
+  return fix(body)
+}
+
 export function createClient(onUnauthorized) {
   let csrf = ''
 
@@ -46,7 +57,7 @@ export function createClient(onUnauthorized) {
       return fetch('/api/' + path + query(params), {
         credentials: 'same-origin',
         headers: { Accept: 'application/json' },
-      }).then((res) => parse(res, true))
+      }).then((res) => parse(res, true)).then((body) => (/^hub\/peers(\/[^/]+)?$/.test(path) ? markOffline(body) : body))
     },
     post(path, body) {
       return fetch('/api/' + path, {
@@ -58,6 +69,15 @@ export function createClient(onUnauthorized) {
           'X-CSRF-Token': csrf,
         },
         body: JSON.stringify(body),
+      }).then((res) => parse(res, true))
+    },
+    // A raw body (a file or a packed folder), not JSON: the upload of a skill package.
+    postRaw(path, blob, contentType) {
+      return fetch('/api/' + path, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': contentType || 'application/octet-stream', Accept: 'application/json', 'X-CSRF-Token': csrf },
+        body: blob,
       }).then((res) => parse(res, true))
     },
     del(path, body) {
@@ -113,12 +133,6 @@ export function createClient(onUnauthorized) {
   }
 }
 
-const RANK = { viewer: 1, operator: 2, admin: 3 }
-
-export function can(role, min) {
-  return (RANK[role] || 0) >= RANK[min]
-}
-
 export function fmt(value) {
   if (value === null || value === undefined || value === '') return ''
   if (typeof value === 'string' && /^\d{4}-\d\d-\d\dT/.test(value)) {
@@ -133,7 +147,7 @@ export function fmt(value) {
 
 export function tone(value) {
   const text = String(value)
-  if (/revoked|failed|expired|closed|deny|reject|disabled|dead_letter/i.test(text)) return 'bad'
+  if (/revoked|failed|expired|closed|deny|reject|disabled|dead_letter|offline/i.test(text)) return 'bad'
   if (/active|ok|allow|delivered|redeemed|acked/i.test(text)) return 'ok'
   return ''
 }

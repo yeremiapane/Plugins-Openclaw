@@ -1,24 +1,31 @@
-import { Background, Controls, Handle, MarkerType, MiniMap, Position, ReactFlow, useEdgesState, useNodesState } from '@xyflow/react'
+import { Background, ConnectionLineType, Controls, Handle, MarkerType, MiniMap, Position, ReactFlow, useEdgesState, useNodesState } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { can, fmt } from './api.js'
+import { fmt } from './api.js'
 import { PeerThread } from './conversation.jsx'
 import { PairingDialog } from './details.jsx'
+import { PolicyDialog } from './links.jsx'
 import { BulkRevoke, InviteModal } from './lists.jsx'
 import { SkillsModal } from './skills.jsx'
 import { Field, LoadGate, Modal, Pending, Skeleton, useDash } from './ui.jsx'
 import { HelpTip } from './widgets'
+import { DIRECTIONS, describeLink, mapLink } from './links.js'
 
 const BROKEN = { offline: 'disconnected', revoked: 'revoked', rejected: 'rejected', pending_a: 'waiting for approval', pending_b: 'waiting for peer', mutually_verified: 'waiting for activation' }
 const PER_PEER = 4
 
 function OwnerNode({ data }) {
+  const mode = data.strict ? 'Strict' : data.enforced ? 'Enforced' : 'Open'
   return (
     <div className="mapnode owner">
-      <strong>{data.label}</strong>
-      <small>Owner · {data.count} peer</small>
-      <small>{data.strict ? 'STRICT mode · ' + data.links + ' connections' : data.enforced ? 'enforcement ON · ' + data.links + ' connections' : 'enforcement off: all agents allowed'}</small>
-      <Handle type="source" position={Position.Right} />
+      <span className="mn-kicker">This hub</span>
+      <strong title={data.label}>Owner</strong>
+      <div className="mn-pills">
+        <span className="pill">{data.count} peer</span>
+        <span className={'pill ' + (data.strict ? 'warn' : 'ok')}>{mode}</span>
+        <span className="pill">{data.links} links</span>
+      </div>
+      <Handle type="source" id="out" position={Position.Right} />
     </div>
   )
 }
@@ -38,41 +45,53 @@ function HideButton({ data }) {
 }
 
 function AgentNode({ data }) {
+  const name = data.title || data.label
   return (
     <div className={'mapnode agent' + (data.bound ? '' : ' unbound') + (data.hidden ? ' hiddenagent' : '')}>
-      <Handle type="target" position={Position.Left} />
-      <strong>{data.label}</strong>
-      {data.title ? <small>{data.title}</small> : null}
-      {data.runtime ? <small>{runtimeLabel(data.runtime)} · {data.skills.length} skill</small> : null}
-      <small>{data.bound ? 'agent · ' + data.bound + ' peer' : 'agent · not connected'}{data.orphan ? ' · NOT FOUND in OpenClaw' : data.detected ? '' : ' · manual'}</small>
-      <small>{data.hidden ? 'hidden: cannot be configured' : 'click to manage connections'}</small>
+      <Handle type="target" id="in" position={Position.Left} />
+      <strong title={name}>{name}</strong>
+      {data.title ? <small className="mn-id">{data.label}</small> : null}
+      <small className="mn-line">{[data.runtime ? runtimeLabel(data.runtime) : '', data.skills.length + ' skill', data.bound ? data.bound + ' peer' : 'not connected'].filter(Boolean).join(' · ')}</small>
+      {data.orphan || !data.detected || data.hidden ? (
+        <div className="mn-pills">
+          {data.orphan ? <span className="pill bad">Not found</span> : null}
+          {!data.orphan && !data.detected ? <span className="pill">Manual</span> : null}
+          {data.hidden ? <span className="pill">Hidden</span> : null}
+        </div>
+      ) : null}
       <HideButton data={data} />
-      <Handle type="source" position={Position.Right} />
+      <Handle type="source" id="out" position={Position.Right} />
     </div>
   )
 }
 
 function RemoteAgentNode({ data }) {
   return (
-    <div className={'mapnode agent' + (data.hidden ? ' hiddenagent' : '')} title={data.description || ''}>
-      <Handle type="target" position={Position.Left} />
-      <strong>{data.label}</strong>
-      <small>{data.runtime ? runtimeLabel(data.runtime) : 'agent peer'} · {data.skills.length} skill</small>
-      <small>{data.hidden ? 'hidden: cannot be configured' : 'click to view skills'}</small>
+    <div className={'mapnode agent remote' + (data.hidden ? ' hiddenagent' : '')} title={data.description || data.label}>
+      <Handle type="target" id="in" position={Position.Left} />
+      <strong title={data.label}>{data.label}</strong>
+      <small className="mn-line">{[data.runtime ? runtimeLabel(data.runtime) : 'Peer agent', data.skills.length + ' skill'].join(' · ')}</small>
+      {data.hidden ? <div className="mn-pills"><span className="pill">Hidden</span></div> : null}
       <HideButton data={data} />
     </div>
   )
 }
 
 function PeerNode({ data }) {
+  const access = data.denied ? 'Denied' : data.open ? 'All agents' : data.agents + (data.agents === 1 ? ' agent' : ' agents')
+  const detail = [(data.remoteAgents || []).length ? (data.remoteAgents || []).length + ' peer agents' : '', data.tags, data.peerLinks ? data.peerLinks + ' peer links' : ''].filter(Boolean).join(' · ')
   return (
     <div className={'mapnode peer' + (data.broken || data.denied ? ' broken' : '')}>
-      <Handle type="target" position={Position.Left} />
-      <strong>{data.label}</strong>
-      <small>{data.status}{data.tags ? ' · ' + data.tags : ''}</small>
-      <small>{(data.remoteAgents || []).length > 0 ? (data.remoteAgents || []).length + ' peer agents detected' : 'peer agents: not reported yet'}</small>
-      {data.denied ? <small>⚠ DENIED: no agent is connected</small> : data.open ? <small>open: all agents allowed</small> : <small>{data.agents} agents allowed</small>}
-      <Handle type="source" position={Position.Right} />
+      <Handle type="target" id="in" position={Position.Left} />
+      <Handle type="source" id="out" position={Position.Right} />
+      <strong title={data.label}>{data.label}</strong>
+      <div className="mn-pills">
+        <span className={'pill ' + (data.broken ? 'bad' : 'ok')}>{data.status}</span>
+        <span className={'pill ' + (data.denied ? 'bad' : '')}>{access}</span>
+      </div>
+      <small className="mn-line">{detail || 'No peer link yet'}</small>
+      <Handle type="source" id="lk-s" className="linkhandle" position={Position.Bottom} style={{ left: '34%' }} title="Drag to another peer to let them talk" />
+      <Handle type="target" id="lk-t" className="linkhandle" position={Position.Bottom} style={{ left: '66%' }} />
     </div>
   )
 }
@@ -80,9 +99,9 @@ function PeerNode({ data }) {
 function ConvNode({ data }) {
   return (
     <div className={'mapnode conv' + (data.status === 'active' ? '' : ' idle')}>
-      <Handle type="target" position={Position.Left} />
-      <strong>{data.label}</strong>
-      <small>{data.status}</small>
+      <Handle type="target" id="in" position={Position.Left} />
+      <strong title={data.label}>{data.label}</strong>
+      <span className={'pill ' + (data.status === 'active' ? 'ok' : '')}>{data.status}</span>
     </div>
   )
 }
@@ -90,19 +109,24 @@ function ConvNode({ data }) {
 function GhostNode({ data }) {
   return (
     <div className="mapnode ghost">
-      <Handle type="target" position={Position.Left} />
-      <strong>{data.label}</strong>
-      <small>{data.hint}</small>
+      <Handle type="target" id="in" position={Position.Left} />
+      <strong title={data.label}>{data.label}</strong>
+      <small className="mn-line">{data.hint}</small>
     </div>
   )
 }
 
 const nodeTypes = { owner: OwnerNode, agent: AgentNode, peer: PeerNode, ragent: RemoteAgentNode, conv: ConvNode, ghost: GhostNode }
 
-const AGENT_X = 290
-const PEER_X = 600
-const REMOTE_X = 900
-const CONV_X = 1230
+const X = { owner: 16, agent: 280, peer: 544, remote: 808, conv: 1072 }
+const ROW = 144
+const smooth = { type: 'smoothstep', pathOptions: { borderRadius: 20, offset: 28 } }
+const labelChip = {
+  labelBgPadding: [6, 3],
+  labelBgBorderRadius: 8,
+  labelBgStyle: { fill: '#ffffff', fillOpacity: 0.94 },
+  labelStyle: { fill: '#e25d6c', fontSize: 11, fontWeight: 600 },
+}
 
 function build(peers, convs, invites, bindings, localAgents, opts) {
   const nodes = []
@@ -118,54 +142,74 @@ function build(peers, convs, invites, bindings, localAgents, opts) {
   const agentIds = Array.from(new Set([...(dir.owner || []).map((a) => a.id), ...links.map((b) => b.agentId), ...localAgents])).sort()
     .filter((a) => opts.showHidden || !hidden.has('|' + a))
   const shownAgents = new Set(agentIds)
-  const rows = Math.max(live.length, agentIds.length, 1)
-  nodes.push({ id: 'owner', type: 'owner', position: { x: 0, y: Math.max(0, (rows * 130) / 2 - 40) }, data: { label: 'Owner (this hub)', count: live.length, enforced: links.length > 0 || !!opts.strict, strict: !!opts.strict, links: links.length }, deletable: false })
+  nodes.push({ id: 'owner', type: 'owner', position: { x: X.owner, y: Math.max(0, ((Math.max(agentIds.length, 1) - 1) * ROW) / 2) }, data: { label: 'Owner (this hub)', count: live.length, enforced: links.length > 0 || !!opts.strict, strict: !!opts.strict, links: links.length }, deletable: false })
   agentIds.forEach((agent, i) => {
     const count = links.filter((b) => b.agentId === agent).length
-    nodes.push({ id: 'a:' + agent, type: 'agent', position: { x: AGENT_X, y: i * 130 }, data: { ...hide, peerKey: '', hidden: hidden.has('|' + agent), label: agent, title: ownerNames.get(agent) || '', agentId: agent, bound: count, detected: ownerNames.has(agent), orphan: ownerNames.size > 0 && !ownerNames.has(agent), runtime: (ownerInfo.get(agent) || {}).runtime || '', skills: (ownerInfo.get(agent) || {}).skills || [], firstPeer: (links.find((b) => b.agentId === agent) || {}).peerId || '' } })
-    edges.push({ id: 'oa:' + agent, source: 'owner', target: 'a:' + agent, className: 'edge-conv' })
+    nodes.push({ id: 'a:' + agent, type: 'agent', position: { x: X.agent, y: i * ROW }, data: { ...hide, peerKey: '', hidden: hidden.has('|' + agent), label: agent, title: ownerNames.get(agent) || '', agentId: agent, bound: count, detected: ownerNames.has(agent), orphan: ownerNames.size > 0 && !ownerNames.has(agent), runtime: (ownerInfo.get(agent) || {}).runtime || '', skills: (ownerInfo.get(agent) || {}).skills || [], firstPeer: (links.find((b) => b.agentId === agent) || {}).peerId || '' } })
+    edges.push({ id: 'oa:' + agent, source: 'owner', sourceHandle: 'out', target: 'a:' + agent, targetHandle: 'in', className: 'edge-conv', ...smooth })
   })
-  live.forEach((peer, i) => {
-    const y = i * 130
+  let cursor = 0
+  live.forEach((peer) => {
+    const y = cursor
     const broken = peer.status !== 'active'
     const mineLinks = links.filter((b) => b.peerId === peer.id)
+    const remotes = ((dir.peers || {})[peer.id] || []).filter((a) => opts.showHidden || !hidden.has(peer.id + '|' + a.id))
+    const mine = opts.showConvs ? convs.filter((c) => c.peerId === peer.id) : []
+    const convSlots = opts.showConvs ? Math.min(mine.length, opts.top) + (mine.length > opts.top ? 1 : 0) : 0
+    cursor += Math.max(remotes.length, convSlots, 1) * ROW
     nodes.push({
-      id: 'p:' + peer.id, type: 'peer', position: { x: PEER_X, y },
-      data: { label: peer.displayName || peer.label || peer.id, status: BROKEN[peer.status] || peer.status, tags: (peer.tags || []).join(', '), broken, peerId: peer.id, agents: mineLinks.length, denied: (links.length > 0 || !!opts.strict) && mineLinks.length === 0, open: links.length === 0 && !opts.strict, remoteAgents: (dir.peers || {})[peer.id] || [], pairingId: ((opts.pending || []).find((x) => x.peerId === peer.id) || {}).pairingId || '' },
+      id: 'p:' + peer.id, type: 'peer', position: { x: X.peer, y },
+      data: { peerLinks: (opts.peerLinks || []).filter((l) => l.peerA === peer.id || l.peerB === peer.id).length, label: peer.displayName || peer.label || peer.id, status: BROKEN[peer.status] || peer.status, tags: (peer.tags || []).join(', '), broken, peerId: peer.id, agents: mineLinks.length, denied: (links.length > 0 || !!opts.strict) && mineLinks.length === 0, open: links.length === 0 && !opts.strict, remoteAgents: (dir.peers || {})[peer.id] || [], pairingId: ((opts.pending || []).find((x) => x.peerId === peer.id) || {}).pairingId || '' },
     })
     mineLinks.filter((b) => shownAgents.has(b.agentId)).forEach((b) => {
       edges.push({
-        id: 'b:' + b.agentId + ':' + b.peerId, source: 'a:' + b.agentId, target: 'p:' + peer.id,
-        animated: !broken, className: broken ? 'edge-broken' : 'edge-ok', interactionWidth: 24,
+        id: 'b:' + b.agentId + ':' + b.peerId, source: 'a:' + b.agentId, sourceHandle: 'out', target: 'p:' + peer.id, targetHandle: 'in',
+        animated: !broken, className: broken ? 'edge-broken' : 'edge-ok', interactionWidth: 20,
         label: broken ? '✂ ' + (BROKEN[peer.status] || peer.status) : undefined,
-        markerEnd: { type: MarkerType.ArrowClosed },
+        ...(broken ? labelChip : {}),
+        markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16, color: broken ? '#e25d6c' : '#3db98a' },
         data: { binding: true, agentId: b.agentId, peerId: peer.id },
+        ...smooth,
       })
     })
-    ;((dir.peers || {})[peer.id] || []).filter((a) => opts.showHidden || !hidden.has(peer.id + '|' + a.id)).forEach((a, k) => {
-      nodes.push({ id: 'ra:' + peer.id + ':' + a.id, type: 'ragent', position: { x: REMOTE_X, y: y + k * 70 }, data: { ...hide, peerKey: peer.id, hidden: hidden.has(peer.id + '|' + a.id), label: a.name || a.id, agentId: a.id, description: a.description || '', peerId: peer.id, runtime: a.runtime || '', skills: a.skills || [] }, draggable: true })
-      edges.push({ id: 'er:' + peer.id + ':' + a.id, source: 'p:' + peer.id, target: 'ra:' + peer.id + ':' + a.id, className: 'edge-conv' })
+    remotes.forEach((a, k) => {
+      nodes.push({ id: 'ra:' + peer.id + ':' + a.id, type: 'ragent', position: { x: X.remote, y: y + k * ROW }, data: { ...hide, peerKey: peer.id, hidden: hidden.has(peer.id + '|' + a.id), label: a.name || a.id, agentId: a.id, description: a.description || '', peerId: peer.id, runtime: a.runtime || '', skills: a.skills || [] }, draggable: true })
+      edges.push({ id: 'er:' + peer.id + ':' + a.id, source: 'p:' + peer.id, sourceHandle: 'out', target: 'ra:' + peer.id + ':' + a.id, targetHandle: 'in', className: 'edge-conv', ...smooth })
     })
     if (opts.showConvs) {
-      const mine = convs.filter((c) => c.peerId === peer.id)
       mine.slice(0, opts.top).forEach((c, j) => {
         nodes.push({
-          id: 'c:' + c.id, type: 'conv', position: { x: CONV_X, y: y + (j - 1) * 46 },
+          id: 'c:' + c.id, type: 'conv', position: { x: X.conv, y: y + j * ROW },
           data: { label: c.topicKey || c.id, status: c.status, convId: c.id, peerId: peer.id },
         })
-        edges.push({ id: 'ec:' + c.id, source: 'p:' + peer.id, target: 'c:' + c.id, className: 'edge-conv' })
+        edges.push({ id: 'ec:' + c.id, source: 'p:' + peer.id, sourceHandle: 'out', target: 'c:' + c.id, targetHandle: 'in', className: 'edge-conv', ...smooth })
       })
       if (mine.length > opts.top) {
-        nodes.push({ id: 'm:' + peer.id, type: 'ghost', position: { x: CONV_X, y: y + (opts.top - 1) * 46 }, data: { label: '+' + (mine.length - opts.top) + ' more conversations', hint: 'open peer thread', peerId: peer.id } })
+        nodes.push({ id: 'm:' + peer.id, type: 'ghost', position: { x: X.conv, y: y + opts.top * ROW }, data: { label: '+' + (mine.length - opts.top) + ' more conversations', hint: 'open peer thread', peerId: peer.id } })
       }
     }
   })
-  const base = Math.max(live.length, 1) * 130
-  invites.forEach((inv, i) => {
-    nodes.push({ id: 'i:' + inv.id, type: 'ghost', position: { x: PEER_X, y: base + i * 80 }, data: { label: inv.label || inv.id, hint: 'invites waiting to be used' } })
-    edges.push({ id: 'ei:' + inv.id, source: 'owner', target: 'i:' + inv.id, className: 'edge-broken', label: '✂ not connected' })
+  const onlineOf = (id) => { const p = live.find((x) => x.id === id); return !!p && p.status === 'active' }
+  ;(opts.peerLinks || []).filter((l) => liveIds.has(l.peerA) && liveIds.has(l.peerB)).forEach((l) => {
+    const m = mapLink(l, onlineOf)
+    edges.push({
+      id: 'pl:' + l.id, source: 'p:' + m.source, sourceHandle: 'lk-s', target: 'p:' + m.target, targetHandle: 'lk-t',
+      className: m.off ? 'edge-link edge-link-off' : 'edge-link', label: m.label, interactionWidth: 20,
+      animated: !m.off,
+      markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16, color: m.off ? '#a99fd6' : '#7c5cff' },
+      ...(m.both ? { markerStart: { type: MarkerType.ArrowClosed, width: 16, height: 16, color: '#7c5cff' } } : {}),
+      labelBgPadding: [6, 3], labelBgBorderRadius: 8, labelBgStyle: { fill: '#ffffff', fillOpacity: 0.94 },
+      labelStyle: { fill: '#5b3fd0', fontSize: 11, fontWeight: 600 },
+      data: { peerLink: l },
+      ...smooth,
+    })
   })
-  nodes.push({ id: 'new', type: 'ghost', position: { x: PEER_X, y: base + invites.length * 80 }, data: { label: '+ New peer', hint: 'drag the arrow from Owner to here' }, draggable: false })
+  const base = Math.max(cursor, ROW) + 24
+  invites.forEach((inv, i) => {
+    nodes.push({ id: 'i:' + inv.id, type: 'ghost', position: { x: X.peer, y: base + i * ROW }, data: { label: inv.label || inv.id, hint: 'invites waiting to be used' } })
+    edges.push({ id: 'ei:' + inv.id, source: 'owner', sourceHandle: 'out', target: 'i:' + inv.id, targetHandle: 'in', className: 'edge-broken', label: '✂ not connected', ...labelChip, ...smooth })
+  })
+  nodes.push({ id: 'new', type: 'ghost', position: { x: X.peer, y: base + invites.length * ROW }, data: { label: '+ New peer', hint: 'drag the arrow from Owner to here' }, draggable: false })
   return { nodes, edges }
 }
 
@@ -207,6 +251,57 @@ function AgentModal({ onClose, onAdd, existing }) {
           <button type="submit" className="primary" disabled={!id || bad || dup}>Add</button>
         </div>
       </form>
+    </Modal>
+  )
+}
+
+// Create, change or remove the link between two peers. A link only carries questions and answers.
+function PeerLinkModal({ peerA, peerB, link, canWrite, nameOf, onClose, onDone, onAgents }) {
+  const { client, showError, showOk } = useDash()
+  const [direction, setDirection] = useState(link ? link.direction : 'both')
+  const [busy, setBusy] = useState(false)
+  const view = describeLink(link || { peerA, peerB, direction }, nameOf)
+  async function save() {
+    setBusy(true)
+    try {
+      await client.post('hub/links', { peerA, peerB, direction })
+      showOk('Link saved.')
+      onDone()
+    } catch (error) {
+      showError(error.message)
+      setBusy(false)
+    }
+  }
+  async function remove() {
+    setBusy(true)
+    try {
+      await client.post('hub/links/' + encodeURIComponent(link.id) + '/remove', { reason: 'removed' })
+      showOk('Link removed. These peers can no longer talk.')
+      onDone()
+    } catch (error) {
+      showError(error.message)
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal title={link ? 'Peer link' : 'Link two peers'} onClose={onClose} busy={busy}>
+      <div className="stack">
+        <p className="note"><strong>{nameOf(peerA)}</strong> {view.arrow} <strong>{nameOf(peerB)}</strong></p>
+        <HelpTip label="About this section" text="A link lets two peers send questions to each other through the Hub; every message is recorded in the audit log. It never lets a peer change another machine." />
+        {canWrite ? (
+          <Field label="Who may start">
+            <select value={direction} onChange={(event) => setDirection(event.target.value)}>
+              {DIRECTIONS.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+            </select>
+          </Field>
+        ) : <p className="note">{view.text}</p>}
+        <div className="actions">
+          <button type="button" className="ghost" onClick={onClose}>Close</button>
+          {canWrite && link ? <button type="button" className="danger" disabled={busy} onClick={remove}>Remove link</button> : null}
+          {canWrite && link && onAgents ? <button type="button" className="ghost" disabled={busy} onClick={() => onAgents(link)}>Agents and limits</button> : null}
+          {canWrite ? <button type="button" className="primary" disabled={busy || (link && link.direction === direction)} onClick={save}>{link ? 'Save' : 'Create link'}</button> : null}
+        </div>
+      </div>
     </Modal>
   )
 }
@@ -383,7 +478,7 @@ function skillTarget(data, skill) {
 
 export default function MapPanel({ place, onPlace }) {
   const { client, me, showError } = useDash()
-  const canWrite = Boolean(me.writes) && can(me.role, 'operator')
+  const canWrite = Boolean(me.writes)
   const who = me.user || 'user'
   const [nodes, setNodes, onNodesChange] = useNodesState([])
   const [edges, setEdges, onEdgesChange] = useEdgesState([])
@@ -393,7 +488,7 @@ export default function MapPanel({ place, onPlace }) {
   const [top, setTop] = useStored('sl.map.top.' + who, 4)
   const [localAgents, setLocalAgents] = useStored('sl.map.agents.' + who, [])
   const [showHidden, setShowHidden] = useStored('sl.map.showhidden.' + who, false)
-  const canHide = can(me.role, 'admin')
+  const canHide = true
 
   // The layout (node positions and the display switches) is kept on the server
   // per account, so it follows the account to any browser. localStorage only
@@ -407,7 +502,14 @@ export default function MapPanel({ place, onPlace }) {
       if (!live) return
       if (r && r.saved && r.layout) {
         const l = r.layout
-        positionsRef.current = l.positions || {}
+        let migrated = false
+        try { migrated = localStorage.getItem('sl.map.layoutv2.' + who) === '1' } catch { /* private mode keeps the saved positions */ }
+        if (!migrated) {
+          positionsRef.current = {}
+          try { localStorage.setItem('sl.map.layoutv2.' + who, '1') } catch { /* the next visit tries the new arrangement again */ }
+        } else {
+          positionsRef.current = l.positions || {}
+        }
         setShowConvs(!!l.showConvs)
         if (l.top) setTop(l.top)
         setLocalAgents(l.localAgents || [])
@@ -438,6 +540,8 @@ export default function MapPanel({ place, onPlace }) {
   const [agentOpen, setAgentOpen] = useState(false)
   const [peerNode, setPeerNode] = useState(null)
   const [bind, setBind] = useState(null)
+  const [linkEdit, setLinkEdit] = useState(null) // { peerA, peerB, link? } being created or changed on the map
+  const [policyLink, setPolicyLink] = useState(null) // the link whose agent pairs and limits are being edited
   const [unpairAgent, setUnpairAgent] = useState(null)
   const [revokeId, setRevokeId] = useState('')
   const skill = place && place.skill
@@ -457,12 +561,14 @@ export default function MapPanel({ place, onPlace }) {
       client.api('hub/agents').catch(() => ({ owner: [], peers: {} })),
       client.api('hub/pairings', { limit: '100' }).catch(() => ({ pairings: [] })),
       client.api('settings/agents').catch(() => ({ hidden: [] })),
-    ]).then(([p, c, i, b, ag, pr, hid]) => {
+      client.api('hub/links').catch(() => ({ links: [] })),
+    ]).then(([p, c, i, b, ag, pr, hid, lk]) => {
       setData({
         peers: p.peers || [],
         convs: c.conversations || [],
         invites: (i.invites || []).filter((x) => x.state === 'pending'),
         bindings: b.bindings || [],
+        peerLinks: lk.links || [],
         strict: !!b.strict,
         dir: { owner: ag.owner || [], peers: ag.peers || {} },
         pending: (pr.pairings || []).filter((x) => x.state === 'pending_a_approval'),
@@ -484,7 +590,7 @@ export default function MapPanel({ place, onPlace }) {
 
   useEffect(() => {
     if (!data || !layoutReady) return
-    const g = build(data.peers, data.convs, data.invites, data.bindings, localAgents, { showConvs, top, pending: data.pending, dir: data.dir, strict: data.strict, hidden: hiddenSet, showHidden: showHidden && canHide, canHide, onToggle: toggleHidden })
+    const g = build(data.peers, data.convs, data.invites, data.bindings, localAgents, { showConvs, top, pending: data.pending, peerLinks: data.peerLinks, dir: data.dir, strict: data.strict, hidden: hiddenSet, showHidden: showHidden && canHide, canHide, onToggle: toggleHidden })
     const saved = positionsRef.current
     setNodes(g.nodes.map((n) => (saved[n.id] ? { ...n, position: saved[n.id] } : n)))
     setEdges(g.edges)
@@ -492,7 +598,7 @@ export default function MapPanel({ place, onPlace }) {
   useEffect(() => {
     // "Reset layout": rebuild with the default positions.
     if (!data || !layoutReady || Object.keys(positionsRef.current).length) return
-    const g = build(data.peers, data.convs, data.invites, data.bindings, localAgents, { showConvs, top, pending: data.pending, dir: data.dir, strict: data.strict, hidden: hiddenSet, showHidden: showHidden && canHide, canHide, onToggle: toggleHidden })
+    const g = build(data.peers, data.convs, data.invites, data.bindings, localAgents, { showConvs, top, pending: data.pending, peerLinks: data.peerLinks, dir: data.dir, strict: data.strict, hidden: hiddenSet, showHidden: showHidden && canHide, canHide, onToggle: toggleHidden })
     setNodes(g.nodes)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layoutTick])
@@ -505,7 +611,13 @@ export default function MapPanel({ place, onPlace }) {
   const onConnect = useCallback((conn) => {
     if (!canWrite) return
     if (conn.source === 'owner' && conn.target === 'new') setInviteOpen(true)
-    else if (conn.source.startsWith('a:') && conn.target.startsWith('p:')) {
+    else if (conn.source.startsWith('p:') && conn.target.startsWith('p:') && conn.source !== conn.target) {
+      // Peer to peer: the Hub keeps each pair once, so an existing pair is changed, not duplicated.
+      const a = conn.source.slice(2)
+      const b = conn.target.slice(2)
+      const existing = (data && data.peerLinks || []).find((l) => (l.peerA === a && l.peerB === b) || (l.peerA === b && l.peerB === a))
+      setLinkEdit({ peerA: a, peerB: b, link: existing })
+    } else if (conn.source.startsWith('a:') && conn.target.startsWith('p:')) {
       const agentId = conn.source.slice(2)
       const peerId = conn.target.slice(2)
       if (data && data.bindings.some((b) => b.agentId === agentId && b.peerId === peerId)) return
@@ -534,13 +646,16 @@ export default function MapPanel({ place, onPlace }) {
   }, [canWrite, move])
 
   const onEdgeClick = useCallback((_event, edge) => {
-    if (canWrite && edge.data && edge.data.binding) setBind({ agentId: edge.data.agentId, peerId: edge.data.peerId, remove: true })
+    if (!edge.data) return
+    if (edge.data.peerLink) setLinkEdit({ peerA: edge.data.peerLink.peerA, peerB: edge.data.peerLink.peerB, link: edge.data.peerLink })
+    else if (canWrite && edge.data.binding) setBind({ agentId: edge.data.agentId, peerId: edge.data.peerId, remove: true })
   }, [canWrite])
 
   const stats = useMemo(() => ({
     peers: nodes.filter((n) => n.type === 'peer').length,
     agents: nodes.filter((n) => n.type === 'agent' && !n.data.hidden).length,
     broken: edges.filter((e) => e.className === 'edge-broken').length,
+    peerLinks: edges.filter((e) => e.data && e.data.peerLink).length,
   }), [nodes, edges])
 
   if (!data && error) return <LoadGate error={error} onRetry={load} label="Loading map…" />
@@ -556,7 +671,7 @@ export default function MapPanel({ place, onPlace }) {
   return (
     <div className="mapwrap">
       <div className="maptools">
-        <span className="note">{stats.agents} agent · {stats.peers} peer · {stats.broken} connection removed · enforcement {data.bindings.length > 0 ? 'ON (agents without a line are denied)' : 'not active (draw one connection to enable)'}</span>
+        <span className="note">{stats.agents} agent · {stats.peers} peer · {stats.broken} connection removed · {stats.peerLinks} peer link · enforcement {data.bindings.length > 0 ? 'ON (agents without a line are denied)' : 'not active (draw one connection to enable)'}</span>
         <span className="spacer" />
         {canHide && hiddenSet.size > 0 ? (
           <label className="check">
@@ -577,17 +692,19 @@ export default function MapPanel({ place, onPlace }) {
         <button type="button" className="ghost" onClick={load}>Reload</button>
       </div>
       {canWrite
-        ? <HelpTip label="Connection map" text="Drag an arrow from an agent to a peer (or click an agent) to connect or disconnect. With no connections every agent is allowed; the first one turns enforcement on. Click a peer for its conversations or to revoke it. Drag from Owner to “+ New peer” to invite one." />
-        : <p className="note">View only. The operator role is required to change connections.</p>}
+        ? <HelpTip label="Connection map" text="Drag an arrow from an agent to a peer (or click an agent) to connect or disconnect. With no connections every agent is allowed; the first one turns enforcement on. Drag from the small dot on the bottom of a peer to another peer to link them (click the dashed line to change or remove it). Click a peer for its conversations or to revoke it. Drag from Owner to “+ New peer” to invite one." />
+        : <p className="note">View only. The dashboard is read-only, so connections cannot be changed.</p>}
       <div className="mapcanvas">
         <ReactFlow
           nodes={nodes} edges={edges} nodeTypes={nodeTypes}
           onNodesChange={onNodesChange} onEdgesChange={onEdgesChange}
           onConnect={onConnect} onConnectEnd={onConnectEnd} onNodeClick={onNodeClick} onNodeDragStop={onNodeDragStop} onEdgeClick={onEdgeClick}
-          nodesConnectable={canWrite} fitView minZoom={0.2} deleteKeyCode={null}
+          nodesConnectable={canWrite} fitView minZoom={0.25} deleteKeyCode={null}
+          connectionLineType={ConnectionLineType.SmoothStep}
+          defaultEdgeOptions={smooth}
         >
-          <Background />
-          <Controls />
+          <Background gap={22} size={1.2} color="#e4e8f1" />
+          <Controls showInteractive={false} />
           <MiniMap pannable zoomable />
         </ReactFlow>
       </div>
@@ -633,6 +750,22 @@ export default function MapPanel({ place, onPlace }) {
           onClose={() => setUnpairAgent(null)}
           onDone={() => { setUnpairAgent(null); load() }}
           onForget={() => { setLocalAgents(localAgents.filter((a) => a !== unpairAgent)); setUnpairAgent(null) }}
+        />
+      ) : null}
+      {linkEdit ? (
+        <PeerLinkModal
+          {...linkEdit} canWrite={canWrite} nameOf={peerLabel}
+          onClose={() => setLinkEdit(null)}
+          onDone={() => { setLinkEdit(null); load() }}
+          onAgents={(link) => { setLinkEdit(null); setPolicyLink(link) }}
+        />
+      ) : null}
+      {policyLink ? (
+        <PolicyDialog
+          link={policyLink} nameOf={peerLabel}
+          title={peerLabel(policyLink.peerA) + ' ' + describeLink(policyLink, peerLabel).arrow + ' ' + peerLabel(policyLink.peerB)}
+          onClose={() => setPolicyLink(null)}
+          onSaved={() => { setPolicyLink(null); load() }}
         />
       ) : null}
       {bind ? (

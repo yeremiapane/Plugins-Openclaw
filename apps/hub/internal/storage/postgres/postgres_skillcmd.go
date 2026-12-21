@@ -17,6 +17,17 @@ func (s *Store) CreateSkillCommand(ctx context.Context, c domain.SkillCommand) e
 	return mapErr(err)
 }
 
+func (s *Store) ExpireSkillCommands(ctx context.Context, now time.Time) (int, error) {
+	tag, err := s.q.Exec(ctx,
+		`UPDATE skill_commands SET status='expired', content='', updated_at=$2
+		  WHERE status IN ('pending','claimed') AND created_at < $1`,
+		now.Add(-domain.SkillCommandTTL), now)
+	if err != nil {
+		return 0, mapErr(err)
+	}
+	return int(tag.RowsAffected()), nil
+}
+
 func (s *Store) ClaimSkillCommands(ctx context.Context, owner, peer, runtime string, now time.Time) ([]domain.SkillCommand, error) {
 	if _, err := s.q.Exec(ctx,
 		`UPDATE skill_commands SET content='' WHERE op IN ('get','inspect','config-get','config-models','config-raw-get','secret-key','model-login','ext-get','ext-act') AND content <> '' AND updated_at < $1`,

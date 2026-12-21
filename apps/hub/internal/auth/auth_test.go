@@ -60,7 +60,9 @@ func TestAllOwnerScopesGrantsEveryKnownScope(t *testing.T) {
 		ScopeConversationInit, ScopeConversationAsk, ScopeClarificationAnswer,
 		ScopePairingApprove, ScopePairingReject, ScopePairingRead,
 		ScopeAttachmentUpload, ScopeAttachmentRead,
-		ScopeMessageRead, ScopePeerDescribe, ScopeConversationSubscribe, ScopeBindingRead, ScopeBindingWrite, ScopeAgentRead, ScopeAgentWrite,
+		ScopeMessageRead, ScopePeerDescribe, ScopeConversationSubscribe, ScopeBindingRead, ScopeBindingWrite,
+		ScopeLinkRead, ScopeLinkWrite, ScopeGovernanceRead, ScopeGovernanceWrite, ScopeHealthRead, ScopeHealthWrite,
+		ScopeAgentRead, ScopeAgentWrite,
 		ScopeSkillRead, ScopeSkillWrite, ScopeSkillExec,
 		ScopeInviteRead, ScopeConversationRead, ScopeDeliveryRead, ScopeAuditRead, ScopeConfigRead,
 	}
@@ -218,6 +220,26 @@ func TestLiveGuardNilReceiverFailsClosed(t *testing.T) {
 	var g *LiveGuard
 	if g.VerifyLiveGuard(context.Background(), "own_1", "token", enrollment.GuardBinding{Action: "a", PairingID: "p"}) {
 		t.Fatalf("nil *LiveGuard must fail closed")
+	}
+}
+
+func TestLiveGuardRaisingTheTTLDoesNotReviveASpentProof(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("GenerateKey: %v", err)
+	}
+	signer := enrollment.NewEd25519Signer(priv)
+	clock := domain.NewManualClock(time.Now())
+	g := NewLiveGuard(fakeKeyring{pub: pub, ok: true}, enrollment.Ed25519Verifier{}, clock, 2*time.Minute)
+	binding := enrollment.GuardBinding{Action: "peer.revoke", PairingID: "peer_1"}
+	token := mintGuardToken(t, signer, binding.Action, binding.PairingID, clock.Now(), testNonce(t))
+	if !g.VerifyLiveGuard(context.Background(), "own_1", token, binding) {
+		t.Fatal("fresh proof")
+	}
+	clock.Advance(3 * time.Minute)
+	g.SetTTL(10 * time.Minute)
+	if g.VerifyLiveGuard(context.Background(), "own_1", token, binding) {
+		t.Fatal("a spent proof must stay spent after the freshness window grows")
 	}
 }
 

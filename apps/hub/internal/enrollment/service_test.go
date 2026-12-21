@@ -1024,3 +1024,39 @@ func TestWithOwnerAuthSharesChallengeState(t *testing.T) {
 		t.Fatal("challenge issued before the revoke still verifies")
 	}
 }
+
+type recCleaner struct{ keys []string }
+
+func (r *recCleaner) Delete(_ context.Context, key string) error {
+	r.keys = append(r.keys, key)
+	return nil
+}
+
+func TestPurgePeerDeletesBlobsAfterTheRows(t *testing.T) {
+	f := newServiceFixture(t, Config{})
+	ctx := context.Background()
+	now := time.Now().UTC()
+	peer, err := f.store.Peers().CreatePeer(ctx, domain.Peer{
+		ID: "peer_blob", OwnerID: testOwnerID, PublicKey: []byte{1}, Status: domain.PeerActive, CreatedAt: now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Attachments().CreateAttachment(ctx, domain.Attachment{
+		ID: "att_blob", OwnerID: testOwnerID, PeerID: peer.ID, BlobKey: "blob-key",
+		Status: domain.AttachmentStored, CreatedAt: now, ExpiresAt: now.Add(time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cleaner := &recCleaner{}
+	f.svc.SetBlobCleaner(cleaner)
+	if err := f.store.Peers().RevokePeer(ctx, peer.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.PurgePeer(ctx, testOwnerID, peer.ID, "done"); err != nil {
+		t.Fatal(err)
+	}
+	if len(cleaner.keys) != 1 || cleaner.keys[0] != "blob-key" {
+		t.Fatalf("deleted blobs %v", cleaner.keys)
+	}
+}

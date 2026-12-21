@@ -17,7 +17,7 @@ func TestBindingsLifecycleAndEnforcement(t *testing.T) {
 
 	// No bindings yet: enforcement is off, any declared agent is allowed.
 	if c := h.do(http.MethodPost, "/v1/conversations", testOwnerToken, initiateRequest{
-		PeerID: "peer_1", Question: "hi", AgentID: "anyone", LiveGuard: h.liveGuardProof("conversation.initiate", "peer_1"),
+		PeerID: "peer_1", Question: "hi", AgentID: "anyone", LiveGuard: h.liveGuardProof("conversation.initiate", TurnResource("peer_1", "hi", "anyone", nil)),
 	}).Code; c != http.StatusCreated {
 		t.Fatalf("open before any binding: %d", c)
 	}
@@ -53,7 +53,7 @@ func TestBindingsLifecycleAndEnforcement(t *testing.T) {
 	// Enforcement: bound agent passes, unbound agent is denied, no agent is unchanged.
 	ask := func(agent string) int {
 		return h.do(http.MethodPost, "/v1/conversations", testOwnerToken, initiateRequest{
-			PeerID: "peer_1", Question: "hi", AgentID: agent, LiveGuard: h.liveGuardProof("conversation.initiate", "peer_1"),
+			PeerID: "peer_1", Question: "hi", AgentID: agent, LiveGuard: h.liveGuardProof("conversation.initiate", TurnResource("peer_1", "hi", agent, nil)),
 		}).Code
 	}
 	if c := ask("mira"); c != http.StatusCreated {

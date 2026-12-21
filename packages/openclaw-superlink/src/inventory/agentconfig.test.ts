@@ -240,6 +240,35 @@ test("raw editor refuses a secret placeholder moved onto another key", async () 
   assert.equal(j.gateway.auth.token, "tok-123");
 });
 
+test("raw editor masks json arrays, yaml lists and toml inline tables", async () => {
+  const d = await dir();
+  const j = join(d, "one.json");
+  await writeFile(j, '{"name":"x","api_keys":["sk-array"],"token":"sk-one"}\n');
+  const shown = (await readRawConfig("openclaw", j)).content!;
+  assert.equal(shown.includes("sk-array"), false);
+  assert.equal(shown.includes("sk-one"), false);
+  assert.equal((await writeRawConfig("openclaw", j, shown.replace('"name": "x"', '"name": "y"'))).ok, true);
+  const back = JSON.parse(await readFile(j, "utf8"));
+  assert.equal(back.name, "y");
+  assert.deepEqual(back.api_keys, ["sk-array"]);
+  assert.equal(back.token, "sk-one");
+
+  const y = join(d, "list.yaml");
+  await writeFile(y, "api_keys:\n  - sk-list\nname: a\n");
+  const yaml = (await readRawConfig("hermes", y)).content!;
+  assert.equal(yaml.includes("sk-list"), false);
+  assert.equal((await writeRawConfig("hermes", y, yaml.replace("name: a", "name: b"))).ok, true);
+  assert.equal(await readFile(y, "utf8"), "api_keys:\n  - sk-list\nname: b\n");
+
+  const t = join(d, "inline.toml");
+  await writeFile(t, 'env = { X_API_KEY = "sk-inline", name = "ok" }\n');
+  const toml = (await readRawConfig("codex", t)).content!;
+  assert.equal(toml.includes("sk-inline"), false);
+  assert.match(toml, /name = "ok"/);
+  assert.equal((await writeRawConfig("codex", t, toml)).ok, true);
+  assert.equal(await readFile(t, "utf8"), 'env = { X_API_KEY = "sk-inline", name = "ok" }\n');
+});
+
 test("raw editor masks a yaml block-scalar secret and writes it back", async () => {
   const y = join(await dir(), "block.yaml");
   await writeFile(y, "model:\n  api_key: |\n    sk-block-secret\n  default: a\n");

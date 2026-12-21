@@ -1,6 +1,7 @@
 package attachment
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sync"
@@ -92,3 +93,17 @@ func (q *AttachmentQuota) Release(peerID string, now time.Time) {
 }
 
 func dayKey(t time.Time) string { return t.UTC().Format("2006-01-02") }
+
+type quotaActorKey struct{}
+
+// WithQuotaActor counts an upload against actor instead of the destination peer.
+func WithQuotaActor(ctx context.Context, actor string) context.Context {
+	return context.WithValue(ctx, quotaActorKey{}, actor)
+}
+
+func quotaActor(ctx context.Context, fallback string) string {
+	if id, ok := ctx.Value(quotaActorKey{}).(string); ok && id != "" {
+		return id
+	}
+	return fallback
+}

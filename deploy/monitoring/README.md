@@ -14,10 +14,10 @@ and does not add Prometheus/Grafana as new compose services. Point your
 secrets, tokens, or request/response bodies are ever included (see
 `apps/hub/internal/metrics` package doc for the exact posture).
 
-**Access control:** by default `/metrics` is unauthenticated, same as
-`/healthz`/`/readyz`. If the Hub is reachable from anywhere outside the
-docker network/loopback (in particular: tunneled publicly via ngrok, as in
-`deploy/compose.yaml`), set `HUB_METRICS_TOKEN` (see `.env.example`) — this is
+**Access control:** with the admin listener on, `/metrics` lives there (mutual TLS; see
+`prometheus-admin.yml`). On the public listener (admin listener off, or `HUB_METRICS_PUBLIC=true`) the Hub
+serves `/metrics` only when `HUB_METRICS_TOKEN` is set, and logs a warning instead when it is not. The public
+listener is the one tunneled via ngrok in `deploy/compose.yaml`, so set the token (see `.env.example`) — this is
 a separate credential from the owner API's bearer token, so a leaked owner
 token alone does not also grant metrics access. When set, every scrape must
 send `Authorization: Bearer <HUB_METRICS_TOKEN>`; see `prometheus.yml` for the

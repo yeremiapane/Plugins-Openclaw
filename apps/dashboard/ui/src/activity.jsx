@@ -5,6 +5,7 @@ import { LoadGate, Modal, Pending, Pill, Skeleton, useDash } from './ui.jsx'
 import { PeerThread } from './conversation.jsx'
 import { ColumnPicker, FactList, ResizableTh, TimeRange, cellText, dayEndRFC3339, dayStartRFC3339, defaultColWidth, readable, useColumnWidths, useNames } from './widgets.jsx'
 import { HelpTip } from './widgets'
+import { EXPORT_LIMIT, auditToCsv, auditToJson } from './governance.js'
 
 const GROUPS = {
   conversations: [['peerId', 'Peer'], ['topicKey', 'Topic'], ['status', 'Status']],
@@ -36,6 +37,7 @@ export function ActivityPanel({ tab, onOpenPeer }) {
   const [from, setFrom] = useState('')
   const [until, setUntil] = useState('')
   const [hidden, setHidden] = useState({})
+  const [exporting, setExporting] = useState(false)
   const layout = useColumnWidths('activity:' + tab)
 
   function paramsOf(nextFilters, nextCursor) {
@@ -131,6 +133,39 @@ export function ActivityPanel({ tab, onOpenPeer }) {
     groups.get(key).push(row)
   })
 
+  // Export pages through the same filters as the list. The Hub masks the rows
+  // when masking is on, so an export never holds more than the screen shows.
+  async function exportAudit(kind) {
+    setExporting(true)
+    try {
+      let all = []
+      let next = ''
+      do {
+        const params = paramsOf(filters, next)
+        params.limit = '200'
+        const body = await client.api('hub/' + spec.path, params)
+        all = all.concat(body[spec.key] || [])
+        next = body.nextCursor || ''
+      } while (next && all.length < EXPORT_LIMIT)
+      const truncated = !!next
+      const text = kind === 'csv' ? auditToCsv(all) : auditToJson(all)
+      const type = kind === 'csv' ? 'text/csv' : 'application/json'
+      const url = URL.createObjectURL(new Blob([text], { type: type + ';charset=utf-8' }))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'audit-' + new Date().toISOString().slice(0, 10) + '.' + kind
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      if (truncated) showError('Exported the newest ' + all.length + ' records. Narrow the filters to export the rest.')
+    } catch (error) {
+      showError(error.message)
+    } finally {
+      setExporting(false)
+    }
+  }
+
   function applyTime(nextFrom, nextUntil) {
     const next = {
       ...filters,
@@ -156,6 +191,12 @@ export function ActivityPanel({ tab, onOpenPeer }) {
               <button type="button" aria-pressed={mode === 'list'} onClick={() => setMode('list')}>List</button>
               <button type="button" aria-pressed={mode === 'group'} onClick={() => setMode('group')}>Grouped</button>
             </div>
+            {tab === 'audit' ? (
+              <span className="seg" role="group" aria-label="Export the filtered records">
+                <button type="button" disabled={exporting} onClick={() => exportAudit('csv')}>{exporting ? 'Exporting…' : 'Export CSV'}</button>
+                <button type="button" disabled={exporting} onClick={() => exportAudit('json')}>Export JSON</button>
+              </span>
+            ) : null}
             <ColumnPicker columns={SUMMARY[tab]} hidden={hidden} onToggle={(key) => setHidden((current) => ({ ...current, [key]: !current[key] }))} />
           </div>
           <div className="filter-row">

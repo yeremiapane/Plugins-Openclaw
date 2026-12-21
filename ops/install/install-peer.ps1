@@ -11,10 +11,11 @@
 #>
 [CmdletBinding()]
 param(
-  [Parameter(Mandatory)][string]$Token,
+  [string]$Token = '',
   [Parameter(Mandatory)][string]$Hub,
   [Parameter(Mandatory)][string]$A2aUrl,
   [string]$Package = '',
+  [string]$Sha256 = '',
   [string]$Repo = 'yeremiapane/Plugins-Openclaw',
   [switch]$NoService
 )
@@ -23,6 +24,8 @@ function Fail($m) { Write-Error $m; exit 1 }
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Fail 'Node.js >= 22 belum terpasang (winget install OpenJS.NodeJS.LTS).' }
 if ([int](node -p "process.versions.node.split('.')[0]") -lt 22) { Fail 'Node.js >= 22 diperlukan.' }
 if (-not $env:SUPERLINK_A2A_BEARER) { Fail 'Set $env:SUPERLINK_A2A_BEARER (bearer A2A agent lokal) sebelum menjalankan.' }
+if (-not $Token) { $Token = $env:SUPERLINK_JOIN_TOKEN }
+if (-not $Token) { Fail 'Set $env:SUPERLINK_JOIN_TOKEN atau -Token.' }
 
 $tmp = $null
 if (-not $Package) {
@@ -32,14 +35,16 @@ if (-not $Package) {
   $tmp = Join-Path ([IO.Path]::GetTempPath()) $asset.name
   Invoke-WebRequest $asset.browser_download_url -OutFile $tmp
   $sums = ($rel.assets | Where-Object name -eq 'SHA256SUMS' | Select-Object -First 1)
-  if ($sums) {
-    $line = ((Invoke-WebRequest $sums.browser_download_url -UseBasicParsing).Content -split "`n" | Where-Object { $_ -match [regex]::Escape($asset.name) } | Select-Object -First 1)
-    if ($line -and $line.Trim().Split(' ')[0] -ne (Get-FileHash $tmp -Algorithm SHA256).Hash.ToLower()) { Fail 'Checksum paket tidak cocok; dibatalkan.' }
-  }
+  if (-not $sums) { Fail 'Rilis tidak memuat SHA256SUMS; dibatalkan.' }
+  $line = ((Invoke-WebRequest $sums.browser_download_url -UseBasicParsing).Content -split "`n" | Where-Object { $_ -match [regex]::Escape($asset.name) } | Select-Object -First 1)
+  if (-not $line -or $line.Trim().Split(' ')[0] -ne (Get-FileHash $tmp -Algorithm SHA256).Hash.ToLower()) { Fail 'Checksum paket tidak cocok; dibatalkan.' }
   $Package = $tmp
 } elseif ($Package -match '^https://') {
+  if ($Sha256 -notmatch '^[0-9a-fA-F]{64}$') { Fail 'URL paket wajib -Sha256 (64 hex).' }
   $tmp = Join-Path ([IO.Path]::GetTempPath()) 'openclaw-superlink.tgz'
-  Invoke-WebRequest $Package -OutFile $tmp; $Package = $tmp
+  Invoke-WebRequest $Package -OutFile $tmp
+  if ((Get-FileHash $tmp -Algorithm SHA256).Hash.ToLower() -ne $Sha256.ToLower()) { Fail 'Checksum paket tidak cocok; dibatalkan.' }
+  $Package = $tmp
 }
 
 npm install -g --omit=dev $Package
@@ -49,7 +54,10 @@ if (-not (Test-Path $bin)) { $bin = 'superlink-peer' }
 
 $env:SUPERLINK_A2A_URL = $A2aUrl
 $env:SUPERLINK_NO_AUTORUN = '1'
-& $bin join --token $Token --hub $Hub
+$env:SUPERLINK_JOIN_TOKEN = $Token
+$env:SUPERLINK_JOIN_HUB = $Hub
+& $bin join
+Remove-Item Env:SUPERLINK_JOIN_TOKEN, Env:SUPERLINK_JOIN_HUB -ErrorAction SilentlyContinue
 if ($LASTEXITCODE) { Fail 'join gagal (token undangan salah/kedaluwarsa, atau Hub tidak terjangkau).' }
 if (-not $NoService) {
   & $bin service install --start

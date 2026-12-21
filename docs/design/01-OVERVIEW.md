@@ -1,6 +1,8 @@
 # 01 — Overview OpenClaw SuperLink
 
-**Status:** Draft arsitektur | **Scope:** Multiple independent OpenClaw peers, owner-initiated read-only Q&A
+**Status (desain asli):** Draft arsitektur | **Scope:** Multiple independent OpenClaw peers, owner-initiated read-only Q&A
+
+> **Status implementasi (diperbarui 2026-12-16):** dokumen ini adalah **desain asli** dan dipertahankan sebagai catatan keputusan. Sistemnya sudah dibangun (Hub Go, dashboard, konsol peer, plugin TypeScript, migrasi 0001–0025). Untuk keadaan terkini baca [installation](../installation.md), [configuration](../configuration.md), [architecture](../architecture.md), [upgrading](../upgrading.md) dan [CHANGELOG](../../CHANGELOG.md). Perbedaan dari desain: **Redis dan adapter Python pengetahuan tidak dibangun** (state seluruhnya di PostgreSQL); dashboard admin (BFF Go + UI) dan konsol lokal peer ditambahkan.
 
 ## 1. Latar belakang
 

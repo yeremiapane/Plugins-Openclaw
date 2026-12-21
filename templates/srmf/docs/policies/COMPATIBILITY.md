@@ -1,7 +1,7 @@
-# Matriks Kompatibilitas
+# Compatibility Matrix
 
-Bedakan yang **diuji** dari yang **diharapkan**.
+Distinguish what has been **tested** from what is **expected**.
 
-| Versi produk | Komponen/platform | Status |
+| Product version | Component/platform | Status |
 |---|---|---|
-| 0.1.0 | {{PLATFORM}} | diuji / diharapkan / tidak didukung |
+| 0.1.0 | {{PLATFORM}} | tested / expected / unsupported |

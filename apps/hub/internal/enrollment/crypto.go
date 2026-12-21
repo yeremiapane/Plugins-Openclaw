@@ -3,6 +3,7 @@ package enrollment
 import (
 	"crypto/ed25519"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base32"
 	"encoding/hex"
 	"sort"
@@ -40,7 +41,64 @@ func (Ed25519Verifier) Verify(publicKey, message, signature []byte) bool {
 	if len(publicKey) != ed25519.PublicKeySize || len(signature) != ed25519.SignatureSize {
 		return false
 	}
+	if smallOrderKey(publicKey) || nonCanonicalKey(publicKey) {
+		return false
+	}
 	return ed25519.Verify(ed25519.PublicKey(publicKey), message, signature)
+}
+
+// smallOrderKeys are the canonical encodings of the edwards25519 torsion
+// subgroup. The identity encoding verifies a forged signature for every
+// message, which is how a revoked peer's all-zero key was usable.
+var smallOrderKeys = [][]byte{
+	decodeKey("0000000000000000000000000000000000000000000000000000000000000000"),
+	decodeKey("0000000000000000000000000000000000000000000000000000000000000080"),
+	decodeKey("0100000000000000000000000000000000000000000000000000000000000000"),
+	decodeKey("26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05"),
+	decodeKey("26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85"),
+	decodeKey("c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a"),
+	decodeKey("c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa"),
+	decodeKey("ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"),
+	// x = 0 with the sign bit set ("negative zero"). Go's decoder accepts these.
+	decodeKey("0100000000000000000000000000000000000000000000000000000000000080"),
+	decodeKey("ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"),
+}
+
+// edwardsP is the field prime 2^255-19, little-endian.
+var edwardsP = decodeKey("edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f")
+
+// nonCanonicalKey reports whether the y coordinate (the low 255 bits) is at or
+// above the field prime. Go's ed25519.Verify reduces such values, so y = p and
+// y = p+1 decode to the identity and to the point (0, 1) and would bypass an
+// exact-match deny list. A real key never has this form.
+func nonCanonicalKey(publicKey []byte) bool {
+	for i := ed25519.PublicKeySize - 1; i >= 0; i-- {
+		b := publicKey[i]
+		if i == ed25519.PublicKeySize-1 {
+			b &= 0x7f // drop the sign bit
+		}
+		if b != edwardsP[i] {
+			return b > edwardsP[i]
+		}
+	}
+	return true // equal to p
+}
+
+func decodeKey(s string) []byte {
+	b, err := hex.DecodeString(s)
+	if err != nil || len(b) != ed25519.PublicKeySize {
+		panic("enrollment: bad small-order key constant")
+	}
+	return b
+}
+
+func smallOrderKey(publicKey []byte) bool {
+	for _, k := range smallOrderKeys {
+		if subtle.ConstantTimeCompare(publicKey, k) == 1 {
+			return true
+		}
+	}
+	return false
 }
 
 // Ed25519Signer is a stdlib-backed Signer wrapping a private key. It is used by

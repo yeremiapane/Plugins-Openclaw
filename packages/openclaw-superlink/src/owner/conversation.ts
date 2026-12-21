@@ -10,6 +10,18 @@ import type {
 import type { LiveGuardSigner } from "./guard.js";
 import { MAX_INLINE_ATTACHMENT_BYTES, type AttachmentRef } from "../protocol/attachment.js";
 
+export function contentResource(...parts: string[]): string {
+  return createHash("sha256").update(parts.join("\n")).digest("hex");
+}
+
+function refsBind(refs: AttachmentRef[] | undefined): string {
+  return (refs ?? []).map((ref) => `${ref.id ?? ""}:${ref.sha256}`).join(",");
+}
+
+export function turnResource(target: string, question: string, agentId: string | undefined, refs: AttachmentRef[] | undefined): string {
+  return contentResource(target, question, refsBind(refs), agentId ?? "");
+}
+
 export interface OwnerConversationsDeps {
   client: HubClient;
   guard: LiveGuardSigner;
@@ -52,8 +64,8 @@ export class OwnerConversations {
   }
 
   async initiate(params: InitiateParams): Promise<OpenConversationResponse> {
-    const lg = this.#guard.mint("conversation.initiate", params.peerId);
     const attachments = await resolveAttachments(this.#client, this.#guard, params.attachments, undefined);
+    const lg = this.#guard.mint("conversation.initiate", turnResource(params.peerId, params.question, params.agentId, attachments));
     return this.#client.openConversation({
       peerId: params.peerId,
       question: params.question,
@@ -64,8 +76,8 @@ export class OwnerConversations {
   }
 
   async followUp(params: FollowUpParams): Promise<AskFollowUpResponse> {
-    const lg = this.#guard.mint("conversation.ask", params.conversationId);
     const attachments = await resolveAttachments(this.#client, this.#guard, params.attachments, params.conversationId);
+    const lg = this.#guard.mint("conversation.ask", turnResource(params.conversationId, params.question, params.agentId, attachments));
     return this.#client.askFollowUp(params.conversationId, {
       question: params.question,
       ...(attachments !== undefined ? { attachments } : {}),
@@ -75,7 +87,10 @@ export class OwnerConversations {
   }
 
   answerClarification(params: AnswerClarificationParams): Promise<AnswerClarificationResponse> {
-    const lg = this.#guard.mint("clarification.answer", params.clarificationMessageId);
+    const lg = this.#guard.mint(
+      "clarification.answer",
+      contentResource(params.clarificationMessageId, params.conversationId, params.requestId, params.answer),
+    );
     return this.#client.answerClarification(params.clarificationMessageId, {
       conversationId: params.conversationId,
       requestId: params.requestId,
@@ -111,7 +126,7 @@ export async function resolveAttachments(
         "resolveAttachments: attachment exceeds the inline size limit and no conversation exists yet to upload it against — open the conversation first, then attach it via a follow-up",
       );
     }
-    const lg = guard.mint("attachment.upload", conversationId);
+    const lg = guard.mint("attachment.upload", contentResource(conversationId, sha256, attachment.name ?? "", attachment.mimeType));
     const uploaded = await client.uploadAttachment({
       bytes: attachment.bytes,
       mimeType: attachment.mimeType,

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -92,6 +92,7 @@ test("hermes channel rows read the live env flag and never the token value", () 
 test("an MCP address must be https and must not carry a credential", async () => {
   assert.equal(mcpUrlAllowed("https://mcp.apify.com/"), true);
   assert.equal(mcpUrlAllowed("http://mcp.apify.com/"), false);
+  for (const u of ["https://127.0.0.1/mcp", "https://10.0.0.5/mcp", "https://localhost/mcp", "https://169.254.169.254/", "https://mcp.corp.internal/", "https://[::1]/mcp"]) assert.equal(mcpUrlAllowed(u), false, u);
   assert.equal(mcpUrlAllowed("https://user:token@mcp.apify.com/mcp"), false);
   assert.equal(mcpUrlAllowed("https://mcp.apify.com/mcp?api_key=sk-live"), false);
   assert.equal(mcpUrlAllowed("https://mcp.apify.com/mcp?token=abc"), false);
@@ -177,6 +178,24 @@ test("waiting pairing requests carry what approve needs and expired ones are dro
   const o = openclawPending({ channel: "telegram", requests: [{ id: "9", code: "ABCD1234", createdAt: "2026-12-14T01:00:00Z", meta: { senderId: "555", username: "budi", accountId: "work" } }, { id: "x", code: "bad code!" }] });
   assert.deepEqual(o.accounts, [{ id: "555", name: "budi", state: "waiting", ref: "ABCD1234", account: "work", since: "2026-12-14T01:00:00Z" }]);
   assert.deepEqual(openclawPending(undefined).accounts, []);
+});
+
+test("a list can ask for only the profiles, so no CLI is started, and the answer is kept for a while", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "ext-scope-"));
+  const f = join(dir, "config.yaml");
+  await writeFile(f, "model:\n  default: m1\n");
+  await mkdir(join(dir, "profiles", "work"), { recursive: true });
+  const ask = async (o: object) => extGet("hermes", f, JSON.stringify({ action: "list", ...o }));
+  const r = await ask({ scope: "targets" });
+  assert.equal(r.ok, true);
+  const body = JSON.parse(r.content ?? "{}") as { items: unknown[]; targets: Array<{ id: string }>; channels: unknown[] };
+  assert.deepEqual(body.targets.map((t) => t.id), ["default", "work"]);
+  assert.deepEqual(body.items, []);
+  assert.deepEqual(body.channels, []);
+  // A profile added now is not seen by the next plain ask (kept), but is by a reload (fresh).
+  await mkdir(join(dir, "profiles", "extra"), { recursive: true });
+  assert.equal((JSON.parse((await ask({ scope: "targets" })).content ?? "{}") as { targets: unknown[] }).targets.length, 2);
+  assert.equal((JSON.parse((await ask({ scope: "targets", fresh: true })).content ?? "{}") as { targets: unknown[] }).targets.length, 3);
 });
 
 test("people and groups that can be removed are listed for Hermes and OpenClaw", async () => {

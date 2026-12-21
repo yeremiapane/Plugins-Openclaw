@@ -1,6 +1,6 @@
 // Confines preverified attachments to isolated, quota-bound workspace paths.
 
-import { mkdirSync, existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, existsSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 
@@ -21,6 +21,10 @@ export class WorkspaceAttachmentSinkError extends Error {
 }
 
 export const DEFAULT_MAX_TOTAL_BYTES_PER_CONVERSATION = 10 * 26_214_400;
+/** Across every conversation. Two full conversations, not an unbounded pile. */
+export const DEFAULT_MAX_TOTAL_BYTES = 2 * DEFAULT_MAX_TOTAL_BYTES_PER_CONVERSATION;
+/** Matches the Hub attachment lifetime. Older conversation folders are removed on the next write. */
+export const DEFAULT_MAX_AGE_MS = 72 * 60 * 60 * 1000;
 
 // Envelope validation does not make conversationId path-safe.
 const CONVERSATION_ID_RE = /^[A-Za-z0-9_-]{1,200}$/;
@@ -91,16 +95,22 @@ function currentTotalBytes(dir: string): number {
 export interface WorkspaceAttachmentSinkOptions {
   workspaceRoot: string;
   maxTotalBytesPerConversation?: number;
+  maxTotalBytes?: number;
+  maxAgeMs?: number;
 }
 
 export class WorkspaceAttachmentSink implements AttachmentSink {
   private readonly workspaceRoot: string;
   private readonly maxTotalBytesPerConversation: number;
+  private readonly maxTotalBytes: number;
+  private readonly maxAgeMs: number;
 
   constructor(opts: WorkspaceAttachmentSinkOptions) {
     if (!opts.workspaceRoot) throw new Error("WorkspaceAttachmentSink: workspaceRoot is required");
     this.workspaceRoot = opts.workspaceRoot;
     this.maxTotalBytesPerConversation = opts.maxTotalBytesPerConversation ?? DEFAULT_MAX_TOTAL_BYTES_PER_CONVERSATION;
+    this.maxTotalBytes = opts.maxTotalBytes ?? DEFAULT_MAX_TOTAL_BYTES;
+    this.maxAgeMs = opts.maxAgeMs ?? DEFAULT_MAX_AGE_MS;
   }
 
   async write(
@@ -111,6 +121,13 @@ export class WorkspaceAttachmentSink implements AttachmentSink {
   ): Promise<{ path: string }> {
     if (!CONVERSATION_ID_RE.test(conversationId)) {
       throw new WorkspaceAttachmentSinkError(`refusing to write attachment: unsafe conversationId`);
+    }
+
+    const kept = this.sweepOld();
+    if (kept + bytes.length > this.maxTotalBytes) {
+      throw new WorkspaceAttachmentSinkError(
+        `attachment rejected: writing ${bytes.length} byte(s) would exceed the ${this.maxTotalBytes} byte cap for saved files`,
+      );
     }
 
     const conversationDir = join(this.workspaceRoot, "attachments", conversationId);
@@ -129,5 +146,31 @@ export class WorkspaceAttachmentSink implements AttachmentSink {
     const finalPath = join(conversationDir, finalName);
     writeFileSync(finalPath, bytes, { mode: 0o600 });
     return { path: finalPath };
+  }
+
+  /** Drops conversation folders whose newest file is older than maxAgeMs. Returns the bytes still kept. */
+  private sweepOld(): number {
+    const root = join(this.workspaceRoot, "attachments");
+    if (!existsSync(root)) return 0;
+    const cutoff = Date.now() - this.maxAgeMs;
+    let total = 0;
+    for (const conv of readdirSync(root, { withFileTypes: true })) {
+      if (!conv.isDirectory()) continue;
+      const dir = join(root, conv.name);
+      let newest = 0;
+      let bytes = 0;
+      for (const file of readdirSync(dir, { withFileTypes: true })) {
+        if (!file.isFile()) continue;
+        const info = statSync(join(dir, file.name));
+        bytes += info.size;
+        if (info.mtimeMs > newest) newest = info.mtimeMs;
+      }
+      if (newest > 0 && newest < cutoff) {
+        rmSync(dir, { recursive: true, force: true });
+        continue;
+      }
+      total += bytes;
+    }
+    return total;
   }
 }

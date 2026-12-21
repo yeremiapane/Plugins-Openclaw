@@ -138,8 +138,10 @@ test("start on an unpaired host is a non-error idle state: no throw, no connecti
 
 function fakeProgram(name: string): string {
   const dir = mkdtempSync(join(tmpdir(), "sl-bin-"));
-  writeFileSync(join(dir, name), "#!/bin/sh\nexit 0\n");
-  chmodSync(join(dir, name), 0o755);
+  // Windows finds programs through PATHEXT (and has no exec bit); everywhere else the file name is the command.
+  const file = join(dir, process.platform === "win32" ? `${name}.cmd` : name);
+  writeFileSync(file, process.platform === "win32" ? "@echo off\r\nexit /b 0\r\n" : "#!/bin/sh\nexit 0\n");
+  chmodSync(file, 0o755);
   return dir;
 }
 

@@ -1,6 +1,9 @@
 export const TABS = {
   overview: { label: 'Overview', special: 'overview' },
   logs: { label: 'Unified log', special: 'logs' },
+  notifications: { label: 'Notifications', special: 'notifications' },
+  links: { label: 'Links', special: 'links' },
+  governance: { label: 'Governance', special: 'governance' },
   peers: {
     label: 'Peer', path: 'peers', key: 'peers', paged: false, detail: 'peer',
     cols: [['label', 'Label'], ['description', 'Description'], ['displayName', 'Display name'], ['id', 'ID'], ['status', 'Status', 'pill'], ['tags', 'Tag'], ['lastSeenAt', 'Last seen'], ['createdAt', 'Created']],
@@ -24,7 +27,7 @@ export const TABS = {
   audit: {
     label: 'Audit', path: 'audit-events', key: 'events', paged: true,
     cols: [['happenedAt', 'Time'], ['actorId', 'Actor'], ['action', 'Action'], ['targetId', 'Target'], ['decision', 'Decision', 'pill']],
-    filters: [['action', 'action', 'text'], ['since', 'since (RFC3339)', 'text'], ['until', 'until (RFC3339)', 'text']],
+    filters: [['action', 'action', 'text'], ['decision', 'decision', ['', 'allow', 'deny']], ['target', 'target', 'text'], ['actor_id', 'actor', 'text'], ['since', 'since (RFC3339)', 'text'], ['until', 'until (RFC3339)', 'text']],
   },
   map: { label: 'Map', special: 'map' },
   archive: { label: 'Peer archive', special: 'archive' },
@@ -34,7 +37,6 @@ export const TABS = {
     filters: [],
   },
   config: { label: 'Configuration', special: 'config' },
-  users: { label: 'Users', special: 'users', admin: true },
 }
 
 export const POLICY_FIELDS = [

@@ -197,23 +197,39 @@ func TestRunJanitorSweepsReclaimableIPsPeriodically(t *testing.T) {
 	t.Fatalf("RunJanitor did not sweep a reclaimable IP within the polling deadline")
 }
 
-func TestClientIP(t *testing.T) {
-	tests := []struct {
-		name       string
-		remoteAddr string
-		want       string
-	}{
-		{"ipv4 with port", "203.0.113.5:54321", "203.0.113.5"},
-		{"ipv6 with port", "[::1]:443", "::1"},
-		{"no port passes through unchanged", "203.0.113.5", "203.0.113.5"},
-		{"empty passes through unchanged", "", ""},
+func TestServeHTTPSharesAnIPv6PrefixAndSplitsForwardedClients(t *testing.T) {
+	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	l := New(next, Options{MaxPerIP: 4, AcceptQPS: 0.001, AcceptBurst: 1})
+	status := func(remote, forwarded string) int {
+		req := httptest.NewRequest(http.MethodGet, "/v1/peer/connect", nil)
+		req.RemoteAddr = remote
+		if forwarded != "" {
+			req.Header.Set("X-Forwarded-For", forwarded)
+		}
+		rec := httptest.NewRecorder()
+		l.ServeHTTP(rec, req)
+		return rec.Code
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := clientIP(tt.remoteAddr); got != tt.want {
-				t.Fatalf("clientIP(%q) = %q, want %q", tt.remoteAddr, got, tt.want)
-			}
-		})
+	if got := status("[2001:db8:1:2::1]:1", ""); got != http.StatusNoContent {
+		t.Fatalf("first ipv6 = %d", got)
+	}
+	if got := status("[2001:db8:1:2::abcd]:2", ""); got != http.StatusServiceUnavailable {
+		t.Fatalf("same /64 = %d, want 503", got)
+	}
+	if got := status("[2001:db8:1:3::1]:3", ""); got != http.StatusNoContent {
+		t.Fatalf("other /64 = %d", got)
+	}
+	if got := status("172.18.0.2:5000", "203.0.113.10"); got != http.StatusNoContent {
+		t.Fatalf("forwarded client = %d", got)
+	}
+	if got := status("172.18.0.2:5000", "203.0.113.11"); got != http.StatusNoContent {
+		t.Fatalf("other forwarded client = %d", got)
+	}
+	if got := status("192.0.2.20:9", "203.0.113.50"); got != http.StatusNoContent {
+		t.Fatalf("public peer = %d", got)
+	}
+	if got := status("192.0.2.20:9", "203.0.113.51"); got != http.StatusServiceUnavailable {
+		t.Fatalf("public peer with a different forwarded header = %d, want 503", got)
 	}
 }
 

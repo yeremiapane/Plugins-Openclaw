@@ -15,15 +15,15 @@ import { adoptLegacyEnv } from "../shared/env-compat.js";
  * this machine to the Hub. Config comes from the environment so no secret is
  * ever put on a command line:
  *   SUPERLINK_HUB_URL, SUPERLINK_OWNER_BEARER
- * `--watch` repeats every 10 minutes and applies queued skill commands. That
- * needs the existing owner key at SUPERLINK_CONFIG_DIR/owner.key, or
- * ~/.openclaw/superlink-owner/owner.key.
+ * Publishing the inventory and applying skill commands both need the owner
+ * key at SUPERLINK_CONFIG_DIR/owner.key, or ~/.openclaw/superlink-owner/owner.key.
+ * `--watch` repeats the inventory every 10 minutes and applies queued commands.
  */
 function skillWatchClient(url: string, bearer: string): HubClient | undefined {
   const configDir = process.env["SUPERLINK_CONFIG_DIR"] || join(homedir(), ".openclaw", "superlink-owner");
   const keyPath = ownerKeyPath(configDir);
   if (!existsSync(keyPath)) {
-    process.stderr.write(`owner key is required to apply skill commands: ${keyPath}\n`);
+    process.stderr.write(`owner key is required to sign reports to the hub: ${keyPath}\n`);
     return undefined;
   }
   const identity = loadOwnerIdentity(keyPath);
@@ -42,8 +42,7 @@ async function main(): Promise<number> {
     process.stderr.write("set SUPERLINK_HUB_URL and SUPERLINK_OWNER_BEARER\n");
     return 2;
   }
-  const watching = process.argv.includes("--watch");
-  const hub = watching ? skillWatchClient(url, bearer) : new HubClient({ baseUrl: url, bearer });
+  const hub = skillWatchClient(url, bearer);
   if (!hub) return 2;
   const once = async (): Promise<void> => {
     const inv = await collectHostInventory();

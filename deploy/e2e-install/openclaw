@@ -1,0 +1,17 @@
+#!/bin/sh
+# Stand-in for the `openclaw` CLI: accepts `--version` and `config set <key> <value>`.
+# A token set for channels.a2a.peers.superlink.token becomes the bearer the fake agent accepts.
+# Only key names are logged, never values.
+dir="${FAKE_OPENCLAW_DIR:-/tmp/fake-openclaw}"
+mkdir -p "$dir"
+case "$1" in
+  --version) echo "openclaw 0.0.0-e2e"; exit 0 ;;
+  config)
+    if [ "$2" = set ] && [ -n "$3" ]; then
+      echo "$3" >> "$dir/config-keys.log"
+      [ "$3" = channels.a2a.peers.superlink.token ] && printf %s "$4" > "$dir/token"
+      exit 0
+    fi ;;
+esac
+echo "unsupported: $*" >&2
+exit 1

@@ -43,8 +43,10 @@ cp ca.pem hub/ca.pem
 cp ca.pem dashboard/ca.pem
 chmod 755 hub dashboard
 chmod 644 ca.pem hub/ca.pem hub/server.pem dashboard/ca.pem dashboard/client.pem
-# The Hub container runs as a non-root user and must read its server key.
-chmod 644 hub/server.key
+# The Hub entrypoint starts as root, reads this key whatever its mode, and hands the unprivileged
+# process a private copy. So the key stays owner-only here (older images could not do that and
+# needed 0644; if you run one, "chmod 644 hub/server.key" restores the old behaviour).
+chmod 600 hub/server.key
 # The BFF runs as uid 10001: on Linux hand it the client key (see the runbook).
 chmod 600 dashboard/client.key
 echo "Wrote ca.pem ca.key, hub/{ca.pem,server.pem,server.key}, dashboard/{ca.pem,client.pem,client.key} in $(pwd)"

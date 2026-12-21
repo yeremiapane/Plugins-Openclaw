@@ -10,6 +10,7 @@ import {
   installService,
   loadEnvFileFromArgv,
   parseEnvFile,
+  refreshService,
   renderEnvFile,
   serviceName,
   serviceStatus,
@@ -79,6 +80,7 @@ test("systemd unit restarts always and keeps secrets out of the unit", () => {
   const s = buildSpec(ctxFor("linux"));
   const unit = s.unit.toString("utf8");
   assert.match(unit, /Restart=always/);
+  assert.match(unit, /StartLimitIntervalSec=0/);
   assert.match(unit, /ExecStart="\/usr\/bin\/node" "\/opt\/plugin\/dist\/peer\/cli.js" run --env-file ".*service\.env"/);
   assert.match(unit, /WantedBy=default.target/);
   assert.ok(s.unitPath.replace(/\\/g, "/").endsWith(".config/systemd/user/superlink-peer-01m9hfjv8qwcdmy7vp83ben6.service"));
@@ -102,6 +104,10 @@ test("windows task is UTF-16, runs at logon, restarts on failure, and quotes for
   const xml = s.unit.subarray(2).toString("utf16le");
   assert.match(xml, /<LogonTrigger>/);
   assert.match(xml, /<RestartOnFailure>/);
+  // a peer killed with a console exit code (after sleep) is not a "failure": a time trigger repeats, and wake starts it
+  assert.match(xml, /<TimeTrigger>\s*<Repetition><Interval>PT5M<\/Interval><\/Repetition>\s*<StartBoundary>2024/);
+  assert.match(xml, /<EventTrigger>[\s\S]*Power-Troubleshooter[\s\S]*EventID=1/);
+  assert.match(xml, /<MultipleInstancesPolicy>IgnoreNew<\/MultipleInstancesPolicy>/);
   assert.match(xml, /<ExecutionTimeLimit>PT0S<\/ExecutionTimeLimit>/);
   assert.match(xml, /O&apos;&apos;Neil/); // PowerShell '' inside XML-escaped text
   assert.match(xml, /exit \$LASTEXITCODE/);
@@ -187,4 +193,39 @@ test("reconciler follows the Hub switch, is quiet when nothing changes, and resp
   const unavailable: string[] = [];
   await createReconciler({ ctx: () => ctx, env: {}, io: { exec: fakeExec({ "systemctl --user show-environment": { code: 1 } }).exec }, log: () => {}, report: (s) => unavailable.push(s) })(true);
   assert.deepEqual(unavailable, ["unavailable"]);
+});
+
+test("an older install is brought up to date without touching the settings file or the running peer", async () => {
+  for (const platform of ["linux", "darwin", "win32"] as const) {
+    const ctx = ctxFor(platform);
+    const f = fakeExec();
+    await installService(ctx, { SUPERLINK_PEER_HUB_URL: "https://hub", SUPERLINK_A2A_BEARER: "secret-bearer" }, { exec: f.exec });
+    const spec = buildSpec(ctx);
+    const env = readFileSync(join(ctx.configDir, "service.env"), "utf8");
+
+    const same = fakeExec();
+    assert.equal(await refreshService(ctx, { exec: same.exec }), false, `${platform}: unchanged definition is left alone`);
+    assert.equal(same.calls.length, 0);
+
+    writeFileSync(spec.unitPath, "old definition"); // what a previous version wrote
+    const g = fakeExec();
+    assert.equal(await refreshService(ctx, { exec: g.exec }), true);
+    assert.ok(readFileSync(spec.unitPath).equals(spec.unit), `${platform}: definition rewritten`);
+    assert.equal(readFileSync(join(ctx.configDir, "service.env"), "utf8"), env, `${platform}: settings untouched`);
+    assert.ok(!g.calls.some((c) => /\bstart\b|\/Run|bootstrap|bootout|\bstop\b|\/End/.test(c)), `${platform}: the running peer is not restarted: ${g.calls.join(" | ")}`);
+  }
+});
+
+test("the reconciler refreshes a stale definition once and then stays quiet", async () => {
+  const ctx = ctxFor("win32");
+  await installService(ctx, { SUPERLINK_PEER_HUB_URL: "https://hub" }, { exec: fakeExec().exec });
+  writeFileSync(buildSpec(ctx).unitPath, "old definition");
+  const logs: string[] = [];
+  let t = 0;
+  const rec = createReconciler({ ctx: () => ctx, env: {}, io: { exec: fakeExec().exec }, log: (l) => logs.push(l), now: () => t });
+  await rec(true);
+  assert.match(logs.join("\n"), /definition updated/);
+  t += 11 * 60_000;
+  await rec(true);
+  assert.equal(logs.length, 1);
 });

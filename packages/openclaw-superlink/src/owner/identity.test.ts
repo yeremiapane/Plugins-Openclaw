@@ -50,6 +50,19 @@ test("resolveOwnerConfig fails closed with no bearer AND never echoes a bearer v
   );
 });
 
+test("resolveOwnerConfig allows https and loopback http, and refuses other http", () => {
+  const base = { bearer: "b", configDir: "/c", env: {} };
+  assert.equal(resolveOwnerConfig({ ...base, hubBaseUrl: "https://hub.example" }).hubBaseUrl, "https://hub.example");
+  assert.equal(resolveOwnerConfig({ ...base, hubBaseUrl: "http://127.0.0.1:8080" }).hubBaseUrl, "http://127.0.0.1:8080");
+  assert.throws(() => resolveOwnerConfig({ ...base, hubBaseUrl: "http://hub.example" }), /https/);
+  const allowed = resolveOwnerConfig({
+    ...base,
+    hubBaseUrl: "http://hub.example",
+    env: { SUPERLINK_ALLOW_INSECURE_HUB: "1" },
+  });
+  assert.equal(allowed.hubBaseUrl, "http://hub.example");
+});
+
 test("seeded identity is deterministic and exposes only PUBLIC material", () => {
   const a = ownerIdentityFromSeed(new Uint8Array(32).fill(1));
   const b = ownerIdentityFromSeed(new Uint8Array(32).fill(1));

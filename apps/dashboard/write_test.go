@@ -92,14 +92,16 @@ func TestSignedWriteReachesHub(t *testing.T) {
 	cases := []struct {
 		path, body, hubPath, action, resource, field string
 	}{
-		{"/api/hub/invites", `{"label":"tim sales"}`, "/v1/invites", "peer.invite", "", "label"},
+		{"/api/hub/invites", `{"label":"tim sales"}`, "/v1/invites", "peer.invite", contentResource("tim sales"), "label"},
 		{"/api/hub/peers/peer_abc/revoke", `{"reason":"bocor"}`, "/v1/peers/peer_abc/revoke", "peer.revoke", "peer_abc", "reason"},
-		{"/api/hub/peers/peer_abc/description", `{"description":""}`, "/v1/peers/peer_abc/description", "peer.describe", "peer_abc", "description"},
-		{"/api/hub/peers/peer_abc/display-name", `{"displayName":"Kantor"}`, "/v1/peers/peer_abc/display-name", "peer.rename", "peer_abc", "displayName"},
-		{"/api/hub/peers/peer_abc/tags", `{"tags":"a,b"}`, "/v1/peers/peer_abc/tags", "peer.tag", "peer_abc", "tags"},
+		{"/api/hub/peers/peer_abc/description", `{"description":""}`, "/v1/peers/peer_abc/description", "peer.describe", contentResource("peer_abc", ""), "description"},
+		{"/api/hub/peers/peer_abc/display-name", `{"displayName":"Kantor"}`, "/v1/peers/peer_abc/display-name", "peer.rename", contentResource("peer_abc", "Kantor"), "displayName"},
+		{"/api/hub/peers/peer_abc/tags", `{"tags":"a,b"}`, "/v1/peers/peer_abc/tags", "peer.tag", contentResource("peer_abc", "a", "b"), "tags"},
 		{"/api/hub/peers/peer_abc/bindings", `{"agentId":"mira"}`, "/v1/peers/peer_abc/bindings", "binding.set", "peer_abc", "agentId"},
 		{"/api/hub/peers/peer_abc/bindings/remove", `{"agentId":"mira"}`, "/v1/peers/peer_abc/bindings/remove", "binding.remove", "peer_abc", "agentId"},
 		{"/api/hub/pairings/pair_9/reject", `{"reason":"salah"}`, "/v1/pairings/pair_9/reject", "pairing.reject", "pair_9", "reason"},
+		{"/api/hub/health/hlt_0123456789abcdef01234567/ack", `{"reason":"seen"}`, "/v1/health/hlt_0123456789abcdef01234567/ack", "health.ack", "hlt_0123456789abcdef01234567", "reason"},
+		{"/api/hub/links/lnk_0123456789abcdef01234567/remove", `{"reason":"done"}`, "/v1/links/lnk_0123456789abcdef01234567/remove", "link.remove", "lnk_0123456789abcdef01234567", "reason"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.action, func(t *testing.T) {
@@ -326,5 +328,126 @@ func TestAutostartIsSentAsBool(t *testing.T) {
 		if w := post(s, "/api/hub/peers/p1/autostart", bad, csrf, ck, true); w.Code != 400 || len(*calls) != n {
 			t.Fatalf("%s = %d, hub calls %d", bad, w.Code, len(*calls))
 		}
+	}
+}
+
+func TestLinkSetIsSignedPerPairAndValidated(t *testing.T) {
+	hub, calls := writeHub(t, 200, `{"id":"lnk_x"}`)
+	s, pub := writeServer(t, hub.URL)
+	ck, csrf := login(t, s)
+
+	// Both orders of the same pair bind to the same canonical resource.
+	for _, body := range []string{
+		`{"peerA":"peer_b","peerB":"peer_a","direction":"a_to_b"}`,
+		`{"peerA":"peer_a","peerB":"peer_b","direction":"both"}`,
+	} {
+		if w := post(s, "/api/hub/links", body, csrf, ck, true); w.Code != 200 {
+			t.Fatalf("%s: %d %s", body, w.Code, w.Body)
+		}
+	}
+	if len(*calls) != 2 {
+		t.Fatalf("hub calls = %d", len(*calls))
+	}
+	for _, c := range *calls {
+		if c.path != "/v1/links" || c.auth != "Bearer "+testToken {
+			t.Fatalf("bad upstream request: %+v", c)
+		}
+		var p guardProof
+		if err := json.Unmarshal(c.body["liveGuard"], &p); err != nil {
+			t.Fatal(err)
+		}
+		nonce, _ := base64.RawURLEncoding.DecodeString(p.Nonce)
+		sig, _ := base64.RawURLEncoding.DecodeString(p.Signature)
+		if !ed25519.Verify(pub, guardMessage("link.set", "peer_a:peer_b", nonce, p.IssuedAt), sig) {
+			t.Fatal("proof must bind to link.set and the canonical pair")
+		}
+		if ed25519.Verify(pub, guardMessage("link.set", "peer_a:peer_c", nonce, p.IssuedAt), sig) {
+			t.Fatal("proof verifies for a different pair")
+		}
+	}
+
+	before := len(*calls)
+	for name, body := range map[string]string{
+		"same peer":     `{"peerA":"peer_a","peerB":"peer_a","direction":"both"}`,
+		"bad direction": `{"peerA":"peer_a","peerB":"peer_b","direction":"sideways"}`,
+		"bad id":        `{"peerA":"peer a","peerB":"peer_b","direction":"both"}`,
+		"unknown field": `{"peerA":"peer_a","peerB":"peer_b","direction":"both","x":1}`,
+	} {
+		if w := post(s, "/api/hub/links", body, csrf, ck, true); w.Code != 400 {
+			t.Errorf("%s: want 400, got %d", name, w.Code)
+		}
+	}
+	if w := post(s, "/api/hub/links", `{"peerA":"peer_a","peerB":"peer_b","direction":"both"}`, csrf, ck, false); w.Code != 403 {
+		t.Errorf("without Origin: %d", w.Code)
+	}
+	if len(*calls) != before {
+		t.Fatalf("a refused request reached the hub (%d calls)", len(*calls)-before)
+	}
+}
+
+func TestLinkPolicyAndGovernanceAreSigned(t *testing.T) {
+	hub, calls := writeHub(t, 200, `{"ok":true}`)
+	s, pub := writeServer(t, hub.URL)
+	ck, csrf := login(t, s)
+
+	verify := func(c hubCall, action, resource string) {
+		t.Helper()
+		var p guardProof
+		if err := json.Unmarshal(c.body["liveGuard"], &p); err != nil {
+			t.Fatal(err)
+		}
+		nonce, _ := base64.RawURLEncoding.DecodeString(p.Nonce)
+		sig, _ := base64.RawURLEncoding.DecodeString(p.Signature)
+		if !ed25519.Verify(pub, guardMessage(action, resource, nonce, p.IssuedAt), sig) {
+			t.Fatalf("proof must bind to %s on %s", action, resource)
+		}
+		if ed25519.Verify(pub, guardMessage(action, resource+"x", nonce, p.IssuedAt), sig) {
+			t.Fatalf("proof for %s verifies for another resource", action)
+		}
+	}
+
+	body := `{"policy":{"maxQuestionBytes":2000,"maxMessagesPerHour":10,"maxAttachmentBytes":0,"allowedMimeTypes":["text/*"],"activeHours":{"start":"08:00","end":"18:00","timezone":"Asia/Jakarta","days":[1,2,3]},"agentRules":[{"peer":"peer_1","from":"main","to":"reader"}]}}`
+	if w := post(s, "/api/hub/links/lnk_abc/policy", body, csrf, ck, true); w.Code != 200 {
+		t.Fatalf("policy: %d %s", w.Code, w.Body)
+	}
+	gov := `{"approvedSkills":["weather"],"approvedModels":[],"auditRetentionDays":90,"messageRetentionDays":0,"maskExports":true}`
+	if w := post(s, "/api/hub/governance", gov, csrf, ck, true); w.Code != 200 {
+		t.Fatalf("governance: %d %s", w.Code, w.Body)
+	}
+	if len(*calls) != 2 {
+		t.Fatalf("hub calls = %d", len(*calls))
+	}
+	if (*calls)[0].path != "/v1/links/lnk_abc/policy" || (*calls)[1].path != "/v1/governance" {
+		t.Fatalf("paths: %s %s", (*calls)[0].path, (*calls)[1].path)
+	}
+	verify((*calls)[0], "link.policy", linkPolicyResource("lnk_abc", linkPolicyBody{
+		MaxQuestionBytes: 2000, MaxMessagesPerHour: 10, AllowedMimeTypes: []string{"text/*"},
+		ActiveHours: &activeHoursBody{Start: "08:00", End: "18:00", Timezone: "Asia/Jakarta", Days: []int{1, 2, 3}},
+		AgentRules:  []agentRuleBody{{Peer: "peer_1", From: "main", To: "reader"}},
+	}))
+	if !strings.Contains(string((*calls)[0].body["policy"]), `"agentRules":[{"peer":"peer_1","from":"main","to":"reader"}]`) {
+		t.Fatalf("the agent pairs must reach the hub: %s", (*calls)[0].body["policy"])
+	}
+	verify((*calls)[1], "governance.set", governanceResource(governanceRequest{
+		ApprovedSkills: []string{"weather"}, ApprovedModels: []string{}, AuditRetentionDays: 90, MaskExports: true,
+	}))
+
+	before := len(*calls)
+	for name, c := range map[string][2]string{
+		"unknown field policy": {"/api/hub/links/lnk_abc/policy", `{"policy":{"x":1}}`},
+		"bad link id":          {"/api/hub/links/lnk%20abc/policy", `{"policy":{}}`},
+		"unknown rule field":   {"/api/hub/links/lnk_abc/policy", `{"policy":{"agentRules":[{"peer":"a","from":"b","to":"c","x":1}]}}`},
+		"unknown field gov":    {"/api/hub/governance", `{"approvedSkills":[],"extra":true}`},
+		"newline in name":      {"/api/hub/governance", `{"approvedSkills":["a\nb"]}`},
+	} {
+		if w := post(s, c[0], c[1], csrf, ck, true); w.Code != 400 {
+			t.Errorf("%s: want 400, got %d", name, w.Code)
+		}
+	}
+	if w := post(s, "/api/hub/governance", gov, csrf, ck, false); w.Code != 403 {
+		t.Errorf("without Origin: %d", w.Code)
+	}
+	if len(*calls) != before {
+		t.Fatalf("a refused request reached the hub (%d calls)", len(*calls)-before)
 	}
 }
