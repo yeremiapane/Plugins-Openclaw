@@ -11,6 +11,14 @@ is the [`VERSION`](VERSION) file; `scripts/check-version.sh` makes sure every ot
 
 ## [Unreleased]
 
+## [1.28.1] - 2026-12-21
+
+### Fixed
+- The release workflow could not check that a tag is on `main`: `git fetch` got a Bearer header, which GitHub refuses
+  over https. It now sends Basic authentication (`x-access-token`), so the v1.28.0 tag produced no release; this version is
+  the first one built from the fixed workflow.
+- The link check failed in CI because `docs/framework/SRMF.md` pointed to a notes file that was removed. The link is gone.
+
 ## [1.28.0] - 2026-12-21
 
 This version includes security tightening (see the policy note in RELEASE_POLICY, section "Security tightening").
@@ -221,6 +229,7 @@ This version includes security tightening (see the policy note in RELEASE_POLICY
 - Hardened the dashboard and skill commands (dangerous commands for admins only; the install source must be
   `https://` or `npm:`).
 
-[Unreleased]: https://github.com/yeremiapane/Plugins-Openclaw/compare/v1.28.0...HEAD
+[Unreleased]: https://github.com/yeremiapane/Plugins-Openclaw/compare/v1.28.1...HEAD
+[1.28.1]: https://github.com/yeremiapane/Plugins-Openclaw/compare/v1.28.0...v1.28.1
 [1.28.0]: https://github.com/yeremiapane/Plugins-Openclaw/compare/v1.27.0...v1.28.0
 [1.27.0]: https://github.com/yeremiapane/Plugins-Openclaw/releases/tag/v1.27.0

@@ -1,7 +1,7 @@
 {
   "id": "openclaw-superlink",
   "name": "OpenClaw SuperLink",
-  "version": "1.28.0",
+  "version": "1.28.1",
   "description": "SuperLink: owner-mediated, cryptographically-paired peer messaging over the SuperLink Hub.",
   "configSchema": {
     "type": "object",

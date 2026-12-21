@@ -18,11 +18,12 @@ jobs:
           fetch-depth: 0
       - name: Tag commit is on main
         env:
-          GIT_CONFIG_COUNT: "1"
-          GIT_CONFIG_KEY_0: http.extraheader
-          GIT_CONFIG_VALUE_0: "AUTHORIZATION: bearer ${{ github.token }}"
+          GH_TOKEN: ${{ github.token }}
         run: |
-          git fetch --no-tags origin main
+          # git over https wants Basic auth (x-access-token:<token>), not a Bearer header.
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          git -c "http.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags origin main
           git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD
       - name: Version consistency
         run: bash scripts/check-version.sh "$GITHUB_REF_NAME"

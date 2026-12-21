@@ -34,6 +34,6 @@ Only what has been **tested** is listed as supported. Everything else is clearly
 | Hub | Compatible peers | Latest DB migration |
 |---|---|---|
 | 1.27.0 | 1.27.x | 0025 |
-| 1.28.0 | 1.27.x and 1.28.x (expected; verify before release) | 0030 |
+| 1.28.x | 1.27.x and 1.28.x (expected; verify before release) | 0030 |
 
 Rule: a new Hub serves peers within the same MAJOR ([API_VERSIONING](API_VERSIONING.md)).

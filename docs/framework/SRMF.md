@@ -1,7 +1,7 @@
 # SRMF: Software Release & Maintenance Framework
 
 A lightweight framework for managing the software release lifecycle consistently. This document is a
-structured summary; the original discussion notes are in [sumber-asli.txt](sumber-asli.txt) (Indonesian). A ready-to-use template is in
+structured summary. A ready-to-use template is in
 [`templates/srmf/`](../../templates/srmf/README.md).
 
 ## Standards used
