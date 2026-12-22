@@ -23,7 +23,8 @@ Registered by the plugin through `registerCli`. Same as `superlink-peer` below.
 
 | Command | Purpose |
 |---|---|
-| `join <CODE>` | as above. The old form `join --token <T> --hub <URL>` is still supported (deprecated) |
+| `join <CODE>` | as above. Afterwards it finds the local agent (OpenClaw :18789, Hermes :9900), registers/takes its A2A token and saves URL + token in `agent.env` (0600). The old form `join --token <T> --hub <URL>` is still supported (deprecated) |
+| `link [--a2a-url <url>]` | link a peer that is already paired to its local agent (same as the last step of `join`) |
 | `status` | status |
 | `leave` | delete the local identity |
 | `run [--a2a-url <url>] [--heartbeat-ms N] [--backoff-base-ms N] [--backoff-max-ms N] [--a2a-timeout-ms N]` | run the peer in the foreground (WSS connection to the Hub). The A2A bearer comes only from `SUPERLINK_A2A_BEARER` |

@@ -177,6 +177,68 @@ test("join <KODE> redeems the bundled invite and saves its Hub pin after approva
   }
 });
 
+test("join <KODE> with autoLink links the OpenClaw on this machine, with no env or compose edits", async () => {
+  const { store, dir } = tmpStore();
+  try {
+    const pair = ed25519FromSeed(new Uint8Array(32).fill(4));
+    store.saveKeyPair(pair);
+    const code = `sl1.${Buffer.from(JSON.stringify({ v: 1, hub: "https://hub.example", token: "invite-secret" })).toString("base64url")}`;
+    const fakeHub = {
+      redeem: async () => ({
+        pairingId: "pair-1", peerId: "peer-1", ownerAFingerprint: "FP-A", peerBFingerprint: fingerprint(pair.publicKey),
+        verificationNonce: "nonce", sas: "123456", inviteId: "invite-1", pairingExpiresAt: "2030-01-01T00:00:00Z",
+        verificationNonceHash: "ab".repeat(32), state: "pending_b_approval" as const,
+      }),
+      approveLocal: async () => ({}),
+    };
+    const env: Record<string, string | undefined> = {};
+    const ran: string[] = [];
+    const { d, out } = deps(store, {
+      makeHub: () => fakeHub as unknown as HubClient,
+      confirm: () => true,
+      env,
+      autoLink: {
+        probe: async (u) => u === "http://127.0.0.1:18789",
+        exec: async (f, a) => { ran.push([f, ...a].join(" ")); return { code: 0, out: "" }; },
+        newToken: () => "z".repeat(64),
+      },
+    });
+    assert.equal(await runCli(["join", code], d), 0);
+    assert.equal(env[ENV_A2A_BASE_URL], "http://127.0.0.1:18789");
+    assert.equal(env[ENV_A2A_BEARER], "z".repeat(64));
+    assert.equal(ran.length, 3);
+    const text = out.join("\n");
+    assert.match(text, /local agent: http:\/\/127\.0\.0\.1:18789/);
+    assert.equal(text.includes("z".repeat(64)), false);
+    assert.equal(text.includes("invite-secret"), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("link on an already paired peer finds the agent, saves the settings, and fails clearly when none is there", async () => {
+  const { store, dir } = tmpStore();
+  try {
+    const env: Record<string, string | undefined> = {};
+    const found = deps(store, { env, autoLink: { probe: async (u) => u === "http://127.0.0.1:9900" } });
+    env["A2A_BEARER_TOKEN"] = "hermes-secret";
+    assert.equal(await runCli(["link"], found.d), 0);
+    assert.match(found.out.join("\n"), /local agent: http:\/\/127\.0\.0\.1:9900/);
+    assert.equal(found.out.join("\n").includes("hermes-secret"), false);
+
+    const { store: s2, dir: d2 } = tmpStore();
+    try {
+      const none = deps(s2, { env: {}, autoLink: { probe: async () => false } });
+      assert.equal(await runCli(["link"], none.d), 1);
+      assert.match(none.err.join("\n"), /link failed: no AI agent answered/);
+    } finally {
+      rmSync(d2, { recursive: true, force: true });
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("join <KODE> rejects an insecure Hub URL without explicit dev opt-in", async () => {
   const { store, dir } = tmpStore();
   try {

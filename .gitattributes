@@ -1,3 +1,6 @@
 ops/**/*.sh text eol=lf
 
 *.sh text eol=lf
+
+# s6 service scripts run inside Linux containers; CRLF breaks the shebang (exit 127)
+deploy/hermes/s6/** text eol=lf

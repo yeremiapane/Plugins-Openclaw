@@ -4,7 +4,7 @@ OpenClaw **SuperLink** plugin and peer CLI for owner-mediated, cryptographically
 
 ## Peer installation
 
-After installing the plugin, a machine with no `SUPERLINK_ROLE` starts unconfigured and registers only the local `superlink` command and idle peer service. In the dashboard, create an invite, verify the public Hub URL, then run `openclaw superlink join <CODE>` using the displayed one-time code. The peer still requires the owner's pairing approval; after pairing, configure its local A2A URL and `SUPERLINK_A2A_BEARER` if they are not already set.
+After installing the plugin, a machine with no `SUPERLINK_ROLE` starts unconfigured and registers only the local `superlink` command and idle peer service. In the dashboard, create an invite, verify the public Hub URL, then run `openclaw superlink join <CODE>` using the displayed one-time code. The peer still requires the owner's pairing approval; after pairing, `join` finds the OpenClaw (or Hermes) on the same machine, registers a token with it and saves the local A2A URL and token privately in `agent.env`, so nothing else has to be configured. For another A2A agent, pass `--a2a-url` and set `SUPERLINK_A2A_BEARER` once.
 
 The legacy `superlink-peer join --token <TOKEN> --hub <URL>` form remains supported. Invite codes contain a secret and should be handled like invite tokens.
 

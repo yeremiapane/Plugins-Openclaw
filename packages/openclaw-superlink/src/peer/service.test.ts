@@ -136,6 +136,34 @@ test("start on an unpaired host is a non-error idle state: no throw, no connecti
   assert.equal(out.length, 1);
 });
 
+test("a peer whose local agent was saved by `join` (agent.env) connects without any env or restart", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "superlink-svc-agent-"));
+  try {
+    writeFileSync(join(dir, "agent.env"), `${ENV_A2A_BASE_URL}=http://127.0.0.1:18789\n${ENV_A2A_BEARER}=saved-by-join\n`);
+    const store = new FakeStore(dir);
+    const conns: FakeConn[] = [];
+    const err: string[] = [];
+    const timers = new FakeIntervals();
+    const runtime = new PeerRuntime({
+      store: store as unknown as PeerIdentityStore,
+      env: { ...PIN },
+      makeConnection: (cfg) => { const c = new FakeConn(cfg); conns.push(c); return c; },
+      confirm: () => false,
+      display: () => {},
+      out: () => {},
+      err: (l) => err.push(l),
+      timers,
+    });
+    store.pair();
+    await runtime.start();
+    assert.equal(conns.length, 1);
+    assert.equal(err.join("\n").includes("is not set"), false);
+    assert.equal(err.join("\n").includes("saved-by-join"), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 function fakeProgram(name: string): string {
   const dir = mkdtempSync(join(tmpdir(), "sl-bin-"));
   // Windows finds programs through PATHEXT (and has no exec bit); everywhere else the file name is the command.
@@ -370,7 +398,7 @@ test("runCommand rejects `run` and unknown/missing subcommands with usage (no bl
     const { runtime, err } = setup();
     const code = await runtime.runCommand(argv);
     assert.equal(code, 2);
-    assert.match(err.join("\n"), /usage: openclaw superlink join <KODE> \| status \| leave/);
+    assert.match(err.join("\n"), /usage: openclaw superlink join <KODE> \| link \| status \| leave/);
   }
 });
 

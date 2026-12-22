@@ -32,7 +32,8 @@ const USAGE = [
   "usage:",
   "  superlink install [--role admin|peer]     guided setup: asks what it needs, generates the rest",
   "  superlink setup admin [--pg-url URL] [--public-url https://HOST] [--dir DIR] [--no-service]",
-  "  superlink join <sl1-code> [--a2a-url URL] [--no-service]    (set SUPERLINK_A2A_BEARER first)",
+  "  superlink join <sl1-code> [--a2a-url URL] [--no-service]    pairs, then links the local OpenClaw/Hermes by itself",
+  "  superlink link [--a2a-url URL]            link an already paired peer to its local agent",
   "  superlink status | leave | run | service <install|uninstall|status>",
   "  superlink links | ask <peerId> \"question\" [--attach FILE] [--wait S] | answer | clarify <conversationId> \"reply\"    talk to peers the admin linked to this one",
   "  superlink version",
@@ -61,20 +62,19 @@ async function join(args: readonly string[], d: RouterDeps): Promise<number> {
   const a2aUrl = flags["a2a-url"] || undefined;
   if (a2aUrl !== undefined) d.env["SUPERLINK_A2A_URL"] = a2aUrl;
 
-  // The peer can only answer questions once it knows its local agent's A2A endpoint and bearer.
-  const ready = Boolean(resolveA2aBaseUrl({ env: d.env })) && Boolean(resolveA2aBearer({ env: d.env }));
-  const wantService = !("no-service" in flags) && ready;
-  // When this command installs the service itself, the join must not also start a second background copy.
+  // `join` itself now finds the local agent (OpenClaw / Hermes), creates or reads its token and saves both, so the
+  // answer to "can this peer answer yet?" is only known after it ran. Unless asked not to, the service is installed
+  // here, so the join must not also start a second background copy.
+  const wantService = !("no-service" in flags);
   if (wantService) d.env["SUPERLINK_NO_AUTORUN"] = "1";
 
   const joined = await d.peer(["join", code]);
   if (joined !== 0) return joined;
 
-  if (wantService) return d.peer(["service", "install", "--start"]);
-  if (!ready) {
-    d.out("paired, but this peer cannot answer yet: set SUPERLINK_A2A_BEARER and the local agent's A2A URL (--a2a-url), then run: superlink service install --start");
-  }
-  return 0;
+  if (!wantService) return 0;
+  const ready = Boolean(resolveA2aBaseUrl({ env: d.env })) && Boolean(resolveA2aBearer({ env: d.env }));
+  if (ready) return d.peer(["service", "install", "--start"]);
+  return 0; // the reason was already printed by join
 }
 
 export async function route(argv: readonly string[], d: RouterDeps): Promise<number> {
@@ -88,6 +88,7 @@ export async function route(argv: readonly string[], d: RouterDeps): Promise<num
       return 2;
     case "join":
       return join(rest, d);
+    case "link":
     case "status":
     case "leave":
     case "run":

@@ -21,6 +21,14 @@ within one MAJOR ([API_VERSIONING](policies/API_VERSIONING.md)); a new peer agai
 
 ## Per version
 
+### 1.28.2 → 1.28.3
+
+No database migration, no configuration change. Update the plugin on each peer. After this version `join <CODE>` links the
+OpenClaw or Hermes on the same machine by itself (see [installation](installation.md) §2.0b), so a new peer needs no manual
+`SUPERLINK_A2A_URL` / `SUPERLINK_A2A_BEARER`. A peer that you already configured by hand keeps working unchanged. Run
+`superlink link` (or `openclaw superlink link` inside the OpenClaw container) on a peer that is already paired but offline with
+"SUPERLINK_A2A_URL is not set" in the log; it does the same linking without a new invite code.
+
 ### 1.27.x → 1.28.0 (also 1.28.1 and 1.28.2)
 
 Database migrations `0026` to `0030` run automatically when the Hub starts and cannot be reversed, so back up first. They add

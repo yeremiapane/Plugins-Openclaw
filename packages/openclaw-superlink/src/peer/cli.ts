@@ -58,6 +58,7 @@ import { cmdAnswer, cmdAsk, cmdClarify, cmdLinks } from "./links.js";
 import { WorkspaceAttachmentSink } from "./attachment-sink.js";
 import { HubAttachmentDownloader } from "./hub-downloader.js";
 import { resolveWorkspaceRoot } from "./run-config.js";
+import { provisionLocalAgent, type LocalAgentIO } from "./local-agent.js";
 
 export interface CliDeps {
   store: PeerIdentityStore;
@@ -76,6 +77,11 @@ export interface CliDeps {
   serviceCtx?: ServiceCtx;
   /** Test seam: the pause between answer polls of `ask`. */
   sleep?: (ms: number) => Promise<void>;
+  /**
+   * After a join, find the AI agent on this machine and link it (token, URL, saved privately). Only the real entry
+   * points set this; the value overrides how the agent is probed and configured (tests).
+   */
+  autoLink?: Pick<LocalAgentIO, "probe" | "exec" | "newToken">;
 }
 
 /** A flag repeated on the command line keeps every value (newline-joined) for the flags that take several. */
@@ -132,6 +138,8 @@ export async function runCli(argv: readonly string[], deps: CliDeps): Promise<nu
       return cmdJoin(flags, positionalArgs(rest), deps);
     case "status":
       return cmdStatus(deps);
+    case "link":
+      return cmdLink(flags, deps);
     case "leave":
       return cmdLeave(deps);
     case "run":
@@ -144,9 +152,28 @@ export async function runCli(argv: readonly string[], deps: CliDeps): Promise<nu
     case "clarify":
       return cmdLinkCommand(command, flags, positionalArgs(rest), deps);
     default:
-      deps.err(`usage: superlink-peer <join|status|leave|run|service|links|ask|answer|clarify>`);
+      deps.err(`usage: superlink-peer <join|link|status|leave|run|service|links|ask|answer|clarify>`);
       return 2;
   }
+}
+
+/** For a peer that is already paired but not linked to its local agent (paired before 1.28.3, or the agent was not up yet). */
+async function cmdLink(flags: Record<string, string>, deps: CliDeps): Promise<number> {
+  const env = deps.env ?? process.env;
+  if (flags["a2a-url"]) env[ENV_A2A_BASE_URL] = flags["a2a-url"];
+  const local = await provisionLocalAgent({ env, configDir: deps.store.configDir, ...(deps.autoLink ?? {}) });
+  if (!local.ready) {
+    deps.err(`link failed: ${local.reason}`);
+    return 1;
+  }
+  deps.out(
+    local.how === "registered"
+      ? `local agent: ${local.url} (a token was created and registered in OpenClaw)`
+      : local.saved
+        ? `local agent: ${local.url} (settings saved privately)`
+        : `local agent: ${local.url} (already linked)`,
+  );
+  return 0;
 }
 
 async function cmdJoin(flags: Record<string, string>, positional: string[], deps: CliDeps): Promise<number> {
@@ -197,7 +224,20 @@ async function cmdJoin(flags: Record<string, string>, positional: string[], deps
     }
     deps.store.saveHubPin(hubBaseUrl);
     deps.out(`joined: peerId=${res.peerId} pairingId=${res.pairingId} state=${res.state}`);
-    if (!resolveA2aBaseUrl({ env }) || !resolveA2aBearer({ env })) {
+    if (deps.autoLink !== undefined) {
+      const local = await provisionLocalAgent({ env, configDir: deps.store.configDir, ...deps.autoLink });
+      if (local.ready) {
+        deps.out(
+          local.how === "registered"
+            ? `local agent: ${local.url} (a token was created and registered in OpenClaw)`
+            : local.saved
+              ? `local agent: ${local.url} (settings saved privately)`
+              : `local agent: ${local.url}`,
+        );
+      } else {
+        deps.out(`paired, but this peer cannot answer yet: ${local.reason}`);
+      }
+    } else if (!resolveA2aBaseUrl({ env }) || !resolveA2aBearer({ env })) {
       deps.out(`next: configure ${ENV_A2A_BASE_URL} and ${ENV_A2A_BEARER} locally to enable the agent connector`);
     }
     return 0;
@@ -592,6 +632,7 @@ export async function main(argv: readonly string[], loc: ConfigLocationOptions =
     display: io.display ?? stdoutDisplay(out),
     out,
     err,
+    autoLink: {},
   });
   if (shouldStartRunAfterJoin(argv[0], code)) startRunInBackground(out, err);
   return code;

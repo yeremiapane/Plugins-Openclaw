@@ -102,6 +102,7 @@ Autostart (ask the users first): `superlink-peer service install --start`.
 |---|---|
 | `join requires an https:// Hub URL` | ask for the correct https URL; do not enable insecure mode |
 | invite rejected or expired | ask for a new code (single-use, `HUB_INVITE_TTL`) |
+| `join` says "paired, but this peer cannot answer yet" | `join` could not find the local agent or its token; start the agent, or set `SUPERLINK_A2A_URL` / `SUPERLINK_A2A_BEARER` (Hermes: its `A2A_BEARER_TOKEN`) and run `superlink link` |
 | `run requires --a2a-url …` or bearer | set `SUPERLINK_A2A_URL` and `SUPERLINK_A2A_BEARER` |
 | the A2A endpoint does not answer | the target agent is not running or does not support A2A; stop and report |
 | the OpenClaw plugin does not load | restart the gateway; `openclaw plugins inspect openclaw-superlink` |

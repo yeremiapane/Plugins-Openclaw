@@ -49,8 +49,23 @@ test("join without the agent's bearer pairs but does not install a service that 
   const h = harness({});
   assert.equal(await route(["join", "sl1ABC"], h.deps), 0);
   assert.deepEqual(h.calls.map((c) => c.argv), [["join", "sl1ABC"]]);
-  assert.match(h.out.join("\n"), /SUPERLINK_A2A_BEARER/);
-  assert.equal(h.env["SUPERLINK_NO_AUTORUN"], undefined);
+  // `join` itself explains what is missing (see peer/cli.ts); the router must not install a service that cannot work.
+  assert.equal(h.env["SUPERLINK_A2A_BEARER"], undefined);
+});
+
+test("join that links the local agent by itself is followed by the service, with no flags or env from the user", async () => {
+  const h = harness({});
+  h.deps.peer = async (argv) => {
+    h.calls.push({ who: "peer", argv });
+    if (argv[0] === "join") {
+      h.env["SUPERLINK_A2A_URL"] = "http://127.0.0.1:18789"; // what provisioning does inside `join`
+      h.env["SUPERLINK_A2A_BEARER"] = "created-during-join";
+    }
+    return 0;
+  };
+  assert.equal(await route(["join", "sl1ABC"], h.deps), 0);
+  assert.deepEqual(h.calls.map((c) => c.argv), [["join", "sl1ABC"], ["service", "install", "--start"]]);
+  assert.equal(h.env["SUPERLINK_NO_AUTORUN"], "1");
 });
 
 test("--no-service pairs only and leaves the normal background start alone", async () => {

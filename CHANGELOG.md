@@ -11,6 +11,24 @@ is the [`VERSION`](VERSION) file; `scripts/check-version.sh` makes sure every ot
 
 ## [Unreleased]
 
+## [1.28.3] - 2026-12-22
+
+### Changed
+- `join <KODE>` now makes the peer work on its own. The Hub address already comes from the invite code; after pairing, `join`
+  finds the AI agent on the same machine (OpenClaw on port 18789, Hermes on 9900), creates and registers the OpenClaw A2A
+  token (or takes Hermes' `A2A_BEARER_TOKEN`), and saves the URL and token privately in `agent.env`. Before, a peer in a
+  container stayed offline ("SUPERLINK_A2A_URL is not set") until the operator edited the environment by hand.
+- The OpenClaw plugin reads `agent.env` while it runs, so a join done from another process takes effect within seconds, with
+  no gateway restart.
+- `superlink join` installs the OS service only after the join has found the agent, instead of deciding before.
+- New `link` command (`superlink link`, `superlink-peer link`, `openclaw superlink link`) links an already paired peer to its
+  local agent, with no new invite code.
+- Any other A2A agent: pass `--a2a-url` once and set `SUPERLINK_A2A_BEARER`; the peer saves them and reconnects after restarts.
+
+### Fixed
+- The Hermes s6 service script is now always checked out with LF line endings (`.gitattributes`); with CRLF its first line
+  was unreadable inside the container and the peer never started (exit 127).
+
 ## [1.28.2] - 2026-12-22
 
 ### Fixed

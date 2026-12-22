@@ -178,6 +178,13 @@ Hub  <--WSS (outbound from the peer)-->  superlink-peer  --local HTTP, Bearer-->
 The peer only makes an **outbound** connection to the Hub; the agent only needs to listen on localhost. What the agent needs: a local A2A endpoint and its bearer
 (`SUPERLINK_A2A_URL`, `SUPERLINK_A2A_BEARER`).
 
+**Since 1.28.3 you do not set these by hand for OpenClaw or Hermes.** The Hub address is already inside the invite code. When `join <CODE>` finishes it looks for the agent on the same machine (OpenClaw on `127.0.0.1:18789`, Hermes on `127.0.0.1:9900`), and:
+- **OpenClaw**: creates a random token, registers it with `openclaw config set channels.a2a.enabled true` and `channels.a2a.peers.superlink.token`, and saves the URL and token in `agent.env` (mode 0600) in the peer folder. The token is never printed.
+- **Hermes**: takes its own `A2A_BEARER_TOKEN` from the environment, and saves the URL and token the same way.
+- **Any other agent with A2A**: give its address once, `--a2a-url <url>`, and its bearer in `SUPERLINK_A2A_BEARER`.
+
+The running Gateway re-reads `agent.env` on its next check (about 5 seconds), so no restart is needed. If the agent is not found, `join` still pairs and says exactly what is missing. For a peer that is already paired, run `superlink link` (or `openclaw superlink link`) instead; it needs no new invite code.
+
 The plugin is not yet published to a registry, so it is installed from a `.tgz` file.
 
 ### 2.1 Build the package (once per version)
@@ -218,6 +225,8 @@ MSYS_NO_PATHCONV=1 docker exec -u openclaw <container> openclaw plugins install 
 # restart the gateway so the plugin loads, then join:
 docker exec -u openclaw <container> openclaw superlink join <CODE>
 ```
+That is the whole setup: `join` links the OpenClaw in the same container by itself (see §2.0b). If your OpenClaw runs under another user, use `-u` for that user (the official image: `-u node`), because the token must be written into the config of the user that runs the gateway. If the `openclaw` command has another name, set `SUPERLINK_OPENCLAW_CMD`.
+
 Always use `-u openclaw` (running as root breaks config permissions). If the container is built from a Dockerfile that copies the tgz into the image, replace the tgz in the image source, bump `version`, `docker compose build`, then `up -d --force-recreate`, because `docker cp` alone is overwritten when the container is recreated.
 
 ### 2.4b Peer on Hermes (Docker)
