@@ -97,4 +97,6 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
+          # This job has no checkout, so gh cannot find the repository from a .git folder.
+          GH_REPO: ${{ github.repository }}
         run: gh release create "$GITHUB_REF_NAME" out/* --title "$GITHUB_REF_NAME" --notes-file release-notes.md

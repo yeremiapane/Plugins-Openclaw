@@ -21,7 +21,7 @@ within one MAJOR ([API_VERSIONING](policies/API_VERSIONING.md)); a new peer agai
 
 ## Per version
 
-### 1.27.x → 1.28.0 (also 1.28.1)
+### 1.27.x → 1.28.0 (also 1.28.1 and 1.28.2)
 
 Database migrations `0026` to `0030` run automatically when the Hub starts and cannot be reversed, so back up first. They add
 skill packages, health issues, peer links, governance and agent-level links.

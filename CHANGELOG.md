@@ -11,6 +11,13 @@ is the [`VERSION`](VERSION) file; `scripts/check-version.sh` makes sure every ot
 
 ## [Unreleased]
 
+## [1.28.2] - 2026-12-22
+
+### Fixed
+- The last step of the release workflow, `gh release create`, failed with "not a git repository" because that job has no
+  checkout. It now gets the repository from `GH_REPO`. The tags v1.28.0 and v1.28.1 produced no GitHub Release; this is the
+  first version that publishes one.
+
 ## [1.28.1] - 2026-12-21
 
 ### Fixed
@@ -229,7 +236,8 @@ This version includes security tightening (see the policy note in RELEASE_POLICY
 - Hardened the dashboard and skill commands (dangerous commands for admins only; the install source must be
   `https://` or `npm:`).
 
-[Unreleased]: https://github.com/yeremiapane/Plugins-Openclaw/compare/v1.28.1...HEAD
+[Unreleased]: https://github.com/yeremiapane/Plugins-Openclaw/compare/v1.28.2...HEAD
+[1.28.2]: https://github.com/yeremiapane/Plugins-Openclaw/compare/v1.28.1...v1.28.2
 [1.28.1]: https://github.com/yeremiapane/Plugins-Openclaw/compare/v1.28.0...v1.28.1
 [1.28.0]: https://github.com/yeremiapane/Plugins-Openclaw/compare/v1.27.0...v1.28.0
 [1.27.0]: https://github.com/yeremiapane/Plugins-Openclaw/releases/tag/v1.27.0
