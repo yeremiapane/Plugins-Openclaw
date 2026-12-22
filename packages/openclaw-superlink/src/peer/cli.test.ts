@@ -11,6 +11,7 @@ import type { Envelope } from "../protocol/envelope.js";
 import type { PeerConnection, PeerConnectionConfig } from "./wss-client.js";
 import { ENV_A2A_BASE_URL } from "./a2a-adapter.js";
 import { ENV_A2A_BEARER } from "./run-config.js";
+import { readLocalPolicy } from "./local-policy.js";
 import { holderIsPeer, parseFlags, runCli, shouldStartRunAfterJoin, type CliDeps } from "./cli.js";
 
 function tmpStore(): { store: PeerIdentityStore; dir: string } {
@@ -701,6 +702,60 @@ test("run: SUPERLINK_PEER_HUB_URL mismatched against the persisted hubBaseUrl re
     assert.equal(fake.configs.length, 0, "no connection is constructed");
     assert.match(err.join("\n"), new RegExp(ENV_HUB_URL));
     assert.doesNotMatch([...out, ...err].join("\n"), /attacker\.evil\.example/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("manage on|off|status changes the machine's own policy and is audited", async () => {
+  const { store, dir } = tmpStore();
+  try {
+    const t = deps(store, { env: {} });
+    assert.equal(await runCli(["manage", "status"], t.d), 0);
+    assert.match(t.out.join("\n"), /remote management: off \(not decided yet\)/);
+    assert.equal(await runCli(["manage", "on"], t.d), 0);
+    assert.equal(readLocalPolicy(store.configDir).skillWrite, true);
+    assert.equal(await runCli(["manage", "off"], t.d), 0);
+    assert.equal(readLocalPolicy(store.configDir).skillWrite, false);
+    assert.equal(readLocalPolicy(store.configDir).agentAdmin, false);
+    assert.equal(await runCli(["manage", "on", "--agents"], t.d), 0);
+    assert.equal(readLocalPolicy(store.configDir).agentAdmin, true);
+    assert.equal(await runCli(["manage", "maybe"], t.d), 2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("link asks the owner once whether the dashboard may manage this machine; no answer leaves it off", async () => {
+  const { store, dir } = tmpStore();
+  try {
+    const asked: string[] = [];
+    const env: Record<string, string | undefined> = {};
+    const silent = deps(store, { env, autoLink: { probe: async (u) => u === "http://127.0.0.1:9900" } });
+    env["A2A_BEARER_TOKEN"] = "hermes-secret";
+    assert.equal(await runCli(["link"], silent.d), 0); // askYesNo absent: nobody to ask
+    assert.equal(readLocalPolicy(store.configDir).skillWrite, undefined);
+    assert.match(silent.out.join("\n"), /remote management of this machine is off/);
+
+    const yes = deps(store, { env, autoLink: { probe: async (u) => u === "http://127.0.0.1:9900" }, askYesNo: async (q) => { asked.push(q); return true; } });
+    assert.equal(await runCli(["link"], yes.d), 0);
+    assert.equal(readLocalPolicy(store.configDir).skillWrite, true);
+    assert.equal(asked.length, 1);
+
+    assert.equal(await runCli(["link"], yes.d), 0); // decided already: not asked again
+    assert.equal(asked.length, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("answering no is remembered as off", async () => {
+  const { store, dir } = tmpStore();
+  try {
+    const env: Record<string, string | undefined> = { A2A_BEARER_TOKEN: "hermes-secret" };
+    const no = deps(store, { env, autoLink: { probe: async (u) => u === "http://127.0.0.1:9900" }, askYesNo: async () => false });
+    assert.equal(await runCli(["link"], no.d), 0);
+    assert.equal(readLocalPolicy(store.configDir).skillWrite, false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

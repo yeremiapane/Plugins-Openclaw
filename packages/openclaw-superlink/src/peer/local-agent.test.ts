@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { ENV_A2A_BASE_URL } from "./a2a-adapter.js";
 import { ENV_A2A_BEARER } from "./run-config.js";
 import { AGENT_ENV_FILE, saveAgentEnv, type ExecFn } from "./autostart.js";
-import { agentSignature, provisionLocalAgent, syncAgentEnv, type LocalAgentIO } from "./local-agent.js";
+import { agentSignature, applyRuntimeDefaults, provisionLocalAgent, runtimeDefaults, syncAgentEnv, type LocalAgentIO } from "./local-agent.js";
 
 const TOKEN = "t".repeat(64);
 
@@ -169,4 +169,27 @@ test("syncAgentEnv keeps operator values, refreshes its own, and the signature h
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("runtimeDefaults knows where OpenClaw and Hermes keep settings and skills; claude/codex are left to host inventory", () => {
+  const oc = runtimeDefaults({ SUPERLINK_RUNTIME: "openclaw", OPENCLAW_STATE_DIR: "/state" }, () => true);
+  assert.equal(oc?.configFile, join("/state", "openclaw.json"));
+  assert.equal(oc?.skillsDir, join("/state", "skills"));
+  assert.equal(runtimeDefaults({ SUPERLINK_RUNTIME: "openclaw", OPENCLAW_STATE_DIR: "/state" }, () => false)?.configFile, undefined);
+  const hm = runtimeDefaults({ SUPERLINK_RUNTIME: "hermes", HERMES_HOME: "/h" }, () => true);
+  assert.equal(hm?.configFile, join("/h", "config.yaml"));
+  assert.equal(hm?.skillsDir, join("/h", "skills"));
+  assert.equal(runtimeDefaults({ SUPERLINK_RUNTIME: "claude" }), undefined);
+  assert.equal(runtimeDefaults({}), undefined);
+});
+
+test("applyRuntimeDefaults never overrides what the operator set", () => {
+  const env: Record<string, string | undefined> = {
+    SUPERLINK_RUNTIME: "hermes", HERMES_HOME: "/h", SUPERLINK_SKILLS_DIR: "/mine",
+  };
+  applyRuntimeDefaults(env);
+  assert.equal(env["SUPERLINK_SKILLS_DIR"], "/mine");
+  const env2: Record<string, string | undefined> = { SUPERLINK_RUNTIME: "hermes", HERMES_HOME: "/h" };
+  applyRuntimeDefaults(env2);
+  assert.equal(env2["SUPERLINK_SKILLS_DIR"], join("/h", "skills"));
 });

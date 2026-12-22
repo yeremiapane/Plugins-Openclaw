@@ -7,6 +7,7 @@
 
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { ENV_A2A_BASE_URL, resolveA2aBaseUrl } from "./a2a-adapter.js";
 import { ENV_A2A_BEARER, resolveA2aBearer } from "./run-config.js";
@@ -66,6 +67,37 @@ function kindFromUrl(url: string): LocalAgentKind | undefined {
 function splitCommand(cmd: string): [string, string[]] {
   const parts = cmd.trim().split(/\s+/);
   return [parts[0] || "openclaw", parts.slice(1)];
+}
+
+/**
+ * Where this machine's OpenClaw keeps its settings file and the shared skills folder. Reading them lets the dashboard
+ * show the agents defined there and its Configuration page answer; changing anything still needs the owner's consent
+ * (see `superlink manage`).
+ */
+export function runtimeDefaults(
+  env: Env,
+  exists: (p: string) => boolean = existsSync,
+): { configFile?: string; skillsDir: string } | undefined {
+  const rt = env[ENV_RUNTIME];
+  if (rt === "openclaw") {
+    const state = env["OPENCLAW_STATE_DIR"] || join(homedir(), ".openclaw");
+    const file = env["OPENCLAW_CONFIG_PATH"] || join(state, "openclaw.json");
+    return { ...(exists(file) ? { configFile: file } : {}), skillsDir: join(state, "skills") };
+  }
+  if (rt === "hermes") {
+    const home = env["HERMES_HOME"] || join(homedir(), ".hermes");
+    const file = join(home, "config.yaml");
+    return { ...(exists(file) ? { configFile: file } : {}), skillsDir: join(home, "skills") };
+  }
+  return undefined; // claude / codex: their skills are found by the host inventory (SUPERLINK_HOST_INVENTORY=1)
+}
+
+/** Fills in where this machine's agent keeps its settings and skills, unless the operator already said. Idempotent. */
+export function applyRuntimeDefaults(env: Env): void {
+  const d = runtimeDefaults(env);
+  if (d === undefined) return;
+  if (!env["SUPERLINK_CONFIG_FILE"] && d.configFile) env["SUPERLINK_CONFIG_FILE"] = d.configFile;
+  if (!env["SUPERLINK_SKILLS_DIR"]) env["SUPERLINK_SKILLS_DIR"] = d.skillsDir;
 }
 
 /** Settings already saved for this peer (empty when the file does not exist). */

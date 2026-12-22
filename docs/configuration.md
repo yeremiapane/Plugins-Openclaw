@@ -80,7 +80,8 @@ Approved skills and models, audit and message retention (0 or 7 to 3650 days) an
 
 In the peer config folder. It can only be changed from that machine (through `superlink-peerconsole` or by editing the file).
 `{"skillWrite": false, "agentAdmin": true}`: `false` **always wins** over env and the Hub; `true` only fills in
-variables that are not set. It takes effect after the peer restarts. The local audit is in `audit.log` (without message content).
+variables that are not set. A running peer re-reads it every few seconds, so `superlink manage on|off` (which writes it)
+takes effect without a restart. `join` asks once; with no terminal nothing is decided and it stays off. The local audit is in `audit.log` (without message content).
 
 ## Peer console (`superlink-peerconsole`)
 

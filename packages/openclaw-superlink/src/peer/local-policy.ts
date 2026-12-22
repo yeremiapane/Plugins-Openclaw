@@ -49,6 +49,23 @@ export function applyLocalPolicy(env: Record<string, string | undefined>, config
   return p;
 }
 
+/**
+ * Keeps a long-running process in step with local-policy.json. The operator's own environment values are remembered
+ * once; every call puts them back and applies the file again, so turning management on or off with a command takes
+ * effect in the running Gateway without a restart.
+ */
+export function policySyncer(env: Record<string, string | undefined>, configDir: string): () => LocalPolicy {
+  const keys = ["SUPERLINK_SKILL_WRITE", "SUPERLINK_AGENT_ADMIN"] as const;
+  const base = keys.map((k) => env[k]);
+  return () => {
+    keys.forEach((k, i) => {
+      if (base[i] === undefined) delete env[k];
+      else env[k] = base[i];
+    });
+    return applyLocalPolicy(env, configDir);
+  };
+}
+
 export interface AuditEntry {
   ts: string;
   event: string;

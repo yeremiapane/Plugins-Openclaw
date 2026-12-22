@@ -11,6 +11,27 @@ is the [`VERSION`](VERSION) file; `scripts/check-version.sh` makes sure every ot
 
 ## [Unreleased]
 
+## [1.28.4] - 2026-12-22
+
+### Fixed
+- A freshly joined peer did not show its agent in the dashboard for up to ten minutes. The first agent report is made while
+  the owner has not yet approved the pairing, the Hub answered 401, and the next try was only at the regular ten-minute
+  report. It now retries after 10 seconds, doubling up to 2 minutes, until the Hub accepts the report.
+- The OpenClaw plugin now finds `openclaw.json` by itself (`OPENCLAW_CONFIG_PATH`, else `OPENCLAW_STATE_DIR` or
+  `~/.openclaw`), so the extra agents defined there are reported without setting `SUPERLINK_CONFIG_FILE` by hand.
+
+### Added
+- The dashboard Configuration page answered "The target machine has not answered" on a freshly joined peer, because the
+  skills folder was not set and nothing told the machine's owner. Now, for OpenClaw and Hermes, the settings file and the
+  skills folder are found by themselves (`~/.openclaw` or `OPENCLAW_STATE_DIR`; `~/.hermes` or `HERMES_HOME`), so the
+  dashboard can **read** them straight away.
+- **The owner of the machine is asked once at `join`** whether the dashboard admin may also **change** this machine's agent
+  settings and skills (`[y/N]`, default no). Nothing is decided for them: with no terminal (a script, a container
+  supervisor) no answer is taken and management stays off, with a line telling how to turn it on.
+- `superlink manage [on|off|status] [--agents]` (`openclaw superlink manage …` inside OpenClaw) changes that choice at any
+  time. It is written to the machine's own `local-policy.json`, recorded in `audit.log`, and takes effect in the running
+  peer within seconds, without a restart. It works the same for every agent runtime (OpenClaw, Hermes, Claude, Codex).
+
 ## [1.28.3] - 2026-12-22
 
 ### Changed

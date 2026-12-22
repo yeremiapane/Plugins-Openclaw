@@ -68,13 +68,16 @@ export interface PeerAgentReporterDeps {
 export class PeerAgentReporter {
   #timer: ReturnType<typeof setInterval> | undefined;
   #notedMissing = false;
+  #retry: ReturnType<typeof setTimeout> | undefined;
+  #retryMs = 0;
   readonly #d: PeerAgentReporterDeps;
 
   constructor(deps: PeerAgentReporterDeps) {
     this.#d = deps;
   }
 
-  async reportOnce(): Promise<void> {
+  /** Reports once; true when the Hub took the report. */
+  async reportOnce(): Promise<boolean> {
     const f = this.#d.fetch ?? fetch;
     const env = this.#d.env ?? process.env;
     const program = this.#d.runtime === undefined ? undefined : runtimeProgram(this.#d.runtime);
@@ -121,19 +124,38 @@ export class PeerAgentReporter {
         agents,
         ...(this.#d.runtime === undefined ? {} : { runtime: this.#d.runtime }),
       });
+      return true;
     } catch (err) {
       this.#d.log?.(`agent report skipped: ${err instanceof Error ? err.message : "unknown error"}`);
+      return false;
     }
   }
 
+  /**
+   * The first report is made while the peer is still being paired (the owner may not have approved yet), so the Hub
+   * can refuse it. Without a quick retry the agent would only appear at the next regular report, ten minutes later.
+   */
+  async #cycle(): Promise<void> {
+    if (await this.reportOnce()) {
+      this.#retryMs = 0;
+      return;
+    }
+    this.#retryMs = Math.min(this.#retryMs === 0 ? 10_000 : this.#retryMs * 2, 120_000);
+    if (this.#retry !== undefined) clearTimeout(this.#retry);
+    this.#retry = setTimeout(() => void this.#cycle(), this.#retryMs);
+    this.#retry.unref?.();
+  }
+
   start(): void {
-    void this.reportOnce();
-    this.#timer = setInterval(() => void this.reportOnce(), this.#d.intervalMs ?? REPORT_INTERVAL_MS);
+    void this.#cycle();
+    this.#timer = setInterval(() => void this.#cycle(), this.#d.intervalMs ?? REPORT_INTERVAL_MS);
     this.#timer.unref?.();
   }
 
   stop(): void {
     if (this.#timer !== undefined) clearInterval(this.#timer);
     this.#timer = undefined;
+    if (this.#retry !== undefined) clearTimeout(this.#retry);
+    this.#retry = undefined;
   }
 }

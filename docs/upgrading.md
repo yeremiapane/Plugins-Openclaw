@@ -21,6 +21,15 @@ within one MAJOR ([API_VERSIONING](policies/API_VERSIONING.md)); a new peer agai
 
 ## Per version
 
+### 1.28.3 → 1.28.4
+
+No database migration, no configuration change. Update the plugin on each OpenClaw peer. A newly joined peer now shows its
+agent within seconds of the owner's approval instead of up to ten minutes later.
+
+New: the settings file and skills folder of OpenClaw and Hermes are found by themselves, and `join` asks the machine's owner
+once whether the dashboard may change this machine (default no). On a peer that is already joined nothing is asked and
+nothing changes; run `superlink manage on` there when the dashboard Configuration page should be able to change settings.
+
 ### 1.28.2 → 1.28.3
 
 No database migration, no configuration change. Update the plugin on each peer. After this version `join <CODE>` links the

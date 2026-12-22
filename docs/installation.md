@@ -210,7 +210,7 @@ New names use the `SUPERLINK_` prefix. The old `OPENCLAW_SUPERLINK_*` names are 
 | `SUPERLINK_A2A_BEARER` | the agent's A2A bearer (secret) |
 | `SUPERLINK_RUNTIME` | `hermes` for Hermes |
 | `SUPERLINK_SKILLS_DIR`, `SUPERLINK_CONFIG_FILE` | agent skill and config locations (Hermes) |
-| `SUPERLINK_SKILL_WRITE`, `SUPERLINK_AGENT_ADMIN` | allow the dashboard to manage skills / agents |
+| `SUPERLINK_SKILL_WRITE`, `SUPERLINK_AGENT_ADMIN` | allow the dashboard to manage skills / agents; normally set with `superlink manage on` (asked once at `join`) |
 
 Full example: `ops/peer/superlink-peer.env.example`.
 

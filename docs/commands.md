@@ -17,6 +17,7 @@ Registered by the plugin through `registerCli`. Same as `superlink-peer` below.
 |---|---|
 | `openclaw superlink join <CODE>` | join with an `sl1…` invite code from the dashboard; creates the peer key and waits for owner approval |
 | `openclaw superlink status` | identity and pairing status |
+| `openclaw superlink manage [on\|off\|status] [--agents]` | whether the dashboard admin may change this machine's agent settings and skills (asked once at `join`, default off; takes effect without a restart) |
 | `openclaw superlink leave` | deletes the local identity (key and metadata) |
 
 ## 2. `superlink-peer` (peer CLI, on the peer machine)
@@ -25,6 +26,7 @@ Registered by the plugin through `registerCli`. Same as `superlink-peer` below.
 |---|---|
 | `join <CODE>` | as above. Afterwards it finds the local agent (OpenClaw :18789, Hermes :9900), registers/takes its A2A token and saves URL + token in `agent.env` (0600). The old form `join --token <T> --hub <URL>` is still supported (deprecated) |
 | `link [--a2a-url <url>]` | link a peer that is already paired to its local agent (same as the last step of `join`) |
+| `manage [on\|off\|status] [--agents]` | allow or forbid remote changes to this machine's agent settings and skills; writes `local-policy.json`, audited, no restart needed |
 | `status` | status |
 | `leave` | delete the local identity |
 | `run [--a2a-url <url>] [--heartbeat-ms N] [--backoff-base-ms N] [--backoff-max-ms N] [--a2a-timeout-ms N]` | run the peer in the foreground (WSS connection to the Hub). The A2A bearer comes only from `SUPERLINK_A2A_BEARER` |

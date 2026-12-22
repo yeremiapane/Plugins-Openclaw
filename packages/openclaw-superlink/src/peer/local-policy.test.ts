@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { appendAudit, applyLocalPolicy, auditPath, readLocalPolicy, writeLocalPolicy } from "./local-policy.js";
+import { appendAudit, applyLocalPolicy, auditPath, policySyncer, readLocalPolicy, writeLocalPolicy } from "./local-policy.js";
 
 const dir = (): string => mkdtempSync(join(tmpdir(), "sl-pol-"));
 
@@ -38,4 +38,29 @@ test("audit lines are JSON and append-only", () => {
   appendAudit(d, { event: "QUESTION", ok: false, detail: "boom" });
   const lines = readFileSync(auditPath(d), "utf8").trim().split("\n").map((l) => JSON.parse(l) as { ok: boolean });
   assert.deepEqual(lines.map((l) => l.ok), [true, false]);
+});
+
+test("policySyncer follows the file in both directions and restores what the operator set", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sl-policy-"));
+  const env: Record<string, string | undefined> = {};
+  const sync = policySyncer(env, dir);
+  sync();
+  assert.equal(env["SUPERLINK_SKILL_WRITE"], undefined); // nobody decided: off
+  writeLocalPolicy(dir, { skillWrite: true });
+  sync();
+  assert.equal(env["SUPERLINK_SKILL_WRITE"], "1");
+  writeLocalPolicy(dir, { skillWrite: false });
+  sync();
+  assert.equal(env["SUPERLINK_SKILL_WRITE"], "0");
+  writeLocalPolicy(dir, {});
+  sync();
+  assert.equal(env["SUPERLINK_SKILL_WRITE"], undefined); // back to what the operator left
+  const env2: Record<string, string | undefined> = { SUPERLINK_SKILL_WRITE: "1" };
+  const sync2 = policySyncer(env2, dir);
+  writeLocalPolicy(dir, { skillWrite: false });
+  sync2();
+  assert.equal(env2["SUPERLINK_SKILL_WRITE"], "0"); // a veto from the file always wins
+  writeLocalPolicy(dir, {});
+  sync2();
+  assert.equal(env2["SUPERLINK_SKILL_WRITE"], "1");
 });

@@ -14,6 +14,7 @@ import { collectOwnerAgents, freshConfig, workspaceSkillsDir } from "../owner/ag
 import { scanSkillsDir } from "../inventory/skills.js";
 import { HealthCollector, HealthReporter } from "../health/collect.js";
 import { PeerAgentReporter } from "./agent-report.js";
+import { applyRuntimeDefaults } from "./local-agent.js";
 import { createReconciler, currentCtx, defaultExec, type ServiceCtx, type ServiceIO } from "./autostart.js";
 
 export interface PeerSession {
@@ -81,6 +82,9 @@ export function startPeerSession(opts: {
   if (opts.pauseBackground) return { poke() {}, stop() {} };
 
   const env = opts.env;
+  // Where this agent keeps its settings and skills, so its agents show and the Configuration page can answer.
+  // Reading only: changing anything stays off until the machine owner turns it on (`superlink manage on`).
+  applyRuntimeDefaults(env);
   let skillPoller: SkillPoller | undefined;
   const hermesProfiles = env["SUPERLINK_RUNTIME"] === "hermes" && env["SUPERLINK_AGENT_ADMIN"] === "1" && !!env["SUPERLINK_CONFIG_FILE"];
   const openclawAgents = env["SUPERLINK_RUNTIME"] === "openclaw" && !!env["SUPERLINK_CONFIG_FILE"];
@@ -132,7 +136,7 @@ export function startPeerSession(opts: {
   const rt = env["SUPERLINK_RUNTIME"];
   const dir = env["SUPERLINK_SKILLS_DIR"];
   const configFile = env["SUPERLINK_CONFIG_FILE"];
-  const afterWrite = (): Promise<void> => reporter.reportOnce();
+  const afterWrite = (): Promise<void> => reporter.reportOnce().then(() => undefined);
   const over = writeOverride(env);
   let seenReady = rt === "hermes" || rt === "openclaw" ? commandOnPath(rt, env) : false;
   const buildTargets = (): SkillTarget[] => {

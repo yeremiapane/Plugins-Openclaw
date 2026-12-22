@@ -22,7 +22,7 @@ import {
 import { PeerConnection, type PeerConnectionConfig } from "./wss-client.js";
 import { createNativeAdapterDispatcher } from "./dispatch.js";
 import { createAgentRouter } from "./agent-route.js";
-import { appendAudit, applyLocalPolicy } from "./local-policy.js";
+import { appendAudit, applyLocalPolicy, readLocalPolicy, writeLocalPolicy } from "./local-policy.js";
 import {
   A2aNativeAdapter,
   resolveA2aBaseUrl,
@@ -75,6 +75,11 @@ export interface CliDeps {
   /** Test seam: how autostart commands run and which machine they describe. */
   serviceIO?: ServiceIO;
   serviceCtx?: ServiceCtx;
+  /**
+   * Asks the machine's owner a yes/no question in the terminal. Absent (or answering undefined) means nobody can be
+   * asked, e.g. a script or a container supervisor: the setting is then left undecided, which means "off".
+   */
+  askYesNo?: (question: string) => Promise<boolean | undefined>;
   /** Test seam: the pause between answer polls of `ask`. */
   sleep?: (ms: number) => Promise<void>;
   /**
@@ -140,6 +145,8 @@ export async function runCli(argv: readonly string[], deps: CliDeps): Promise<nu
       return cmdStatus(deps);
     case "link":
       return cmdLink(flags, deps);
+    case "manage":
+      return cmdManage(positionalArgs(rest), flags, deps);
     case "leave":
       return cmdLeave(deps);
     case "run":
@@ -152,12 +159,61 @@ export async function runCli(argv: readonly string[], deps: CliDeps): Promise<nu
     case "clarify":
       return cmdLinkCommand(command, flags, positionalArgs(rest), deps);
     default:
-      deps.err(`usage: superlink-peer <join|link|status|leave|run|service|links|ask|answer|clarify>`);
+      deps.err(`usage: superlink-peer <join|link|manage|status|leave|run|service|links|ask|answer|clarify>`);
       return 2;
   }
 }
 
 /** For a peer that is already paired but not linked to its local agent (paired before 1.28.3, or the agent was not up yet). */
+const MANAGE_QUESTION =
+  "Allow the SuperLink admin to change this machine's agent settings and skills from the dashboard? [y/N] ";
+
+const manageState = (deps: CliDeps): string => {
+  const p = readLocalPolicy(deps.store.configDir);
+  return p.skillWrite === true ? "on" : p.skillWrite === false ? "off (you chose off)" : "off (not decided yet)";
+};
+
+/**
+ * The owner of this machine decides whether the dashboard may change its agent configuration and skills. Nothing is
+ * decided for them: no answer means off. `manage on|off` changes it later and takes effect without a restart.
+ */
+async function askManageOnce(deps: CliDeps): Promise<void> {
+  if (readLocalPolicy(deps.store.configDir).skillWrite !== undefined) return; // already decided
+  const answer = deps.askYesNo === undefined ? undefined : await deps.askYesNo(MANAGE_QUESTION);
+  if (answer === undefined) {
+    deps.out("remote management of this machine is off. Turn it on when you want the dashboard Configuration page: superlink manage on");
+    return;
+  }
+  setManage(deps, answer);
+}
+
+function setManage(deps: CliDeps, on: boolean, agents?: boolean): void {
+  const cur = readLocalPolicy(deps.store.configDir);
+  writeLocalPolicy(deps.store.configDir, { ...cur, skillWrite: on, ...(agents === undefined ? {} : { agentAdmin: agents }) });
+  appendAudit(deps.store.configDir, { event: "manage", ok: true, detail: on ? "on" : "off" });
+  deps.out(
+    on
+      ? "remote management: ON. The admin can change this machine's agent settings and skills. Turn it off: superlink manage off"
+      : "remote management: OFF. The dashboard can read but not change this machine. Turn it on: superlink manage on",
+  );
+}
+
+function cmdManage(positional: string[], flags: Record<string, string>, deps: CliDeps): number {
+  const mode = positional[0];
+  if (mode === undefined || mode === "status") {
+    const p = readLocalPolicy(deps.store.configDir);
+    deps.out(`remote management: ${manageState(deps)}`);
+    deps.out(`agent administration (Hermes profiles): ${p.agentAdmin === true ? "on" : "off"}`);
+    return 0;
+  }
+  if (mode !== "on" && mode !== "off") {
+    deps.err("usage: superlink manage [on|off|status] [--agents]");
+    return 2;
+  }
+  setManage(deps, mode === "on", mode === "off" ? false : flags["agents"] !== undefined ? true : undefined);
+  return 0;
+}
+
 async function cmdLink(flags: Record<string, string>, deps: CliDeps): Promise<number> {
   const env = deps.env ?? process.env;
   if (flags["a2a-url"]) env[ENV_A2A_BASE_URL] = flags["a2a-url"];
@@ -173,6 +229,7 @@ async function cmdLink(flags: Record<string, string>, deps: CliDeps): Promise<nu
         ? `local agent: ${local.url} (settings saved privately)`
         : `local agent: ${local.url} (already linked)`,
   );
+  await askManageOnce(deps);
   return 0;
 }
 
@@ -237,6 +294,7 @@ async function cmdJoin(flags: Record<string, string>, positional: string[], deps
       } else {
         deps.out(`paired, but this peer cannot answer yet: ${local.reason}`);
       }
+      await askManageOnce(deps);
     } else if (!resolveA2aBaseUrl({ env }) || !resolveA2aBearer({ env })) {
       deps.out(`next: configure ${ENV_A2A_BASE_URL} and ${ENV_A2A_BEARER} locally to enable the agent connector`);
     }
@@ -503,6 +561,19 @@ export function stdoutDisplay(out: (line: string) => void): DisplayFn {
   };
 }
 
+/** Asks on the terminal; undefined when nobody is sitting there (no TTY), so scripts never decide for the owner. */
+export function stdinAsk(): (question: string) => Promise<boolean | undefined> {
+  return (question) =>
+    new Promise((resolve) => {
+      if (process.stdin.isTTY !== true) return resolve(undefined);
+      const rl = createInterface({ input: process.stdin, output: process.stdout });
+      rl.question(question, (answer) => {
+        rl.close();
+        resolve(/^y(es)?$/i.test(answer.trim()));
+      });
+    });
+}
+
 export function stdinConfirm(): ConfirmFn {
   return () =>
     new Promise<boolean>((resolve) => {
@@ -629,6 +700,7 @@ export async function main(argv: readonly string[], loc: ConfigLocationOptions =
     store,
     makeHub: (baseUrl) => new HubClient({ baseUrl: baseUrl || envHub || "" }),
     confirm: io.confirm ?? stdinConfirm(),
+    askYesNo: stdinAsk(),
     display: io.display ?? stdoutDisplay(out),
     out,
     err,

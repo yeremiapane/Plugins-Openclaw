@@ -398,7 +398,7 @@ test("runCommand rejects `run` and unknown/missing subcommands with usage (no bl
     const { runtime, err } = setup();
     const code = await runtime.runCommand(argv);
     assert.equal(code, 2);
-    assert.match(err.join("\n"), /usage: openclaw superlink join <KODE> \| link \| status \| leave/);
+    assert.match(err.join("\n"), /usage: openclaw superlink join <KODE> \| link \| manage \[on\|off\] \| status \| leave/);
   }
 });
 

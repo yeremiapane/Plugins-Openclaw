@@ -34,6 +34,7 @@ const USAGE = [
   "  superlink setup admin [--pg-url URL] [--public-url https://HOST] [--dir DIR] [--no-service]",
   "  superlink join <sl1-code> [--a2a-url URL] [--no-service]    pairs, then links the local OpenClaw/Hermes by itself",
   "  superlink link [--a2a-url URL]            link an already paired peer to its local agent",
+  "  superlink manage [on|off|status] [--agents]   let the dashboard admin change this machine's agent settings and skills (asked once at join; default off)",
   "  superlink status | leave | run | service <install|uninstall|status>",
   "  superlink links | ask <peerId> \"question\" [--attach FILE] [--wait S] | answer | clarify <conversationId> \"reply\"    talk to peers the admin linked to this one",
   "  superlink version",
@@ -89,6 +90,7 @@ export async function route(argv: readonly string[], d: RouterDeps): Promise<num
     case "join":
       return join(rest, d);
     case "link":
+    case "manage":
     case "status":
     case "leave":
     case "run":

@@ -74,3 +74,25 @@ test("PeerAgentReporter logs and swallows failures", async () => {
   await r.reportOnce();
   assert.match(logs[0] ?? "", /HTTP 500/);
 });
+
+test("a report the Hub refuses at start (owner has not approved yet) is retried soon, not after ten minutes", async () => {
+  const { privateKey } = generateKeyPairSync("ed25519");
+  let calls = 0;
+  const r = new PeerAgentReporter({
+    a2aBaseUrl: "http://h:9900",
+    bearer: "tok",
+    peerId: "peer_1",
+    privateKey,
+    hub: {
+      reportPeerAgents: async () => {
+        calls++;
+        if (calls === 1) throw new Error("hub request failed: 401 Unauthorized");
+      },
+    },
+    fetch: (async () => new Response(JSON.stringify({ name: "hermes" }), { status: 200 })) as unknown as typeof fetch,
+    intervalMs: 3_600_000,
+  });
+  assert.equal(await r.reportOnce(), false);
+  assert.equal(await r.reportOnce(), true);
+  assert.equal(calls, 2);
+});

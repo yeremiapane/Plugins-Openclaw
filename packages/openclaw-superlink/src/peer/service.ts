@@ -33,8 +33,8 @@ import {
   resolveWorkspaceRoot,
   ENV_A2A_BEARER,
 } from "./run-config.js";
-import { runCli, stdinConfirm, stdoutDisplay } from "./cli.js";
-import { applyLocalPolicy } from "./local-policy.js";
+import { runCli, stdinAsk, stdinConfirm, stdoutDisplay } from "./cli.js";
+import { policySyncer } from "./local-policy.js";
 import { startPeerSession, type PeerSession } from "./session.js";
 import { agentSignature, syncAgentEnv } from "./local-agent.js";
 
@@ -59,6 +59,8 @@ export interface PeerRuntimeDeps {
   /** Card fetch used when this runtime reports its agent. Tests pass this so nothing dials the network. */
   reportFetch?: typeof fetch;
   confirm?: ConfirmFn;
+  /** Test seam: the consent question about remote management. */
+  askYesNo?: (question: string) => Promise<boolean | undefined>;
   display?: DisplayFn;
   out?: (line: string) => void;
   err?: (line: string) => void;
@@ -75,7 +77,7 @@ const defaultIntervals: IntervalApi = {
   clearInterval: (h) => clearInterval(h as ReturnType<typeof setInterval>),
 };
 
-const USAGE = `usage: openclaw ${PEER_COMMAND_NAME} join <KODE> | link | status | leave`;
+const USAGE = `usage: openclaw ${PEER_COMMAND_NAME} join <KODE> | link | manage [on|off] | status | leave`;
 
 export class PeerRuntime implements BackgroundService {
   readonly name = PEER_SERVICE_NAME;
@@ -89,6 +91,7 @@ export class PeerRuntime implements BackgroundService {
   readonly #makeHub: (baseUrl: string) => HubClient;
   readonly #reportFetch: typeof fetch | undefined;
   readonly #confirm: ConfirmFn;
+  readonly #askYesNo: (question: string) => Promise<boolean | undefined>;
   readonly #display: DisplayFn;
   readonly #out: (line: string) => void;
   readonly #err: (line: string) => void;
@@ -101,11 +104,13 @@ export class PeerRuntime implements BackgroundService {
   #connKey: string | null = null;
   #session: PeerSession | null = null;
   #lastIdleReason: string | null = null;
+  readonly #syncPolicy: () => unknown;
 
   constructor(deps: PeerRuntimeDeps) {
     this.#store = deps.store;
     this.#env = deps.env ?? process.env;
-    applyLocalPolicy(this.#env, deps.store.configDir);
+    this.#syncPolicy = policySyncer(this.#env, deps.store.configDir);
+    this.#syncPolicy();
     this.#makeConnection = deps.makeConnection ?? ((cfg) => new PeerConnection(cfg));
     this.#a2aFetch = deps.a2aFetch;
     this.#makeHub = deps.makeHub ?? ((baseUrl) => new HubClient({ baseUrl }));
@@ -113,6 +118,7 @@ export class PeerRuntime implements BackgroundService {
     this.#out = deps.out ?? ((line) => void process.stdout.write(`${line}\n`));
     this.#err = deps.err ?? ((line) => void process.stderr.write(`${line}\n`));
     this.#confirm = deps.confirm ?? stdinConfirm();
+    this.#askYesNo = deps.askYesNo ?? stdinAsk();
     this.#display = deps.display ?? stdoutDisplay(this.#out);
     const poll = deps.identityPollMs ?? DEFAULT_IDENTITY_POLL_MS;
     this.#pollMs = Number.isFinite(poll) && poll > 0 ? poll : 0;
@@ -172,6 +178,7 @@ export class PeerRuntime implements BackgroundService {
 
     // `join` saves the local agent URL and token in agent.env; pick them up here, so no restart is needed.
     syncAgentEnv(this.#env, this.#store.configDir, this.#fromAgentEnv);
+    this.#syncPolicy(); // `manage on|off` from another process takes effect here
     const key = `${meta.hubBaseUrl}\n${meta.peerId}\n${meta.pairingId}\n${agentSignature(this.#env)}`;
     if (this.#conn !== null && this.#connKey === key) return;
 
@@ -291,7 +298,7 @@ export class PeerRuntime implements BackgroundService {
   /** Dispatch join/status/leave; the Gateway owns the run lifecycle. */
   async runCommand(argv: readonly string[]): Promise<number> {
     const sub = argv[0];
-    if (sub !== "join" && sub !== "link" && sub !== "status" && sub !== "leave") {
+    if (sub !== "join" && sub !== "link" && sub !== "manage" && sub !== "status" && sub !== "leave") {
       this.#err(USAGE);
       return 2;
     }
@@ -303,6 +310,7 @@ export class PeerRuntime implements BackgroundService {
       out: this.#out,
       err: this.#err,
       env: this.#env,
+      askYesNo: this.#askYesNo,
       autoLink: {}, // `openclaw superlink join <KODE>` finds the local OpenClaw and links it by itself
     });
     // In-process changes reconcile immediately; external CLI changes are polled.
