@@ -4,7 +4,7 @@
 # The Go binaries are built from this checkout (there is no public release yet), the plugin is packed with `npm pack`
 # and installed globally, exactly as a user would get it from a registry.
 
-FROM node:22-alpine AS ui
+FROM node:26-alpine AS ui
 WORKDIR /ui
 COPY apps/dashboard/ui/package.json apps/dashboard/ui/package-lock.json ./
 RUN npm ci
@@ -22,12 +22,12 @@ COPY --from=ui /web/ apps/dashboard/web/
 RUN cd apps/hub && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/superlink-hub ./cmd/superlink-hub
 RUN cd apps/dashboard && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/superlink-dashboard .
 
-FROM node:22-bookworm-slim AS pack
+FROM node:25-bookworm-slim AS pack
 WORKDIR /pkg
 COPY packages/openclaw-superlink/ ./
 RUN rm -rf dist node_modules *.tgz && npm ci && npm pack --silent && mv openclaw-superlink-*.tgz /plugin.tgz
 
-FROM node:22-bookworm-slim
+FROM node:25-bookworm-slim
 # The private PostgreSQL that `setup` creates needs the server tools (they are not on PATH on Debian; setup looks in /usr/lib/postgresql).
 RUN apt-get update && apt-get install -y --no-install-recommends postgresql ca-certificates curl zip \
     && rm -rf /var/lib/apt/lists/* \
