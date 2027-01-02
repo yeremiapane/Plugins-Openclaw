@@ -19,7 +19,7 @@ COPY --from=ui /web/ apps/dashboard/web/
 WORKDIR /src/apps/dashboard
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/dashboard .
 
-FROM alpine:3.23
+FROM alpine:3.25
 RUN apk add --no-cache ca-certificates \
     && addgroup -S dash && adduser -S -u 10001 -G dash dash
 COPY --from=build /out/dashboard /usr/local/bin/dashboard
